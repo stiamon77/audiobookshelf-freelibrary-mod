@@ -12,15 +12,15 @@ shutil.copytree(here / 'overlay', client, dirs_exist_ok=True)
 
 
 def insert(file, *changes):
-    """changes: (text that must occur exactly once, what to put after it)"""
+    """changes: (text that must occur exactly once, what to put after it[, 'instead'])"""
     path = client / 'src' / file
     text = path.read_text(encoding='utf-8')
     if 'ree-library' in text or 'FreeLibrary' in text:
         return
-    for old, new in changes:
+    for old, new, *instead in changes:
         if text.count(old) != 1:
             sys.exit(f'{file} changed, not found: {old.strip()}')
-        text = text.replace(old, old + new)
+        text = text.replace(old, new if instead else old + new)
     path.write_text(text, encoding='utf-8')
 
 
@@ -30,9 +30,37 @@ insert('app/(main)/settings/settingsNavItems.ts',
 insert('app/(main)/account/page.tsx',
        ("import TextInput from '@/components/ui/TextInput'\n", "import FreeLibraryAccountLink from '@/components/free-library/FreeLibraryAccountLink'\n"),
        ('        <div className="bg-border h-px w-full" />\n', '        <FreeLibraryAccountLink />\n'))
-insert('app/(main)/library/[library]/item/[item]/LibraryItemClient.tsx',
-       ("import { clearPodcastDownloadQueueAction } from '@/app/actions/mediaActions'\n", "import FreeLibraryItemPanel from '@/components/free-library/FreeLibraryItemPanel'\n"),
-       ('                onSelectBookmark={handleSelectBookmark}\n              />\n', '\n              <FreeLibraryItemPanel itemId={libraryItem.id} libraryId={library.id} />\n'))
+ITEM = 'app/(main)/library/[library]/item/[item]/'
+insert(ITEM + 'LibraryItemClient.tsx',
+       ("import { clearPodcastDownloadQueueAction } from '@/app/actions/mediaActions'\n",
+        "import { withoutRatings } from '@/components/free-library/description'\n"
+        "import FreeLibraryBookStars from '@/components/free-library/FreeLibraryBookStars'\n"
+        "import FreeLibraryItemPanel from '@/components/free-library/FreeLibraryItemPanel'\n"),
+       ('shrink-0 items-start justify-center md:w-52 md:max-w-52 md:justify-start">', 'shrink-0 flex-col items-stretch gap-3 md:w-52 md:max-w-52">', 'instead'),
+       ('                onPlay={handlePlay}\n              />\n            </div>\n', '                onPlay={handlePlay}\n              />\n              <FreeLibraryBookStars itemId={libraryItem.id} />\n            </div>\n', 'instead'),
+       ('                onSelectBookmark={handleSelectBookmark}\n              />\n', '\n              <FreeLibraryItemPanel itemId={libraryItem.id} libraryId={library.id} />\n'),
+       ('{description && <ExpandableHtml html={description} ', '{withoutRatings(description) && <ExpandableHtml html={withoutRatings(description)} ', 'instead'))
+insert(ITEM + 'LibraryItemActionButtons.tsx',
+       ("'use client'\n\n", "import FreeLibraryRatings from '@/components/free-library/FreeLibraryRatings'\n"),
+       ('            className="bg-primary mx-0.5 h-9 w-9 border border-gray-600"\n          />\n        )}\n', '\n        <FreeLibraryRatings itemId={libraryItem.id} />\n'))
+insert(ITEM + 'LibraryItemDetails.tsx',
+       ("'use client'\n\n", "import FreeLibraryOtherVoices from '@/components/free-library/FreeLibraryOtherVoices'\n"),
+       ('value={bookMetadata.narrators} filterKey="narrators" libraryId={libraryItem.libraryId} />\n', '          <FreeLibraryOtherVoices itemId={libraryItem.id} libraryId={libraryItem.libraryId} />\n'))
+insert('components/widgets/media-card/MediaCard.tsx',
+       ("'use client'\n\n", "import FreeLibraryVoicePicker from '@/components/free-library/FreeLibraryVoicePicker'\n"),
+       ('            overlayModeOverride={overlayMode}\n          />\n        }\n      />\n', """
+      {!isPodcast && (
+        <FreeLibraryVoicePicker
+          itemId={libraryItem.id}
+          libraryId={libraryItem.libraryId}
+          title={title}
+          author={author}
+          coverPath={media.coverPath}
+          anchor={cardFrameRef}
+          hovering={isHovering && showPlayButton && !isMoreMenuOpen && overlayMode === 'hover'}
+        />
+      )}
+"""))
 insert('components/widgets/media-card/MediaCardCover.tsx',
        ("'use client'\n\n", "import FreeLibraryBadge from '@/components/free-library/FreeLibraryBadge'\n"),
        ('          ) : null}\n        </div>\n      )}\n\n', '      <FreeLibraryBadge itemId={libraryItem?.id} />\n\n'))

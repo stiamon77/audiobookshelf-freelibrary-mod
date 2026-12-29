@@ -1,5 +1,5 @@
 {
-  "0.3.1": {
+  "0.4.0": {
     "en": "First public version: catalog, library, downloads from archive.org and from peers, encrypted sharing with a monitor and speed limits, ratings, stop lists, the download state on cards, updates.",
     "ru": "Первая открытая версия: база, библиотека, скачивание из archive.org и от участников, раздача с шифрованием, монитор и пределы скорости, рейтинги, стоп-листы, состояние скачивания на карточках, обновления."
   }

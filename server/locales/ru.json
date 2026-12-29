@@ -2,19 +2,14 @@
   "provider": "fantlab",
   "library_name": "Свободная библиотека",
   "key_name": "Свободная библиотека",
-  "rating": "Оценка: {rating} из 10 ({source}, голосов: {votes}).",
+  "rating": "Оценка: {rating} из 10 (сообщество, голосов: {votes}).",
   "rating_tag": "Оценка {n}+",
-  "own_rating": "Оценка на этом сервере: {rating} из 10 (голосов: {votes}).",
+  "own_rating": "На этом сервере: {rating} из 10 (голосов: {votes}).",
   "stop_tag": "Скрыто {n}",
   "stop_tag_all": "Скрыто для всех",
   "translators": "Перевод: {names}.",
   "part": "Часть {n}",
   "decimal": ",",
-  "sources": {
-    "fantlab": "Фантлаб",
-    "livelib": "LiveLib",
-    "litres": "ЛитРес"
-  },
   "genres": {},
   "langs": {}
 }

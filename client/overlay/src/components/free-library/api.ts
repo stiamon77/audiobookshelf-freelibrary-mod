@@ -20,10 +20,18 @@ export interface ItemInfo {
   current: { done: number; total: number; eta: number | null } | null
   error: string | null
   can_download: boolean
-  community: { source: string; rating: number; votes: number }[]
+  community: { rating: number; votes: number } | null
   book: Mark | null
   voice: Mark | null
   hide: StopEntry[]
+}
+
+export interface Voice {
+  item: string
+  narrators: string[]
+  seconds: number | null
+  /** given for the asked recording and for those in another language */
+  lang: string | null
 }
 
 export interface StopLists {
@@ -47,6 +55,7 @@ const query = (params: Record<string, string>) => new URLSearchParams(params).to
 
 /** null: not a book of the Free Library */
 export const getItem = (id: string, lang: string) => request<ItemInfo | null>(`my/item?${query({ id, lang })}`)
+export const getVoices = (item: string) => request<Voice[]>(`my/voices?${query({ item })}`)
 export const getActivity = () => request<Activity>('my/active')
 export const getStops = () => request<StopLists>('my/stops')
 export const searchStops = (q: string, lang: string) => request<StopEntry[]>(`my/search?${query({ q, lang })}`)

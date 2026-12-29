@@ -1187,7 +1187,7 @@ def handler(mod):
                 except OSError:
                     self.reply(503, {'error': 'abs_down'})
                     return None
-                me = {x: me.get(x) for x in ('id', 'type', 'username', 'permissions', 'librariesAccessible')}
+                me = {x: me.get(x) for x in ('id', 'type', 'username', 'permissions', 'librariesAccessible', 'itemTagsSelected')}
                 if len(seen) > 1000:
                     seen.clear()
                 seen[k] = time.time() + 30, me
@@ -1218,6 +1218,8 @@ def handler(mod):
                 return
             if url.path == '/my/item':
                 self.run(lambda: mod.about(me, q.get('id'), q.get('lang')))
+            elif url.path == '/my/voices':
+                self.run(lambda: mod.voices(me, q.get('item')))
             elif url.path == '/my/active':
                 self.run(lambda: mod.active(me))
             elif url.path == '/my/stops':

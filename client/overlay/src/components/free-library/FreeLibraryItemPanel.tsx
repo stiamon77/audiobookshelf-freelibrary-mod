@@ -5,51 +5,32 @@ import { useGlobalToast } from '@/contexts/ToastContext'
 import { useTypeSafeTranslations } from '@/hooks/useTypeSafeTranslations'
 import { useLocale } from 'next-intl'
 import { useRouter } from 'next/navigation'
-import { useCallback, useEffect, useState } from 'react'
-import { download, getItem, type ItemInfo, rate, setStop, type StopEntry, waitForStops } from './api'
-import RatingRow from './RatingRow'
+import { useState } from 'react'
+import { download, type ItemInfo, rate, setStop, type StopEntry, waitForStops } from './api'
+import { useItemInfo } from './itemInfo'
+import Stars from './Stars'
 
-/** On the page of a book: is the audio here, ratings, "hide". Shows nothing for books of other libraries. */
+/** On the page of a book: is the audio here, a rating for the recording, "hide". Shows nothing for books of other libraries. */
 export default function FreeLibraryItemPanel({ itemId, libraryId }: { itemId: string; libraryId: string }) {
   const t = useTypeSafeTranslations()
   const locale = useLocale()
   const router = useRouter()
   const { showToast } = useGlobalToast()
-  const [info, setInfo] = useState<ItemInfo | null>(null)
+  const { info, run } = useItemInfo(itemId)
   const [busy, setBusy] = useState(false)
   const [hiding, setHiding] = useState(false)
+  const waiting = info !== null && info.state !== 'audio'
 
-  const shown = info !== null
-  const waiting = shown && info.state !== 'audio'
-  useEffect(() => {
-    let active = true
-    const load = () => {
-      if (document.hidden) return
-      getItem(itemId, locale)
-        .then((next) => active && setInfo(next))
-        .catch(() => {})
+  const act = async (command: (lang: string) => Promise<ItemInfo | null>) => {
+    setBusy(true)
+    try {
+      await run(command)
+    } catch {
+      showToast(t('FreeLibraryError_internal'), { type: 'error' })
+    } finally {
+      setBusy(false)
     }
-    if (!shown) load()
-    const timer = waiting ? setInterval(load, 4000) : null
-    return () => {
-      active = false
-      if (timer) clearInterval(timer)
-    }
-  }, [itemId, locale, shown, waiting])
-
-  const run = useCallback(
-    async (action: () => Promise<ItemInfo | null>) => {
-      setBusy(true)
-      try {
-        setInfo(await action())
-      } catch {
-        showToast(t('FreeLibraryError_internal'), { type: 'error' })
-      } finally {
-        setBusy(false)
-      }
-    },
-    [showToast, t]
-  )
+  }
 
   const hide = async (entry: StopEntry) => {
     setBusy(true)
@@ -65,7 +46,7 @@ export default function FreeLibraryItemPanel({ itemId, libraryId }: { itemId: st
     }
   }
 
-  if (!info) return null
+  if (!info || (!waiting && !info.voice && !info.hide.length)) return null
   const percent = info.current?.total ? Math.min(99, Math.floor((100 * info.current.done) / info.current.total)) : 0
   const status = {
     audio: '',
@@ -86,7 +67,7 @@ export default function FreeLibraryItemPanel({ itemId, libraryId }: { itemId: st
             {status}
           </p>
           {info.state === 'stub' && info.can_download && (
-            <Btn size="small" disabled={busy} onClick={() => run(() => download(itemId, locale))}>
+            <Btn size="small" disabled={busy} onClick={() => act((lang) => download(itemId, lang))}>
               {t('FreeLibraryDownloadBook')}
             </Btn>
           )}
@@ -104,18 +85,28 @@ export default function FreeLibraryItemPanel({ itemId, libraryId }: { itemId: st
           )}
         </div>
       )}
-      {info.community.length > 0 && (
-        <p className="text-sm">
-          {info.community
-            .map((x) => t('FreeLibraryCommunityMark', { source: x.source, rating: new Intl.NumberFormat(locale).format(x.rating), votes: x.votes }))
-            .join(' · ')}
-        </p>
-      )}
-      {info.book && (
-        <RatingRow label={t('FreeLibraryMyBook')} mark={info.book} disabled={busy} onRate={(value) => run(() => rate(itemId, 'book', value, locale))} />
-      )}
       {info.voice && (
-        <RatingRow label={t('FreeLibraryMyVoice')} mark={info.voice} disabled={busy} onRate={(value) => run(() => rate(itemId, 'voice', value, locale))} />
+        <div>
+          <p className="text-sm">
+            <span className="font-semibold">{t('FreeLibraryMyVoice')}</span>
+            <span className="text-foreground-muted">
+              {' · '}
+              {info.voice.average
+                ? t('FreeLibraryAverage', {
+                    rating: new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(info.voice.average),
+                    votes: info.voice.votes
+                  })
+                : t('FreeLibraryNoVotes')}
+            </span>
+          </p>
+          <Stars
+            label={t('FreeLibraryMyVoice')}
+            value={info.voice.mine}
+            disabled={busy}
+            onRate={(value) => act((lang) => rate(itemId, 'voice', value, lang))}
+            className="text-4xl md:text-3xl"
+          />
+        </div>
       )}
       {info.hide.length > 0 && (
         <div>

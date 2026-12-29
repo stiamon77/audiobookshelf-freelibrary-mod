@@ -225,13 +225,11 @@
   "FreeLibraryItemQueued": "В очереди на скачивание: {n}-я.",
   "FreeLibraryItemLoadingLeft": "Скачивается {n} %, осталось около {minutes} мин.",
   "FreeLibraryDownloadBook": "Скачать",
-  "FreeLibraryCommunityMark": "{source}: {rating} из 10, голосов {votes}",
+  "FreeLibraryCommunityMark": "Оценка: {rating} из 10 (сообщество, голосов: {votes}).",
   "FreeLibraryMyBook": "Моя оценка книги",
   "FreeLibraryMyVoice": "Моя оценка озвучки",
   "FreeLibraryAverage": "средняя на сервере {rating}, голосов {votes}",
   "FreeLibraryNoVotes": "оценок пока нет",
-  "FreeLibraryRate": "Поставить {n} из 10",
-  "FreeLibraryUnrate": "Моя оценка {n} из 10, убрать",
   "FreeLibraryHide": "Не показывать мне…",
   "FreeLibraryHideHelp": "Книги пропадут только у вас. Вернуть можно в аккаунте, раздел «Стоп-лист».",
   "FreeLibraryHide_book": "Эту книгу",
@@ -261,5 +259,12 @@
   "FreeLibraryKinds_author": "Авторы",
   "FreeLibraryKinds_narrator": "Чтецы",
   "FreeLibraryKinds_book": "Книги",
-  "FreeLibraryItemLoadingHours": "Скачивается {n} %, осталось около {hours} ч."
+  "FreeLibraryItemLoadingHours": "Скачивается {n} %, осталось около {hours} ч.",
+  "FreeLibraryServerMark": "На этом сервере: {rating} из 10 (голосов: {votes}).",
+  "FreeLibraryOfTen": "{label}: {n} из 10",
+  "FreeLibraryNotRated": "{label}: не поставлена",
+  "FreeLibraryAndMore": "{names} и ещё {n}",
+  "FreeLibraryUnknownNarrator": "Чтец неизвестен",
+  "FreeLibraryOtherVoices": "Читают также:",
+  "FreeLibraryChooseVoice": "Чью озвучку слушать"
 }

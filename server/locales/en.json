@@ -2,19 +2,14 @@
   "provider": "google",
   "library_name": "Free Library",
   "key_name": "Free Library",
-  "rating": "Rating: {rating} out of 10 ({source}, votes: {votes}).",
+  "rating": "Rating: {rating} of 10 (community, votes: {votes}).",
   "rating_tag": "Rating {n}+",
-  "own_rating": "Rating on this server: {rating} of 10 (votes: {votes}).",
+  "own_rating": "On this server: {rating} of 10 (votes: {votes}).",
   "stop_tag": "Hidden {n}",
   "stop_tag_all": "Hidden for everyone",
   "translators": "Translated by {names}.",
   "part": "Part {n}",
   "decimal": ".",
-  "sources": {
-    "fantlab": "FantLab",
-    "livelib": "LiveLib",
-    "litres": "LitRes"
-  },
   "genres": {
     "Фантастика": "Science fiction",
     "Фэнтези": "Fantasy",

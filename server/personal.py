@@ -85,9 +85,32 @@ class Personal:
             state=state, place=waiting.index(i) + (0 if now and now['id'] in waiting[:1] else 1) if state == 'queued' else 0,
             current=now if state == 'loading' else None, error=row['error'] if state == 'stub' else None,
             can_download=bool(self.st.get('download')['listen'] or me['type'] in ('root', 'admin')),
-            community=[dict(source=tr['sources'].get(s, s), rating=r[0], votes=r[1]) for s, r in sorted(b['ratings'].items())] if x['ratings'] and x['community'] else [],
+            community=dict(rating=round(rated[0], 1), votes=rated[1]) if (rated := x['ratings'] and x['community'] and self.cat.rating(e)) else None,
             book=mark('book', b['id']) if x['ratings'] and x['own'] else None, voice=mark('voice', i) if x['ratings'] and x['own'] else None,
             hide=hide if x['stops'] else [])
+
+    def voices(self, me, abs_id):
+        """All recordings of the same book that this listener may see; the asked one comes first."""
+        try:
+            i, e = self.item(me, abs_id)
+        except self.Fail:
+            return []
+        ids = {r['id']: r['abs_id'] for r in self.st.q('select id,abs_id from items where gone=0 and abs_id is not null')}
+        out = [x for x, y in self.cat.editions.items() if y['book']['id'] == e['book']['id'] and x in ids]
+        if self.st.get('extras')['stops']:
+            hidden = self.hidden(me['id']) | (set() if me['type'] in ('root', 'admin') else self.hidden(ALL))
+            out = [x for x in out if x not in hidden]
+        p = me.get('permissions') or {}
+        if len(out) > 1 and not p.get('accessAllTags'):  # restrictions set by an administrator
+            chosen = set(me.get('itemTagsSelected') or p.get('itemTagsSelected') or [])
+            tags = {x['id']: set(x['media'].get('tags') or []) for x in self.api('POST', '/api/items/batch/get', {'libraryItemIds': [ids[x] for x in out]})['libraryItems']}
+            deny = p.get('selectedTagsNotAccessible')
+            out = [x for x in out if bool(tags.get(ids[x], set()) & chosen) != bool(deny)]
+        E = self.cat.editions
+        out.sort(key=lambda x: (x != i, E[x]['code'] != e['code'], ', '.join(E[x]['readers'])))
+        langs = self.tr().get('langs', {})
+        return [dict(item=ids[x], narrators=E[x]['readers'], seconds=E[x]['seconds'], lang=langs.get(E[x]['code'], E[x]['lang']) if E[x]['code'] != e['code'] or x == i else None)
+                for x in out]
 
     def active(self, me):
         """For the labels on the cards: what is being downloaded now."""

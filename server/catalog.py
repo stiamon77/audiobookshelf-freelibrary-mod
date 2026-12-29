@@ -16,7 +16,7 @@ NEEDED = {
 }
 FORMATS = {'1'}
 NARRATOR, TRANSLATOR = 3, 4
-RATING_ORDER = ['fantlab', 'livelib', 'litres']
+MARK = '\u2063'  # an invisible sign: our page shows ratings elsewhere and leaves these lines out of the description
 
 
 class BadCatalog(Exception):
@@ -176,11 +176,10 @@ class Catalog:
         return out
 
     def rating(self, e):
-        r = e['book']['ratings']
-        for s in RATING_ORDER + sorted(r):
-            if s in r:
-                return s, *r[s]
-        return None
+        """Community rating: the sites together, each weighs as much as it has votes. (rating, votes) or None"""
+        r = list(e['book']['ratings'].values())
+        weight = sum(max(v, 1) for _, v in r)
+        return (sum(x * max(v, 1) for x, v in r) / weight, sum(v for _, v in r)) if r else None
 
     def metadata(self, e, tr, files=None, ratings=True, own=None, hidden=()):
         """metadata.json in the format Audiobookshelf reads. own: average and votes on this server; hidden: tags of stop lists."""
@@ -198,11 +197,11 @@ class Catalog:
         text, tags = [], list(e['labels']) + list(hidden)
         rated = self.rating(e) if ratings else None
         if rated:
-            source, value, votes = rated
-            text.append(tr['rating'].format(rating=f'{value:.1f}'.replace('.', tr['decimal']), source=tr['sources'].get(source, source), votes=votes))
+            value, votes = rated
+            text.append(MARK + tr['rating'].format(rating=f'{value:.1f}'.replace('.', tr['decimal']), votes=votes))
             tags.append(tr['rating_tag'].format(n=int(value)))
         if own:
-            text.append(tr['own_rating'].format(rating=f'{own[0]:.1f}'.replace('.', tr['decimal']), votes=own[1]))
+            text.append(MARK + tr['own_rating'].format(rating=f'{own[0]:.1f}'.replace('.', tr['decimal']), votes=own[1]))
             if not rated:
                 tags.append(tr['rating_tag'].format(n=int(own[0])))
         if e['translators']:

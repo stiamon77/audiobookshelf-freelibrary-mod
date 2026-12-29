@@ -225,13 +225,11 @@
   "FreeLibraryItemQueued": "Place in the download queue: {n}.",
   "FreeLibraryItemLoadingLeft": "Downloading {n}%, about {minutes} min left.",
   "FreeLibraryDownloadBook": "Download",
-  "FreeLibraryCommunityMark": "{source}: {rating} of 10, votes: {votes}",
+  "FreeLibraryCommunityMark": "Rating: {rating} of 10 (community, votes: {votes}).",
   "FreeLibraryMyBook": "My rating of the book",
   "FreeLibraryMyVoice": "My rating of the recording",
   "FreeLibraryAverage": "server average {rating}, votes: {votes}",
   "FreeLibraryNoVotes": "no ratings yet",
-  "FreeLibraryRate": "Rate {n} of 10",
-  "FreeLibraryUnrate": "My rating is {n} of 10, remove",
   "FreeLibraryHide": "Do not show me…",
   "FreeLibraryHideHelp": "The books disappear only for you. Bring them back in your account, under Stop list.",
   "FreeLibraryHide_book": "This book",
@@ -261,5 +259,12 @@
   "FreeLibraryKinds_author": "Authors",
   "FreeLibraryKinds_narrator": "Narrators",
   "FreeLibraryKinds_book": "Books",
-  "FreeLibraryItemLoadingHours": "Downloading {n}%, about {hours} h left."
+  "FreeLibraryItemLoadingHours": "Downloading {n}%, about {hours} h left.",
+  "FreeLibraryServerMark": "On this server: {rating} of 10 (votes: {votes}).",
+  "FreeLibraryOfTen": "{label}: {n} of 10",
+  "FreeLibraryNotRated": "{label}: not rated",
+  "FreeLibraryAndMore": "{names} and {n} more",
+  "FreeLibraryUnknownNarrator": "Unknown narrator",
+  "FreeLibraryOtherVoices": "Also read by:",
+  "FreeLibraryChooseVoice": "Choose a recording"
 }
