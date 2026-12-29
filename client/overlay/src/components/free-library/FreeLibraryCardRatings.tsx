@@ -1,5 +1,6 @@
 'use client'
 
+import Tooltip from '@/components/ui/Tooltip'
 import { useLibrary } from '@/contexts/LibraryContext'
 import { useTypeSafeTranslations } from '@/hooks/useTypeSafeTranslations'
 import { useLocale } from 'next-intl'
@@ -27,12 +28,14 @@ export default function FreeLibraryCardRatings({ itemId, isSkeleton = false }: F
     const number = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(value)
     const text = t('FreeLibraryOfTen', { label, n: number })
     return (
-      <span role="img" aria-label={text} title={text} className="flex items-center gap-[0.2em]">
-        <span className="flex" style={{ fontSize: '1.35em' }}>
-          <StarIcon fill={value / 10} />
+      <Tooltip text={text} position="bottom" lazy>
+        <span role="img" aria-label={text} className="flex items-center gap-[0.2em]">
+          <span className="flex" style={{ fontSize: '1.35em' }}>
+            <StarIcon fill={value / 10} />
+          </span>
+          <span className="tabular-nums">{number}</span>
         </span>
-        <span className="tabular-nums">{number}</span>
-      </span>
+      </Tooltip>
     )
   }
   return (

@@ -1,24 +1,17 @@
 'use client'
 
-import { getPlayableLibraryItemAction } from '@/app/actions/mediaActions'
-import { useMediaContext } from '@/contexts/MediaContext'
-import { useGlobalToast } from '@/contexts/ToastContext'
 import { usePrimaryInputCanHover } from '@/hooks/useMediaQuery'
 import { useTypeSafeTranslations } from '@/hooks/useTypeSafeTranslations'
 import { autoUpdate, flip, offset, shift, useFloating } from '@floating-ui/react-dom'
 import { type RefObject, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { useVoices, useVoiceText } from './voices'
+import { usePlayVoice, useVoices, useVoiceText, type VoiceBook } from './voices'
 
 const OPEN_MS = 250
 const CLOSE_MS = 200
 
-interface FreeLibraryVoicePickerProps {
+interface FreeLibraryVoicePickerProps extends VoiceBook {
   itemId: string
-  libraryId: string
-  title: string
-  author: string
-  coverPath?: string | null
   anchor: RefObject<HTMLElement | null>
   /** The pointer is over the card and nothing else is going on there. */
   hovering: boolean
@@ -48,53 +41,22 @@ interface VoiceListProps extends FreeLibraryVoicePickerProps {
   onClose: () => void
 }
 
-function VoiceList({ itemId, libraryId, title, author, coverPath, anchor, onOver, onClose }: VoiceListProps) {
+function VoiceList({ itemId, anchor, onOver, onClose, ...book }: VoiceListProps) {
   const t = useTypeSafeTranslations()
-  const { showToast } = useGlobalToast()
-  const { playItem, beginPlayRequest, isPlaying } = useMediaContext()
   const text = useVoiceText()
   const voices = useVoices(itemId, true)
-  const [busy, setBusy] = useState(false)
+  const { play, starting, isPlaying } = usePlayVoice(book)
+  // right under the cover, over the title: the cover is the first part of the card
   const { refs, floatingStyles } = useFloating({
     placement: 'bottom-start',
     strategy: 'fixed',
-    elements: { reference: anchor.current },
-    middleware: [offset(4), flip({ padding: 8 }), shift({ padding: 8 })],
+    elements: { reference: anchor.current?.firstElementChild ?? anchor.current },
+    middleware: [offset(2), flip({ padding: 8 }), shift({ padding: 8 })],
     whileElementsMounted: autoUpdate
   })
 
   useEffect(() => () => onOver(false), [onOver])
   if (voices.length < 2) return null
-
-  const play = async (voice: (typeof voices)[number]) => {
-    const isCurrentRequest = beginPlayRequest()
-    setBusy(true)
-    try {
-      const libraryItem = await getPlayableLibraryItemAction(voice.item)
-      if (!isCurrentRequest()) return
-      await playItem({
-        libraryItem,
-        episodeId: null,
-        queueItems: [
-          {
-            libraryItemId: voice.item,
-            libraryId,
-            episodeId: null,
-            title,
-            subtitle: author,
-            caption: '',
-            duration: voice.seconds ?? null,
-            coverPath: coverPath ?? null
-          }
-        ]
-      })
-      onClose()
-    } catch {
-      showToast(t('FreeLibraryError_internal'), { type: 'error' })
-    } finally {
-      setBusy(false)
-    }
-  }
 
   return createPortal(
     <div
@@ -104,9 +66,9 @@ function VoiceList({ itemId, libraryId, title, author, coverPath, anchor, onOver
       aria-label={t('FreeLibraryChooseVoice')}
       onMouseEnter={() => onOver(true)}
       onMouseLeave={() => onOver(false)}
-      className="bg-primary border-border z-50 w-72 max-w-[calc(100vw-1rem)] rounded-md border py-1 shadow-lg"
+      className="bg-primary/75 border-border z-50 w-72 max-w-[calc(100vw-1rem)] rounded-md border py-1 shadow-lg backdrop-blur-md"
     >
-      <p className="text-foreground-muted px-3 py-1 text-sm">{t('FreeLibraryChooseVoice')}</p>
+      <p className="px-3 py-1 text-sm font-semibold">{t('FreeLibraryChooseVoice')}</p>
       <ul className="max-h-64 overflow-y-auto">
         {voices.map((voice) => {
           const { name, details } = text(voice)
@@ -114,16 +76,16 @@ function VoiceList({ itemId, libraryId, title, author, coverPath, anchor, onOver
             <li key={voice.item}>
               <button
                 type="button"
-                disabled={busy}
-                onClick={() => play(voice)}
+                disabled={starting !== null}
+                onClick={() => play(voice).then(onClose)}
                 className="hover:bg-primary-hover flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-start disabled:cursor-wait"
               >
                 <span className="material-symbols fill text-success text-2xl" aria-hidden="true">
-                  {isPlaying(voice.item, null) ? 'graphic_eq' : 'play_arrow'}
+                  {isPlaying(voice) ? 'pause' : 'play_arrow'}
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate">{name}</span>
-                  {details && <span className="text-foreground-muted block text-sm">{details}</span>}
+                  {details && <span className="block text-sm opacity-90">{details}</span>}
                 </span>
               </button>
             </li>

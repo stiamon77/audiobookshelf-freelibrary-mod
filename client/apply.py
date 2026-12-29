@@ -38,14 +38,14 @@ insert(ITEM + 'LibraryItemClient.tsx',
         "import FreeLibraryItemPanel from '@/components/free-library/FreeLibraryItemPanel'\n"),
        ('shrink-0 items-start justify-center md:w-52 md:max-w-52 md:justify-start">', 'shrink-0 flex-col items-stretch gap-3 md:w-52 md:max-w-52">', 'instead'),
        ('                onPlay={handlePlay}\n              />\n            </div>\n', '                onPlay={handlePlay}\n              />\n              <FreeLibraryBookStars itemId={libraryItem.id} />\n            </div>\n', 'instead'),
-       ('                onSelectBookmark={handleSelectBookmark}\n              />\n', '\n              <FreeLibraryItemPanel itemId={libraryItem.id} libraryId={library.id} />\n'),
+       ('                onSelectBookmark={handleSelectBookmark}\n              />\n', '\n              <FreeLibraryItemPanel itemId={libraryItem.id} libraryId={library.id} title={metadata.title ?? \'\'} />\n'),
        ('{description && <ExpandableHtml html={description} ', '{withoutRatings(description) && <ExpandableHtml html={withoutRatings(description)} ', 'instead'))
 insert(ITEM + 'LibraryItemActionButtons.tsx',
        ("'use client'\n\n", "import FreeLibraryRatings from '@/components/free-library/FreeLibraryRatings'\n"),
        ('            className="bg-primary mx-0.5 h-9 w-9 border border-gray-600"\n          />\n        )}\n', '\n        <FreeLibraryRatings itemId={libraryItem.id} />\n'))
 insert(ITEM + 'LibraryItemDetails.tsx',
        ("'use client'\n\n", "import FreeLibraryOtherVoices from '@/components/free-library/FreeLibraryOtherVoices'\n"),
-       ('value={bookMetadata.narrators} filterKey="narrators" libraryId={libraryItem.libraryId} />\n', '          <FreeLibraryOtherVoices itemId={libraryItem.id} libraryId={libraryItem.libraryId} />\n'))
+       ('value={bookMetadata.narrators} filterKey="narrators" libraryId={libraryItem.libraryId} />\n', '          <FreeLibraryOtherVoices itemId={libraryItem.id} libraryId={libraryItem.libraryId} title={bookMetadata.title ?? \'\'} author={(bookMetadata.authors ?? []).map((author) => author.name).join(\', \')} />\n'))
 insert('components/widgets/media-card/MediaCard.tsx',
        ("'use client'\n\n", "import FreeLibraryVoicePicker from '@/components/free-library/FreeLibraryVoicePicker'\n"),
        ('            overlayModeOverride={overlayMode}\n          />\n        }\n      />\n', """
@@ -55,7 +55,6 @@ insert('components/widgets/media-card/MediaCard.tsx',
           libraryId={libraryItem.libraryId}
           title={title}
           author={author}
-          coverPath={media.coverPath}
           anchor={cardFrameRef}
           hovering={isHovering && showPlayButton && !isMoreMenuOpen && overlayMode === 'hover'}
         />

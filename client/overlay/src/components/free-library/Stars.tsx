@@ -11,13 +11,20 @@ interface StarsProps {
   value: number
   disabled?: boolean
   onRate: (value: number) => void
+  /** The value under the pointer, to show it as a number; null when the pointer leaves. */
+  onPreview?: (value: number | null) => void
   className?: string
 }
 
 /** Five stars with halves. A press on the present rating takes it back. */
-export default function Stars({ label, value, disabled = false, onRate, className }: StarsProps) {
+export default function Stars({ label, value, disabled = false, onRate, onPreview, className }: StarsProps) {
   const t = useTypeSafeTranslations()
-  const [preview, setPreview] = useState<number | null>(null)
+  const [preview, setValue] = useState<number | null>(null)
+  const setPreview = (next: number | null) => {
+    if (next === preview) return
+    setValue(next)
+    onPreview?.(next)
+  }
   const shown = preview ?? value
 
   const at = (event: { currentTarget: HTMLElement; clientX: number }) => {
@@ -39,14 +46,12 @@ export default function Stars({ label, value, disabled = false, onRate, classNam
     event.preventDefault()
     if (next >= 0 && next <= 10 && next !== value) onRate(next)
   }
-  const text = shown ? t('FreeLibraryOfTen', { label, n: shown }) : t('FreeLibraryNotRated', { label })
 
   return (
     <div
       role="slider"
       tabIndex={disabled ? -1 : 0}
       dir="ltr"
-      title={text}
       aria-label={label}
       aria-disabled={disabled}
       aria-valuemin={0}

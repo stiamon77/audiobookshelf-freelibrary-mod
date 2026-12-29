@@ -19,7 +19,10 @@ export interface ItemInfo {
   place: number
   current: { done: number; total: number; eta: number | null } | null
   error: string | null
+  /** bytes on the disk, or how much there is to download */
+  size: number
   can_download: boolean
+  can_remove: boolean
   community: { rating: number; votes: number } | null
   book: Mark | null
   voice: Mark | null
@@ -66,6 +69,7 @@ export const getStops = () => request<StopLists>('my/stops')
 export const searchStops = (q: string, lang: string) => request<StopEntry[]>(`my/search?${query({ q, lang })}`)
 export const rate = (item: string, kind: 'book' | 'voice', value: number, lang: string) => send<ItemInfo | null>('my/rate', { item, kind, value, lang })
 export const download = (item: string, lang: string) => send<ItemInfo | null>('my/download', { item, lang })
+export const removeFiles = (item: string, lang: string) => send<ItemInfo | null>('my/remove', { item, lang })
 export const setStop = (entry: StopEntry, on: boolean, common: boolean, lang: string) =>
   send<StopLists>('my/stop', { kind: entry.kind, id: entry.id, on, common, lang })
 

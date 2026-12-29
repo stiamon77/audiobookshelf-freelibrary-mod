@@ -987,7 +987,7 @@ class Module(Personal):
                     pass
             self.st.q("update items set state='stub',evicted=1,asked=null where id=?", i)
             self.api('POST', f"/api/items/{r['abs_id']}/scan", timeout=600)
-        log.info('%s: audio removed to free space', i)
+        log.info('%s: audio removed', i)
 
     # ---------- watch ----------
     def tick_loop(self):
@@ -1249,7 +1249,7 @@ def handler(mod):
                 self.close_connection = True
                 return self.reply(413, {'error': 'too_big'})
             raw = self.rfile.read(int(n))
-            mine = {'/my/rate': mod.rate, '/my/stop': mod.stop, '/my/download': mod.want, '/my/ratings': mod.card_ratings}.get(self.path)
+            mine = {'/my/rate': mod.rate, '/my/stop': mod.stop, '/my/download': mod.want, '/my/ratings': mod.card_ratings, '/my/remove': mod.remove_files}.get(self.path)
             token = self.token
             self.run(lambda: mine(me, json.loads(raw or b'{}')) if mine else mod.command(self.path.strip('/'), json.loads(raw or b'{}'), token))
 

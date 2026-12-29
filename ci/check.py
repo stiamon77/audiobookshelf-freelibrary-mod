@@ -130,6 +130,8 @@ ok('progress of users is readable', isinstance(call('GET', f"/api/users/{users[0
 # ratings and stop lists
 info = page(f'my/item?id={item}&lang=en')
 ok('the block on the book page', info['state'] == 'stub' and [x['kind'] for x in info['hide']] == ['book', 'author', 'genre', 'genre'], info)
+ok('the owner may download and delete files', info['can_download'] and info['can_remove'] and info['size'] >= 0, info)
+ok('nothing to delete yet', page('my/remove', {'item': item})['state'] == 'stub')
 ok('recordings of the book', [v['item'] for v in page('my/voices?item=' + item)] == [item])
 page('my/rate', {'item': item, 'kind': 'book', 'value': 8})
 call('POST', '/api/users', {'username': 'listener', 'password': PASSWORD, 'type': 'user', 'isActive': True}, token)

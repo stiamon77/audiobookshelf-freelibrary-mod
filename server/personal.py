@@ -84,7 +84,8 @@ class Personal:
         return dict(
             state=state, place=waiting.index(i) + (0 if now and now['id'] in waiting[:1] else 1) if state == 'queued' else 0,
             current=now if state == 'loading' else None, error=row['error'] if state == 'stub' else None,
-            can_download=bool(self.st.get('download')['listen'] or me['type'] in ('root', 'admin')),
+            size=round((self.st.q('select sum(size) s from files where item=?', i)[0]['s'] if state == 'audio' else 0) or self.cat.size(e)),
+            can_download=self.may_download(me), can_remove=self.may_remove(me),
             community=dict(rating=round(rated[0], 1), votes=rated[1]) if (rated := x['ratings'] and x['community'] and self.cat.rating(e)) else None,
             book=mark('book', b['id']) if x['ratings'] and x['own'] else None, voice=mark('voice', i) if x['ratings'] and x['own'] else None,
             hide=hide if x['stops'] else [])
@@ -137,9 +138,32 @@ class Personal:
         return dict(library_id=self.st.get('library_id'), ratings=x['ratings'] and (x['community'] or x['own']), queue=[ids[i] for i in waiting if i in ids and not (now and now['id'] == i)],
                     current=dict(item=ids.get(now['id']), percent=min(99, int(100 * now['done'] / now['total'])) if now['total'] else 0) if now else None)
 
+    def may_download(self, me):
+        """Listeners fill the disk only if the administrator lets listening start a download."""
+        return bool(self.st.get('download')['listen'] or me['type'] in ('root', 'admin'))
+
+    @staticmethod
+    def may_remove(me):
+        """The right "Can delete" of Audiobookshelf."""
+        return me['type'] == 'root' or bool((me.get('permissions') or {}).get('delete'))
+
+    def remove_files(self, me, x):
+        """Delete the audio of a book from the disk. The card, ratings and progress stay, as after freeing space."""
+        i, _ = self.item(me, x['item'])
+        if not self.may_remove(me):
+            raise self.Fail('forbidden')
+        if any(s.get('libraryItemId') == x['item'] and (s.get('updatedAt') or 0) / 1000 > time.time() - 300 for s in self.api('GET', '/api/sessions/open')['sessions']):
+            raise self.Fail('now_playing')
+        if self.busy.locked():
+            raise self.Fail('busy')
+        row = self.st.q("select * from items where id=? and state='audio'", i)
+        if row:
+            self.evict(row[0])
+        return self.about(me, x['item'], x.get('lang'))
+
     def want(self, me, x):
         i, _ = self.item(me, x['item'])
-        if not (self.st.get('download')['listen'] or me['type'] in ('root', 'admin')):
+        if not self.may_download(me):
             raise self.Fail('forbidden')
         self.st.q("update items set asked=?,error=null where id=? and state='stub' and asked is null", int(time.time()), i)
         self.wake.set()

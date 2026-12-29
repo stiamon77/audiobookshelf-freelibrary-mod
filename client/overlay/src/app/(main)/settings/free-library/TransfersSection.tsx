@@ -173,22 +173,26 @@ export default function TransfersSection({ run, busy, formatSize, formatTime }: 
       </div>
 
       <div className="flex flex-wrap items-end gap-3">
-        <div className="w-40"><TextInput
-          label={t('FreeLibraryLimitDown')}
-          type="number"
-          min={0}
-          step={0.1}
-          value={form.down_mb}
-          onChange={(value) => setForm({ ...form, down_mb: Number(value) })}
-        /></div>
-        <div className="w-40"><TextInput
-          label={t('FreeLibraryLimitUp')}
-          type="number"
-          min={0}
-          step={0.1}
-          value={form.up_mb}
-          onChange={(value) => setForm({ ...form, up_mb: Number(value) })}
-        /></div>
+        <div className="w-40">
+          <TextInput
+            label={t('FreeLibraryLimitDown')}
+            type="number"
+            min={0}
+            step={0.1}
+            value={form.down_mb}
+            onChange={(value) => setForm({ ...form, down_mb: Number(value) })}
+          />
+        </div>
+        <div className="w-40">
+          <TextInput
+            label={t('FreeLibraryLimitUp')}
+            type="number"
+            min={0}
+            step={0.1}
+            value={form.up_mb}
+            onChange={(value) => setForm({ ...form, up_mb: Number(value) })}
+          />
+        </div>
         <span className="text-foreground-muted py-2 text-sm">{t('FreeLibraryLimitHelp')}</span>
       </div>
 
@@ -203,7 +207,12 @@ export default function TransfersSection({ run, busy, formatSize, formatTime }: 
         {open && (
           <div className="border-border bg-primary/40 mt-3 flex flex-col gap-4 rounded-md border p-3 sm:p-4">
             <div>
-              <ToggleSwitch label={t('FreeLibraryDht')} value={!form.proxy_host && (form.dht || data.vpn.includes(form.interface))} disabled={!!form.proxy_host || data.vpn.includes(form.interface)} onChange={(dht) => setForm({ ...form, dht })} />
+              <ToggleSwitch
+                label={t('FreeLibraryDht')}
+                value={!form.proxy_host && (form.dht || data.vpn.includes(form.interface))}
+                disabled={!!form.proxy_host || data.vpn.includes(form.interface)}
+                onChange={(dht) => setForm({ ...form, dht })}
+              />
               <p className="text-foreground-muted ps-11 text-sm">{t('FreeLibraryDhtHelp')}</p>
             </div>
             <div>
@@ -227,34 +236,44 @@ export default function TransfersSection({ run, busy, formatSize, formatTime }: 
             </div>
             <div>
               <div className="flex flex-wrap gap-3">
-                <div className="w-full sm:w-64"><TextInput label={t('FreeLibraryProxy')} value={form.proxy_host} onChange={(proxy_host) => setForm({ ...form, proxy_host })} trimWhitespace /></div>
-                <div className="w-28"><TextInput
-                  label={t('FreeLibraryProxyPort')}
-                  type="number"
-                  value={form.proxy_port}
-                  onChange={(value) => setForm({ ...form, proxy_port: Number(value) })}
-                /></div>
-                <div className="w-full sm:w-48"><TextInput label={t('FreeLibraryProxyUser')} value={form.proxy_user} onChange={(proxy_user) => setForm({ ...form, proxy_user })} /></div>
-                <div className="w-full sm:w-48"><TextInput
-                  label={t('FreeLibraryProxyPassword')}
-                  type="password"
-                  autocomplete="new-password"
-                  value={form.proxy_password}
-                  placeholder={data.has_password ? '••••••••' : undefined}
-                  onChange={(proxy_password) => setForm({ ...form, proxy_password })}
-                /></div>
+                <div className="w-full sm:w-64">
+                  <TextInput label={t('FreeLibraryProxy')} value={form.proxy_host} onChange={(proxy_host) => setForm({ ...form, proxy_host })} trimWhitespace />
+                </div>
+                <div className="w-28">
+                  <TextInput
+                    label={t('FreeLibraryProxyPort')}
+                    type="number"
+                    value={form.proxy_port}
+                    onChange={(value) => setForm({ ...form, proxy_port: Number(value) })}
+                  />
+                </div>
+                <div className="w-full sm:w-48">
+                  <TextInput label={t('FreeLibraryProxyUser')} value={form.proxy_user} onChange={(proxy_user) => setForm({ ...form, proxy_user })} />
+                </div>
+                <div className="w-full sm:w-48">
+                  <TextInput
+                    label={t('FreeLibraryProxyPassword')}
+                    type="password"
+                    autocomplete="new-password"
+                    value={form.proxy_password}
+                    placeholder={data.has_password ? '••••••••' : undefined}
+                    onChange={(proxy_password) => setForm({ ...form, proxy_password })}
+                  />
+                </div>
               </div>
               <p className="text-foreground-muted mt-1 text-sm">{t('FreeLibraryProxyHelp')}</p>
             </div>
             <div className="flex flex-wrap items-end gap-3">
-              <div className="w-32"><TextInput
-                label={t('FreeLibraryPort')}
-                type="number"
-                min={1024}
-                max={65535}
-                value={form.port}
-                onChange={(value) => setForm({ ...form, port: Number(value) })}
-              /></div>
+              <div className="w-32">
+                <TextInput
+                  label={t('FreeLibraryPort')}
+                  type="number"
+                  min={1024}
+                  max={65535}
+                  value={form.port}
+                  onChange={(value) => setForm({ ...form, port: Number(value) })}
+                />
+              </div>
               <span className="text-foreground-muted py-2 text-sm">
                 {total.incoming ? t('FreeLibraryPortOpen') : t('FreeLibraryPortUnknown', { port: data.settings.port })}
               </span>

@@ -1,3 +1,6 @@
+import { getPlayableLibraryItemAction } from '@/app/actions/mediaActions'
+import { useMediaContext } from '@/contexts/MediaContext'
+import { useGlobalToast } from '@/contexts/ToastContext'
 import { useTypeSafeTranslations } from '@/hooks/useTypeSafeTranslations'
 import { formatDuration } from '@/lib/formatDuration'
 import { useCallback, useEffect, useState } from 'react'
@@ -44,4 +47,44 @@ export function useVoiceText() {
     }),
     [t]
   )
+}
+
+export interface VoiceBook {
+  libraryId: string
+  title: string
+  author: string
+}
+
+/** Starts a recording, or pauses it if it is the one being played. */
+export function usePlayVoice({ libraryId, title, author }: VoiceBook) {
+  const t = useTypeSafeTranslations()
+  const { showToast } = useGlobalToast()
+  const { playItem, beginPlayRequest, isPlaying, isStreaming, playerControls } = useMediaContext()
+  const [starting, setStarting] = useState<string | null>(null)
+
+  const play = async (voice: Voice) => {
+    if (isStreaming(voice.item, null)) return playerControls.playPause()
+    const isCurrentRequest = beginPlayRequest()
+    setStarting(voice.item)
+    try {
+      const libraryItem = await getPlayableLibraryItemAction(voice.item)
+      if (!isCurrentRequest()) return
+      const queued = {
+        libraryItemId: voice.item,
+        libraryId,
+        episodeId: null,
+        title,
+        subtitle: author,
+        caption: '',
+        duration: voice.seconds,
+        coverPath: libraryItem.media.coverPath ?? null
+      }
+      await playItem({ libraryItem, episodeId: null, queueItems: [queued] })
+    } catch {
+      showToast(t('FreeLibraryError_internal'), { type: 'error' })
+    } finally {
+      setStarting(null)
+    }
+  }
+  return { play, starting, isPlaying: (voice: Voice) => isPlaying(voice.item, null) }
 }
