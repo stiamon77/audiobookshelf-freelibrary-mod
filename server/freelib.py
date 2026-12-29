@@ -1249,7 +1249,7 @@ def handler(mod):
                 self.close_connection = True
                 return self.reply(413, {'error': 'too_big'})
             raw = self.rfile.read(int(n))
-            mine = {'/my/rate': mod.rate, '/my/stop': mod.stop, '/my/download': mod.want, '/my/ratings': mod.card_ratings, '/my/remove': mod.remove_files}.get(self.path)
+            mine = {'/my/rate': mod.rate, '/my/stop': mod.stop, '/my/download': mod.want, '/my/cards': mod.cards, '/my/remove': mod.remove_files, '/my/hide': mod.hide}.get(self.path)
             token = self.token
             self.run(lambda: mine(me, json.loads(raw or b'{}')) if mine else mod.command(self.path.strip('/'), json.loads(raw or b'{}'), token))
 

@@ -9,6 +9,7 @@ import logging
 import secrets
 import time
 import urllib.error
+import zlib
 
 log = logging.getLogger('freelib')
 ALL = '*'  # owner of the common stop list
@@ -113,29 +114,38 @@ class Personal:
         return [dict(item=ids[x], narrators=E[x]['readers'], seconds=E[x]['seconds'], lang=langs.get(E[x]['code'], E[x]['lang']) if E[x]['code'] != e['code'] or x == i else None)
                 for x in out]
 
-    def card_ratings(self, me, x):
-        """{abs item: [community, this server]} for the cards on the screen"""
-        extras = self.st.get('extras')
-        if me['type'] == 'guest' or not extras['ratings'] or not self.cat:
-            return {}
-        asked = [str(i) for i in x['items']][:200]
-        rows = self.st.q(f"select id,abs_id from items where abs_id in ({','.join('?' * len(asked))})", *asked)
-        own = {r['id']: r['a'] for r in self.st.q("select id,avg(value) a from ratings where kind='book' group by id")} if extras['own'] else {}
-        out = {}
-        for r in rows:
-            if e := self.cat.editions.get(r['id']):
-                site = self.cat.rating(e) if extras['community'] else None
-                mine = own.get(e['book']['id'])
-                if site or mine:
-                    out[r['abs_id']] = [round(site[0], 1) if site else None, round(mine, 1) if mine else None]
+    def known(self, me, abs_ids, limit=200):
+        """[(recording, abs item, state)] of the asked items that belong to the module"""
+        p = me.get('permissions') or {}
+        mine = p.get('accessAllLibraries') or self.st.get('library_id') in (me.get('librariesAccessible') or p.get('librariesAccessible') or [])
+        if me['type'] == 'guest' or not mine or not self.cat:
+            return []
+        asked = [str(i) for i in abs_ids][:limit]
+        rows = self.st.q(f"select id,abs_id,state from items where abs_id in ({','.join('?' * len(asked))})", *asked)
+        return [(r['id'], r['abs_id'], r['state']) for r in rows if r['id'] in self.cat.editions]
+
+    def cards(self, me, x):
+        """{abs item: ratings (community, this server), is the audio here, its size} for the cards on the screen"""
+        extras, out = self.st.get('extras'), {}
+        own = {r['id']: r['a'] for r in self.st.q("select id,avg(value) a from ratings where kind='book' group by id")} if extras['ratings'] and extras['own'] else {}
+        rows = self.known(me, x['items'])
+        disk = {r['item']: r['s'] for r in self.st.q(f"select item,sum(size) s from files where item in ({','.join(str(i) for i, _, state in rows if state == 'audio') or 'null'}) group by item")}
+        for i, abs_id, state in rows:
+            e = self.cat.editions[i]
+            site = self.cat.rating(e) if extras['ratings'] and extras['community'] else None
+            mine = own.get(e['book']['id'])
+            out[abs_id] = dict(rating=[round(site[0], 1) if site else None, round(mine, 1) if mine else None], audio=state == 'audio', size=round(disk.get(i) or self.cat.size(e)))
         return out
 
     def active(self, me):
-        """For the labels on the cards: what is being downloaded now."""
+        """For the labels on the cards: what is being downloaded now, and what this person may do."""
         now, waiting = self.now(), self.waiting()[:300]
         ids = {r['id']: r['abs_id'] for r in self.st.q(f"select id,abs_id from items where id in ({','.join(map(str, waiting)) or 'null'})")}
-        x = self.st.get('extras')
-        return dict(library_id=self.st.get('library_id'), ratings=x['ratings'] and (x['community'] or x['own']), queue=[ids[i] for i in waiting if i in ids and not (now and now['id'] == i)],
+        x, here = self.st.get('extras'), self.st.q("select group_concat(id) i from (select id from items where state='audio' order by id)")[0]['i'] or ''
+        return dict(library_id=self.st.get('library_id'), ratings=bool(x['ratings'] and (x['community'] or x['own'])),
+                    stops=bool(x['stops'] and me['type'] != 'guest' and me['id'] not in self.blocked), can_download=self.may_download(me), can_remove=self.may_remove(me),
+                    version=zlib.crc32(here.encode()),  # changes together with the set of downloaded books
+                    queue=[ids[i] for i in waiting if i in ids and not (now and now['id'] == i)],
                     current=dict(item=ids.get(now['id']), percent=min(99, int(100 * now['done'] / now['total'])) if now['total'] else 0) if now else None)
 
     def may_download(self, me):
@@ -147,27 +157,33 @@ class Personal:
         """The right "Can delete" of Audiobookshelf."""
         return me['type'] == 'root' or bool((me.get('permissions') or {}).get('delete'))
 
+    def listened(self):
+        """Items that somebody listens to now"""
+        return {s.get('libraryItemId') for s in self.api('GET', '/api/sessions/open')['sessions'] if (s.get('updatedAt') or 0) / 1000 > time.time() - 300}
+
     def remove_files(self, me, x):
-        """Delete the audio of a book from the disk. The card, ratings and progress stay, as after freeing space."""
-        i, _ = self.item(me, x['item'])
+        """Delete the audio of books from the disk. The cards, ratings and progress stay, as after freeing space."""
         if not self.may_remove(me):
             raise self.Fail('forbidden')
-        if any(s.get('libraryItemId') == x['item'] and (s.get('updatedAt') or 0) / 1000 > time.time() - 300 for s in self.api('GET', '/api/sessions/open')['sessions']):
-            raise self.Fail('now_playing')
-        if self.busy.locked():
-            raise self.Fail('busy')
-        row = self.st.q("select * from items where id=? and state='audio'", i)
-        if row:
-            self.evict(row[0])
-        return self.about(me, x['item'], x.get('lang'))
+        rows = [(i, abs_id) for i, abs_id, state in self.known(me, x['items']) if state == 'audio']
+        busy = self.listened() if rows else set()
+        done = [i for i, abs_id in rows if abs_id not in busy]
+        for i in done:
+            if not self.busy.acquire(timeout=10):
+                raise self.Fail('busy')
+            self.busy.release()
+            for r in self.st.q("select * from items where id=? and state='audio'", i):
+                self.evict(r)
+        return dict(done=len(done), playing=len(rows) - len(done))
 
     def want(self, me, x):
-        i, _ = self.item(me, x['item'])
         if not self.may_download(me):
             raise self.Fail('forbidden')
-        self.st.q("update items set asked=?,error=null where id=? and state='stub' and asked is null", int(time.time()), i)
+        rows = [i for i, _, state in self.known(me, x['items']) if state == 'stub']
+        for i in rows:
+            self.st.q("update items set asked=?,error=null where id=? and state='stub' and asked is null", int(time.time()), i)
         self.wake.set()
-        return self.about(me, x['item'], x.get('lang'))
+        return dict(done=len(rows), playing=0)
 
     # ---------- stop lists ----------
     def stops(self, me, lang=None):
@@ -185,9 +201,8 @@ class Personal:
             return []
         names = self.tr(lang).get('genres', {})
         genres = {i: names.get(n, n) for i, n in self.cat.genre_names.items()}
-        books = {e['book']['id']: e['book']['title'] for e in self.cat.editions.values()}
         out = []
-        for kind, d in (('genre', genres), ('author', self.cat.people), ('narrator', self.cat.readers), ('book', books)):
+        for kind, d in (('genre', genres), ('author', self.cat.people), ('narrator', self.cat.readers), ('book', self.books())):
             found = [(not t.startswith(words[0]), n, i) for i, n in d.items() if all(w in (t := n.casefold().replace('ё', 'е')) for w in words)]
             out += [dict(kind=kind, id=i, name=n) for _, n, i in sorted(found)[:8]]
         return out
@@ -201,8 +216,7 @@ class Personal:
         if x['on']:
             if not self.cat:
                 raise self.Fail('no_catalog')
-            books = {e['book']['id']: e['book']['title'] for e in self.cat.editions.values()} if kind == 'book' else {}
-            name = {'genre': self.cat.genre_names, 'author': self.cat.people, 'narrator': self.cat.readers, 'book': books}[kind].get(i)
+            name = {'genre': self.cat.genre_names, 'author': self.cat.people, 'narrator': self.cat.readers, 'book': self.books()}[kind].get(i)
             if name is None:
                 raise self.Fail('not_found')
             if kind == 'genre':
@@ -212,6 +226,26 @@ class Personal:
             self.st.q('delete from stops where owner=? and kind=? and id=?', owner, kind, i)
         self.due.set()
         return self.stops(me)
+
+    def books(self):
+        return {e['book']['id']: e['book']['title'] for e in self.cat.editions.values()}
+
+    def hide(self, me, x):
+        """Put the books themselves, their authors or both on the listener's own list. Answers which items this hides."""
+        if not self.st.get('extras')['stops'] or me['type'] == 'guest' or me['id'] in self.blocked:
+            raise self.Fail('forbidden')
+        kinds = set(x['kinds'])
+        if not kinds or kinds - {'book', 'author'}:
+            raise self.Fail('internal')
+        before = self.hidden(me['id'])
+        for i, _, _ in self.known(me, x['items']):
+            b = self.cat.editions[i]['book']
+            rows = [('book', b['id'], b['title'])] * ('book' in kinds) + [('author', a, self.cat.people[a]) for a in b['authors'] if 'author' in kinds]
+            for row in rows:
+                self.st.q('insert or replace into stops values (?,?,?,?)', me['id'], *row)
+        new = self.hidden(me['id']) - before
+        self.due.set()
+        return [r['abs_id'] for r in self.st.q('select id,abs_id from items where gone=0 and abs_id is not null') if r['id'] in new]
 
     def hidden(self, owner):
         """Recordings that a stop list hides. Someone is hidden with a book only when nobody else made it."""

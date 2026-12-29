@@ -1,7 +1,8 @@
 import { useLocale } from 'next-intl'
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
 import { getItem, type ItemInfo } from './api'
-import { forgetCardRatings } from './cardRatings'
+import { onFilesChanged, pollNow } from './activity'
+import { refreshCards } from './cards'
 
 /** What the module knows about the open book, shared by the parts of its page. */
 interface Entry {
@@ -11,6 +12,7 @@ interface Entry {
 }
 
 const entries = new Map<string, Entry>()
+const reloads = new Map<string, () => void>()
 
 function put(key: string, info: ItemInfo | null) {
   const entry = entries.get(key)
@@ -18,6 +20,9 @@ function put(key: string, info: ItemInfo | null) {
   entry.info = info
   entry.listeners.forEach((listener) => listener())
 }
+
+/** Files were downloaded or deleted, maybe from the menu of the book: ask again. */
+onFilesChanged(() => reloads.forEach((reload) => reload()))
 
 export function useItemInfo(itemId: string) {
   const locale = useLocale()
@@ -33,6 +38,7 @@ export function useItemInfo(itemId: string) {
           .catch(() => {})
       if (!entry.listeners.size) {
         load()
+        reloads.set(key, load)
         entry.timer = setInterval(() => {
           if (!document.hidden && entry.info && entry.info.state !== 'audio') load()
         }, 4000)
@@ -43,6 +49,7 @@ export function useItemInfo(itemId: string) {
         if (entry.listeners.size) return
         if (entry.timer) clearInterval(entry.timer)
         entries.delete(key)
+        reloads.delete(key)
       }
     },
     [itemId, key, locale]
@@ -56,7 +63,8 @@ export function useItemInfo(itemId: string) {
   const run = useCallback(
     async (command: (lang: string) => Promise<ItemInfo | null>) => {
       put(key, await command(locale))
-      forgetCardRatings()
+      refreshCards()
+      pollNow()
     },
     [key, locale]
   )

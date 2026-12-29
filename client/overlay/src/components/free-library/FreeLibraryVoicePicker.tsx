@@ -9,6 +9,7 @@ import { usePlayVoice, useVoices, useVoiceText, type VoiceBook } from './voices'
 
 const OPEN_MS = 250
 const CLOSE_MS = 200
+const AFTER_SCROLL_MS = 700
 
 interface FreeLibraryVoicePickerProps extends VoiceBook {
   itemId: string
@@ -24,9 +25,28 @@ export default function FreeLibraryVoicePicker(props: FreeLibraryVoicePickerProp
   const [open, setOpen] = useState(false)
   const wanted = canHover && (props.hovering || overList)
 
+  const [scrolls, setScrolls] = useState(0)
+
   useEffect(() => {
-    const timer = setTimeout(() => setOpen(wanted), wanted ? OPEN_MS : CLOSE_MS)
+    const timer = setTimeout(() => setOpen(wanted), !wanted ? CLOSE_MS : scrolls ? AFTER_SCROLL_MS : OPEN_MS)
     return () => clearTimeout(timer)
+  }, [wanted, scrolls])
+
+  // whoever scrolls the shelf must not get stuck on the list that appears under the pointer
+  useEffect(() => {
+    if (!wanted) {
+      setScrolls(0)
+      return
+    }
+    const handleWheel = (event: WheelEvent) => {
+      const list = (event.target as Element).closest('[data-voice-list]')
+      if (list && list.scrollHeight > list.clientHeight) return
+      setOverList(false)
+      setOpen(false)
+      setScrolls((n) => n + 1)
+    }
+    window.addEventListener('wheel', handleWheel, { passive: true })
+    return () => window.removeEventListener('wheel', handleWheel)
   }, [wanted])
 
   const close = () => {
@@ -69,7 +89,7 @@ function VoiceList({ itemId, anchor, onOver, onClose, ...book }: VoiceListProps)
       className="bg-primary/75 border-border z-50 w-72 max-w-[calc(100vw-1rem)] rounded-md border py-1 shadow-lg backdrop-blur-md"
     >
       <p className="px-3 py-1 text-sm font-semibold">{t('FreeLibraryChooseVoice')}</p>
-      <ul className="max-h-64 overflow-y-auto">
+      <ul data-voice-list className="max-h-64 overflow-y-auto overscroll-contain">
         {voices.map((voice) => {
           const { name, details } = text(voice)
           return (

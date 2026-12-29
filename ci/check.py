@@ -131,7 +131,7 @@ ok('progress of users is readable', isinstance(call('GET', f"/api/users/{users[0
 info = page(f'my/item?id={item}&lang=en')
 ok('the block on the book page', info['state'] == 'stub' and [x['kind'] for x in info['hide']] == ['book', 'author', 'genre', 'genre'], info)
 ok('the owner may download and delete files', info['can_download'] and info['can_remove'] and info['size'] >= 0, info)
-ok('nothing to delete yet', page('my/remove', {'item': item})['state'] == 'stub')
+ok('nothing to delete yet', page('my/remove', {'items': [item]}) == {'done': 0, 'playing': 0})
 ok('recordings of the book', [v['item'] for v in page('my/voices?item=' + item)] == [item])
 page('my/rate', {'item': item, 'kind': 'book', 'value': 8})
 call('POST', '/api/users', {'username': 'listener', 'password': PASSWORD, 'type': 'user', 'isActive': True}, token)
@@ -150,7 +150,8 @@ def settled():
 settled()
 text = call('GET', f'/api/items/{item}', token=token)['media']['metadata']['description']
 ok('the average is in the description', '8.0' in text or '8,0' in text, text)
-ok('ratings for the cards', page('my/ratings', {'items': [item, 'none']}) == {item: [None, 8.0]})
+ok('icons and ratings for the cards', page('my/cards', {'items': [item, 'none']}) == {item: {'rating': [None, 8.0], 'audio': False, 'size': info['size']}}, page('my/cards', {'items': [item]}))
+ok('what the menu may offer', [page('my/active')[k] for k in ('stops', 'can_download', 'can_remove')] == [True] * 3)
 visible = lambda t: len(call('GET', f"/api/libraries/{s['library_id']}/items?limit=0", token=t)['results'])  # noqa: E731
 page('my/stop', {'kind': 'book', 'id': 1, 'on': True, 'common': True})
 page('my/stop', {'kind': 'genre', 'id': 3, 'on': True, 'common': False})

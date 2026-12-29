@@ -37,8 +37,21 @@ export interface Voice {
   lang: string | null
 }
 
-/** community, this server */
-export type CardRating = [number | null, number | null]
+export interface CardInfo {
+  /** community, this server */
+  rating: [number | null, number | null]
+  /** the files are on the server */
+  audio: boolean
+  size: number
+}
+
+export type HideKind = 'book' | 'author'
+
+export interface FilesResult {
+  done: number
+  /** left alone, somebody listens to them */
+  playing: number
+}
 
 export interface StopLists {
   enabled: boolean
@@ -54,6 +67,11 @@ export interface StopLists {
 export interface Activity {
   library_id: string | null
   ratings: boolean
+  stops: boolean
+  can_download: boolean
+  can_remove: boolean
+  /** another number when a book was downloaded or its files deleted */
+  version: number
   queue: string[]
   current: { item: string; percent: number } | null
 }
@@ -63,13 +81,15 @@ const query = (params: Record<string, string>) => new URLSearchParams(params).to
 /** null: not a book of the Free Library */
 export const getItem = (id: string, lang: string) => request<ItemInfo | null>(`my/item?${query({ id, lang })}`)
 export const getVoices = (item: string) => request<Voice[]>(`my/voices?${query({ item })}`)
-export const getCardRatings = (items: string[]) => send<Record<string, CardRating>>('my/ratings', { items })
+export const getCards = (items: string[]) => send<Record<string, CardInfo>>('my/cards', { items })
 export const getActivity = () => request<Activity>('my/active')
 export const getStops = () => request<StopLists>('my/stops')
 export const searchStops = (q: string, lang: string) => request<StopEntry[]>(`my/search?${query({ q, lang })}`)
 export const rate = (item: string, kind: 'book' | 'voice', value: number, lang: string) => send<ItemInfo | null>('my/rate', { item, kind, value, lang })
-export const download = (item: string, lang: string) => send<ItemInfo | null>('my/download', { item, lang })
-export const removeFiles = (item: string, lang: string) => send<ItemInfo | null>('my/remove', { item, lang })
+export const download = (items: string[]) => send<FilesResult>('my/download', { items })
+export const removeFiles = (items: string[]) => send<FilesResult>('my/remove', { items })
+/** Answers with the items that are hidden now. */
+export const hideBooks = (items: string[], kinds: HideKind[]) => send<string[]>('my/hide', { items, kinds })
 export const setStop = (entry: StopEntry, on: boolean, common: boolean, lang: string) =>
   send<StopLists>('my/stop', { kind: entry.kind, id: entry.id, on, common, lang })
 

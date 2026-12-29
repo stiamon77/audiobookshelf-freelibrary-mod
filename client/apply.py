@@ -42,12 +42,19 @@ insert(ITEM + 'LibraryItemClient.tsx',
        ('{description && <ExpandableHtml html={description} ', '{withoutRatings(description) && <ExpandableHtml html={withoutRatings(description)} ', 'instead'))
 insert(ITEM + 'LibraryItemActionButtons.tsx',
        ("'use client'\n\n", "import FreeLibraryRatings from '@/components/free-library/FreeLibraryRatings'\n"),
+       ('            menuWidth={148}\n', '            autoWidth\n'),
        ('            className="bg-primary mx-0.5 h-9 w-9 border border-gray-600"\n          />\n        )}\n', '\n        <FreeLibraryRatings itemId={libraryItem.id} />\n'))
 insert(ITEM + 'LibraryItemDetails.tsx',
        ("'use client'\n\n", "import FreeLibraryOtherVoices from '@/components/free-library/FreeLibraryOtherVoices'\n"),
        ('value={bookMetadata.narrators} filterKey="narrators" libraryId={libraryItem.libraryId} />\n', '          <FreeLibraryOtherVoices itemId={libraryItem.id} libraryId={libraryItem.libraryId} title={bookMetadata.title ?? \'\'} author={(bookMetadata.authors ?? []).map((author) => author.name).join(\', \')} />\n'))
+# the icon "files are on the server" and the progress of a download, on the covers of single books
+BADGE = [("'use client'\n\n", "import FreeLibraryBadge from '@/components/free-library/FreeLibraryBadge'\n"),
+         ('        cover={\n          <MediaCardCover\n', '        cover={\n          <>\n          <MediaCardCover\n', 'instead'),
+         ('            showProgressBar={showProgressBar}\n          />\n        }\n',
+          '            showProgressBar={showProgressBar}\n          />\n          <FreeLibraryBadge itemId={libraryItem.id} libraryId={libraryItem.libraryId} />\n          </>\n        }\n', 'instead')]
 insert('components/widgets/media-card/MediaCard.tsx',
-       ("'use client'\n\n", "import FreeLibraryVoicePicker from '@/components/free-library/FreeLibraryVoicePicker'\n"),
+       *BADGE,
+       ("import FreeLibraryBadge from '@/components/free-library/FreeLibraryBadge'\n", "import FreeLibraryVoicePicker from '@/components/free-library/FreeLibraryVoicePicker'\n"),
        ('            overlayModeOverride={overlayMode}\n          />\n        }\n      />\n', """
       {!isPodcast && (
         <FreeLibraryVoicePicker
@@ -64,9 +71,29 @@ insert('components/widgets/media-card/MediaCardDetailView.tsx',
        ("'use client'\n\n", "import FreeLibraryCardRatings from '@/components/free-library/FreeLibraryCardRatings'\n"),
        ('className="relative inset-s-0 z-50 mt-2 mb-2 w-full">\n',
         "      {libraryItem.mediaType === 'book' && <FreeLibraryCardRatings itemId={libraryItem.id} isSkeleton={isSkeleton} />}\n"))
-insert('components/widgets/media-card/MediaCardCover.tsx',
-       ("'use client'\n\n", "import FreeLibraryBadge from '@/components/free-library/FreeLibraryBadge'\n"),
-       ('          ) : null}\n        </div>\n      )}\n\n', '      <FreeLibraryBadge itemId={libraryItem?.id} />\n\n'))
+insert(ITEM + 'LibraryItemCover.tsx', *BADGE)
+insert('components/widgets/media-card/useMediaCardActions.ts',
+       ("'use client'\n\n", "import { useFreeLibraryMenu } from '@/components/free-library/useFreeLibraryMenu'\n"),
+       ("  const closeConfirm = useCallback(() => {\n", """  const freeLibraryMenu = useFreeLibraryMenu({
+    itemId: libraryItem.id,
+    libraryId: libraryItem.libraryId,
+    title,
+    author,
+    items: moreMenuItems,
+    onAction: handleMoreAction,
+    setConfirmState
+  })
+
+  const closeConfirm = useCallback(() => {
+""", 'instead'),
+       ('    handleMoreAction,\n    moreMenuItems,\n    audioFileToShow', '    ...freeLibraryMenu,\n    audioFileToShow', 'instead'))
+insert('app/(main)/AppBarSelectionOverlay.tsx',
+       ("'use client'\n\n", "import { FreeLibraryBatchButtons, useFreeLibraryBatch } from '@/components/free-library/FreeLibraryBatch'\n"),
+       ('  const handleBatchAction = (action: AppBarBatchActionId) => {\n', '    if (freeLibrary.handleMenu(action)) return\n'),
+       ("  const { onBatchAction, processing, confirmState", "  const freeLibrary = useFreeLibraryBatch(selectedItems, libraryId, clearSelection)\n  const { onBatchAction, processing, confirmState", 'instead'),
+       ('          {showBatchEdit && (\n', '          <FreeLibraryBatchButtons batch={freeLibrary} disabled={controlsDisabled} />\n\n          {showBatchEdit && (\n', 'instead'),
+       ("selectionKind !== 'episode' && libraryItemContextMenuItems.length > 0 && (\n            <ContextMenuDropdown\n              items={libraryItemContextMenuItems}",
+        "selectionKind !== 'episode' && (libraryItemContextMenuItems.length > 0 || (isMobile && freeLibrary.menuItems.length > 0)) && (\n            <ContextMenuDropdown\n              items={isMobile ? [...freeLibrary.menuItems, ...libraryItemContextMenuItems] : libraryItemContextMenuItems}\n              autoWidth={isMobile && freeLibrary.menuItems.length > 0}", 'instead'))
 en = json.loads((here / 'locales/en-us.json').read_text(encoding='utf-8'))
 for f in sorted((here / 'locales').glob('*.json')):
     own = json.loads(f.read_text(encoding='utf-8'))

@@ -1,17 +1,16 @@
 'use client'
 
-import { FreeLibraryError } from '@/app/(main)/settings/free-library/freeLibraryApi'
 import Btn from '@/components/ui/Btn'
-import ConfirmDialog from '@/components/widgets/ConfirmDialog'
+import ConfirmDialog, { type ConfirmState } from '@/components/widgets/ConfirmDialog'
 import { useGlobalToast } from '@/contexts/ToastContext'
 import { useTypeSafeTranslations } from '@/hooks/useTypeSafeTranslations'
-import type { TranslationKey } from '@/types/translations'
 import { useLocale } from 'next-intl'
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
-import { download, type ItemInfo, rate, removeFiles, setStop, type StopEntry, waitForStops } from './api'
+import { getItem, type ItemInfo, rate, setStop, type StopEntry, waitForStops } from './api'
 import { useItemInfo } from './itemInfo'
 import Stars from './Stars'
+import { useBookCommands, useSize } from './useBookCommands'
 
 /** On the page of a book: is the audio here, a rating for the recording, "hide". Shows nothing for books of other libraries. */
 export default function FreeLibraryItemPanel({ itemId, libraryId, title }: { itemId: string; libraryId: string; title: string }) {
@@ -22,19 +21,36 @@ export default function FreeLibraryItemPanel({ itemId, libraryId, title }: { ite
   const { info, run } = useItemInfo(itemId)
   const [busy, setBusy] = useState(false)
   const [hiding, setHiding] = useState(false)
-  const [removing, setRemoving] = useState(false)
+  const [confirmState, setConfirmState] = useState<ConfirmState | null>(null)
+  const { load, remove, question } = useBookCommands(libraryId)
+  const size = useSize()
 
   const act = async (command: (lang: string) => Promise<ItemInfo | null>) => {
     setBusy(true)
     try {
       await run(command)
-    } catch (error) {
-      const code = error instanceof FreeLibraryError && ['now_playing', 'busy'].includes(error.code) ? error.code : 'internal'
-      showToast(t(`FreeLibraryError_${code}` as TranslationKey), { type: 'error' })
+    } catch {
+      showToast(t('FreeLibraryError_internal'), { type: 'error' })
     } finally {
       setBusy(false)
     }
   }
+
+  /** Commands for the files say themselves how it went; the block then asks what is there now. */
+  const files = (command: (items: string[]) => Promise<boolean>) =>
+    act(async (lang) => {
+      await command([itemId])
+      return getItem(itemId, lang)
+    })
+
+  const askRemove = () =>
+    setConfirmState({
+      ...question(1, info?.size ?? 0, title),
+      onConfirm: () => {
+        setConfirmState(null)
+        void files(remove)
+      }
+    })
 
   const hide = async (entry: StopEntry) => {
     setBusy(true)
@@ -51,8 +67,6 @@ export default function FreeLibraryItemPanel({ itemId, libraryId, title }: { ite
   }
 
   if (!info) return null
-  const number = (value: number, digits: number) => new Intl.NumberFormat(locale, { maximumFractionDigits: digits }).format(value)
-  const size = info.size >= 1e9 ? t('FreeLibraryGigabytes', { n: number(info.size / 1e9, 1) }) : t('FreeLibraryMegabytes', { n: number(info.size / 1e6, 0) })
   const percent = info.current?.total ? Math.min(99, Math.floor((100 * info.current.done) / info.current.total)) : 0
   const status = {
     audio: t('FreeLibraryItemAudio'),
@@ -69,16 +83,10 @@ export default function FreeLibraryItemPanel({ itemId, libraryId, title }: { ite
     <section aria-label={t('HeaderFreeLibrary')} className="border-border bg-primary/40 mt-6 flex flex-col gap-4 rounded-md border p-3 sm:p-4">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         <p role="status" className="min-w-0 flex-1 basis-48">
-          {status} {(info.state === 'stub' || info.state === 'audio') && <span className="text-foreground-muted whitespace-nowrap">{size}</span>}
+          {status} {(info.state === 'stub' || info.state === 'audio') && <span className="text-foreground-muted whitespace-nowrap">{size(info.size)}</span>}
         </p>
         {info.state === 'stub' && info.can_download && (
-          <Btn
-            size="small"
-            disabled={busy}
-            loading={busy}
-            onClick={() => act((lang) => download(itemId, lang))}
-            className="min-h-11 items-center gap-2 md:min-h-9"
-          >
+          <Btn size="small" disabled={busy} loading={busy} onClick={() => files(load)} className="min-h-11 items-center gap-2 md:min-h-9">
             <span className="material-symbols -ms-1 text-xl" aria-hidden="true">
               download
             </span>
@@ -86,7 +94,7 @@ export default function FreeLibraryItemPanel({ itemId, libraryId, title }: { ite
           </Btn>
         )}
         {info.state === 'audio' && info.can_remove && (
-          <Btn size="small" disabled={busy} onClick={() => setRemoving(true)} className="text-error! min-h-11 items-center gap-2 md:min-h-9">
+          <Btn size="small" disabled={busy} onClick={askRemove} className="text-error! min-h-11 items-center gap-2 md:min-h-9">
             <span className="material-symbols -ms-1 text-xl" aria-hidden="true">
               delete
             </span>
@@ -106,27 +114,7 @@ export default function FreeLibraryItemPanel({ itemId, libraryId, title }: { ite
           </div>
         )}
       </div>
-      <ConfirmDialog
-        isOpen={removing}
-        title={t('FreeLibraryRemoveTitle')}
-        message={
-          <>
-            <p>{t('FreeLibraryRemoveConfirm', { title, size })}</p>
-            <p className="text-foreground-muted mt-2 text-base">{t('FreeLibraryRemoveKeeps')}</p>
-          </>
-        }
-        yesButtonText={t('FreeLibraryRemove')}
-        yesButtonClassName="bg-error text-error-foreground"
-        processing={busy}
-        onClose={() => setRemoving(false)}
-        onConfirm={() =>
-          act(async (lang) => {
-            const next = await removeFiles(itemId, lang)
-            showToast(t('FreeLibraryRemoved', { title }), { type: 'success' })
-            return next
-          }).then(() => setRemoving(false))
-        }
-      />
+      {confirmState && <ConfirmDialog {...confirmState} title={t('FreeLibraryRemoveTitle')} onClose={() => setConfirmState(null)} />}
       {info.voice && (
         <div>
           <p className="text-sm">

@@ -4,8 +4,8 @@ import Tooltip from '@/components/ui/Tooltip'
 import { useLibrary } from '@/contexts/LibraryContext'
 import { useTypeSafeTranslations } from '@/hooks/useTypeSafeTranslations'
 import { useLocale } from 'next-intl'
-import { useRatedLibrary } from './activity'
-import { useCardRating } from './cardRatings'
+import { useFreeLibrary } from './activity'
+import { useCard } from './cards'
 import StarIcon from './StarIcon'
 
 interface FreeLibraryCardRatingsProps {
@@ -19,8 +19,8 @@ export default function FreeLibraryCardRatings({ itemId, isSkeleton = false }: F
   const t = useTypeSafeTranslations()
   const locale = useLocale()
   const { library } = useLibrary()
-  const ours = useRatedLibrary() === library.id
-  const rating = useCardRating(ours && !isSkeleton ? itemId : null)
+  const ours = useFreeLibrary(library.id)?.ratings ?? false
+  const rating = useCard(ours && !isSkeleton ? itemId : null)?.rating
   if (!ours) return null
 
   const star = (value: number | null | undefined, label: string) => {
