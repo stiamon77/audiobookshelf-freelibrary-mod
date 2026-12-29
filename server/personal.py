@@ -148,14 +148,14 @@ class Personal:
                     queue=[ids[i] for i in waiting if i in ids and not (now and now['id'] == i)],
                     current=dict(item=ids.get(now['id']), percent=min(99, int(100 * now['done'] / now['total'])) if now['total'] else 0) if now else None)
 
-    def may_download(self, me):
-        """Listeners fill the disk only if the administrator lets listening start a download."""
-        return bool(self.st.get('download')['listen'] or me['type'] in ('root', 'admin'))
+    @staticmethod
+    def may_download(me):
+        """Everybody except guests: the free space set by the administrator is kept in any case."""
+        return me['type'] != 'guest'
 
     @staticmethod
     def may_remove(me):
-        """The right "Can delete" of Audiobookshelf."""
-        return me['type'] == 'root' or bool((me.get('permissions') or {}).get('delete'))
+        return me['type'] in ('root', 'admin')
 
     def listened(self):
         """Items that somebody listens to now"""
