@@ -1,8 +1,8 @@
 """BitTorrent part of the module: downloading by magnet links and sharing what is on the disk.
 
 Privacy first. Connections are encrypted or not made at all, only TCP is used (the header of uTP
-is readable), trackers are asked over https only, DHT is off unless the administrator turns it on,
-the client does not name itself. What this cannot hide: the provider still sees that the server
+is readable), trackers are asked over https only, DHT (its requests are readable) works only inside a VPN or when the administrator
+turns it on, the client does not name itself. What this cannot hide: the provider still sees that the server
 exchanges data with many addresses. Only a VPN hides that, see `interface` and `proxy`.
 
 One torrent may carry several books, so torrents are kept by hash and every book adds its files.
@@ -28,13 +28,22 @@ class NoPeers(Exception):
     pass
 
 
+def is_vpn(name):
+    """A tunnel (tun, tap, WireGuard, ppp): what goes into it is encrypted for the provider."""
+    try:
+        with open(f'/sys/class/net/{name}/type') as f:
+            return f.read().strip() in ('65534', '512') or os.path.exists(f'/sys/class/net/{name}/tun_flags')
+    except OSError:
+        return False
+
+
 def network(cfg):
     """Administrator's settings -> libtorrent settings."""
     x = {
         'out_enc_policy': 0, 'in_enc_policy': 0, 'allowed_enc_level': 2, 'prefer_rc4': True,  # 0: forced, 2: the whole stream
         'enable_incoming_utp': False, 'enable_outgoing_utp': False,
         'anonymous_mode': True, 'user_agent': '', 'peer_fingerprint': '-XX0000-', 'validate_https_trackers': True,
-        'enable_dht': bool(cfg['dht']), 'dht_privacy_lookups': True, 'enable_lsd': False,
+        'enable_dht': bool(cfg['dht']) or is_vpn(cfg['interface']), 'dht_privacy_lookups': True, 'enable_lsd': False,
         'enable_upnp': not cfg['interface'] and not cfg['proxy_host'], 'enable_natpmp': not cfg['interface'] and not cfg['proxy_host'],
         'announce_to_all_trackers': True, 'announce_to_all_tiers': True,
         'active_downloads': -1, 'active_seeds': -1, 'active_limit': -1, 'connections_limit': 200,

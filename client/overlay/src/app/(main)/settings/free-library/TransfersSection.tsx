@@ -203,7 +203,7 @@ export default function TransfersSection({ run, busy, formatSize, formatTime }: 
         {open && (
           <div className="border-border bg-primary/40 mt-3 flex flex-col gap-4 rounded-md border p-3 sm:p-4">
             <div>
-              <ToggleSwitch label={t('FreeLibraryDht')} value={form.dht} disabled={!!form.proxy_host} onChange={(dht) => setForm({ ...form, dht })} />
+              <ToggleSwitch label={t('FreeLibraryDht')} value={!form.proxy_host && (form.dht || data.vpn.includes(form.interface))} disabled={!!form.proxy_host || data.vpn.includes(form.interface)} onChange={(dht) => setForm({ ...form, dht })} />
               <p className="text-foreground-muted ps-11 text-sm">{t('FreeLibraryDhtHelp')}</p>
             </div>
             <div>

@@ -27,7 +27,7 @@ Downloads and sharing: books come from peers (libtorrent) or from archive.org. A
 
 Ratings and stop lists: everyone rates a book and a recording on the book page; the server average goes into the description, so every app shows it. A stop list hides genres, authors, narrators and books from its owner; administrators also have a common list for all listeners. It works through Audiobookshelf's own permissions: hidden books carry a tag that the listener may not see, so it holds in the mobile app too. When the owner of the API key hides something, the module creates a service user `free-library` to keep seeing all books. Removing the module makes everything visible again.
 
-Privacy: connections are always encrypted, plain ones are refused; only TCP; trackers over https only; DHT and local discovery are off; the program does not name itself. An observer can still see that the server talks to many addresses. Only a VPN hides that: choose its interface on the page and sharing never goes around it. If the VPN disconnects, sharing stops.
+Privacy: connections are always encrypted, plain ones are refused; only TCP; trackers over https only; local discovery is off; DHT works only inside a VPN or when you switch it on; the program does not name itself. An observer can still see that the server talks to many addresses. Only a VPN hides that: choose its interface on the page and sharing never goes around it. If the VPN disconnects, sharing stops.
 
 `sudo abs-free-library export` prints SQL with the files and magnet links of shared books for the keeper of the catalog.
 
@@ -64,7 +64,7 @@ License: GPL-3.0, like Audiobookshelf.
 
 Рейтинги и стоп-листы: на странице книги каждый ставит оценку книге и озвучке; средняя по серверу попадает в описание, поэтому видна в любом приложении. Стоп-лист скрывает жанры, авторов, чтецов и книги от своего хозяина; у администратора есть ещё общий, для всех слушателей. Работает через права самого Audiobookshelf: на скрытой книге стоит метка, которую слушателю видеть нельзя, поэтому действует и в мобильном приложении. Если что-то скрывает владелец ключа API, модуль создаёт служебного пользователя `free-library`, чтобы самому видеть все книги. После удаления модуля всё снова видно.
 
-Скрытность: соединения только с шифрованием, незашифрованные отклоняются; только TCP; трекеры только по https; DHT и поиск в локальной сети выключены; программа себя не называет. Со стороны всё равно видно, что сервер общается со многими адресами. Это скрывает только VPN: выберите его интерфейс на странице, и раздача не пойдёт в обход. Если VPN отключится, раздача остановится.
+Скрытность: соединения только с шифрованием, незашифрованные отклоняются; только TCP; трекеры только по https; поиск в локальной сети выключен; DHT работает только внутри VPN или если включить его вручную; программа себя не называет. Со стороны всё равно видно, что сервер общается со многими адресами. Это скрывает только VPN: выберите его интерфейс на странице, и раздача не пойдёт в обход. Если VPN отключится, раздача остановится.
 
 `sudo abs-free-library export` печатает SQL с файлами и magnet-ссылками раздаваемых книг — для того, кто ведёт базу.
 

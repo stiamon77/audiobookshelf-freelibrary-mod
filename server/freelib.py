@@ -789,13 +789,18 @@ class Module(Personal):
         settings = {k: v for k, v in x.items() if k != 'proxy_password'}
         rows, total = self.count_uploads() if self.p2p else ({}, {})
         items = {r['id']: r for r in self.st.q("select id,uploaded from items where state='audio'")}
+        try:
+            from p2p import is_vpn
+            vpn = [i for i in self.interfaces() if is_vpn(i)]
+        except ImportError:  # no libtorrent
+            vpn = []
         titles = lambda i: self.cat.editions[i]['book']['title'] if self.cat and i in self.cat.editions else str(i)  # noqa: E731
         shared = [dict(id=i, title=titles(i), total=items[i]['uploaded'], **{k: r[k] for k in ('state', 'up', 'peers')}) for i, r in rows.items() if i in items]
         shared.sort(key=lambda r: (-r['up'], -r['peers'], -r['total'], r['title']))
         now = self.now()
         waiting = [i for i in self.waiting() if not now or i != now['id']]
         size = sum(self.cat.size(self.cat.editions[i]) for i in waiting if i in self.cat.editions) if self.cat else 0
-        return dict(settings=settings, has_password=bool(x['proxy_password']), interfaces=self.interfaces(), error=self.p2p_error, total=total,
+        return dict(settings=settings, has_password=bool(x['proxy_password']), interfaces=self.interfaces(), vpn=vpn, error=self.p2p_error, total=total,
                     uploaded=self.st.get('uploaded'), current=now, shared=shared[:200], shared_count=len(shared),
                     preparing=len(items) - len(shared) if self.p2p else 0, queue=[dict(id=i, title=titles(i)) for i in waiting[:20]], queue_count=len(waiting), queue_size=size)
 

@@ -37,6 +37,7 @@ export interface FreeLibraryTransfers {
   settings: P2PSettings
   has_password: boolean
   interfaces: string[]
+  vpn: string[]
   error: string | null
   total: { up?: number; peers: number; encrypted: number; incoming?: boolean; torrents?: number; listen_error?: string | null; port?: number; tracker?: number }
   uploaded: number

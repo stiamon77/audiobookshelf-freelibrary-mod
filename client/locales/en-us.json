@@ -192,7 +192,7 @@
   "FreeLibraryPrivacy": "Privacy and network",
   "FreeLibraryPrivacyHelp": "Connections are always encrypted, trackers are asked over https only, and the program does not name itself. Your provider cannot see the content, but many connections may suggest torrents. Only a VPN hides that for sure.",
   "FreeLibraryDht": "Look for peers through DHT as well",
-  "FreeLibraryDhtHelp": "Finds more peers, but DHT requests are not encrypted: your provider will see that these are torrents.",
+  "FreeLibraryDhtHelp": "Without DHT, servers find each other only through trackers. With a VPN it is switched on by itself. Without a VPN the provider can read DHT requests and will know these are torrents.",
   "FreeLibraryInterface": "Network interface",
   "FreeLibraryAnyInterface": "Any",
   "FreeLibraryInterfaceHelp": "Choose a VPN interface and sharing will use only that. If the VPN goes down, sharing stops instead of going around it.",
