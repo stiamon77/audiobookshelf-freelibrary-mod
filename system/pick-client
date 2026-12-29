@@ -1,0 +1,16 @@
+#!/bin/sh
+# Runs as root before every start of Audiobookshelf. Chooses the web client:
+# ours when it was built for exactly this server version, the stock one otherwise.
+ROOT=/opt/abs-free-library
+RUN=/run/abs-free-library
+mkdir -p "$RUN"
+: > "$RUN/client.env"
+version=$(dpkg-query -W -f '${Version}' audiobookshelf 2>/dev/null)
+client="$ROOT/clients/$version"
+if [ -n "$version" ] && [ -f "$client/package.json" ] && [ -f "$client/.complete" ]; then
+  echo "REACT_CLIENT_PATH=$(readlink -f "$client")" > "$RUN/client.env"
+elif [ "$1" != quiet ]; then
+  # Audiobookshelf was updated: start with the stock client and let the updater look for a build
+  systemctl start --no-block abs-free-library-update.service 2>/dev/null
+fi
+exit 0

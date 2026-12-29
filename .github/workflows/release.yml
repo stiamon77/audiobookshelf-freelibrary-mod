@@ -1,0 +1,135 @@
+# Builds the module for every Audiobookshelf version it serves, checks each build on a real
+# Audiobookshelf package and only then publishes. If anything fails, nothing is published:
+# installed modules keep working, and servers that were updated run with the stock client.
+#
+# Two things are set by the owner in Settings - Secrets and variables - Actions:
+#   secret   FL_SIGNING_KEY   text of publisher.key (release.py --new-key or windows/make-key.cmd)
+#   variable RELEASES = on    until then builds are checked but not published, and there is no schedule
+name: Build and publish
+
+on:
+  schedule:
+    - cron: '17 */6 * * *' # look for a new Audiobookshelf
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [VERSION] # a new module version
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: github.event_name != 'schedule' || vars.RELEASES == 'on'
+    runs-on: ubuntu-24.04
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+      new: ${{ steps.plan.outputs.new }}
+      servers: ${{ steps.plan.outputs.servers }}
+      reuse: ${{ steps.plan.outputs.reuse }}
+      module: ${{ steps.plan.outputs.module }}
+      tag: ${{ steps.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir old
+          gh release download --pattern 'manifest.json' --dir old || echo 'no release yet'
+          python3 ci/publish.py plan old | tee -a "$GITHUB_OUTPUT"
+
+  client:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        server: ${{ fromJSON(needs.plan.outputs.new) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Build the web client with the Free Library page
+        run: |
+          npm install --global pnpm@12.11.2
+          python3 release.py client ${{ matrix.server }} --out dist
+      # The check signs its own build with a throwaway key. The publisher's key is not here.
+      - name: Install the official Audiobookshelf ${{ matrix.server }}
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/advplyr/audiobookshelf-ppa/master/KEY.gpg | sudo gpg --dearmor -o /usr/share/keyrings/audiobookshelf.gpg
+          echo 'deb [signed-by=/usr/share/keyrings/audiobookshelf.gpg] https://advplyr.github.io/audiobookshelf-ppa ./' | sudo tee /etc/apt/sources.list.d/audiobookshelf.list
+          sudo apt-get update -qq
+          sudo apt-get install -y audiobookshelf=${{ matrix.server }}
+      - name: Install the module
+        run: |
+          python3 release.py --new-key check.key
+          python3 release.py pack --clients dist --key check.key --out check
+          sudo check/install.sh
+      - name: Check
+        run: |
+          python3 ci/make_catalog.py /tmp/check.sqlite
+          sudo mkdir -p /audiobooks && sudo chown audiobookshelf: /audiobooks
+          python3 ci/check.py http://127.0.0.1:13378/audiobookshelf /tmp/check.sqlite /audiobooks/check
+          sudo abs-free-library status
+          sudo abs-free-library uninstall
+          curl -fsS --retry 20 --retry-connrefused --retry-delay 2 -o /dev/null http://127.0.0.1:13378/audiobookshelf/login
+      - name: Logs
+        if: failure()
+        run: sudo journalctl --no-pager -n 300 -u audiobookshelf -u abs-free-library -u abs-free-library-update
+      - uses: actions/upload-artifact@v7
+        with:
+          name: client-${{ matrix.server }}
+          path: dist/
+
+  publish:
+    needs: [plan, client]
+    if: vars.RELEASES == 'on'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: client-*
+          path: new
+          merge-multiple: true
+      - name: Pack, sign and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FL_SIGNING_KEY: ${{ secrets.FL_SIGNING_KEY }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          test -n "$FL_SIGNING_KEY" || { echo '::error::The secret FL_SIGNING_KEY is not set'; exit 1; }
+          (umask 077; printf '%s\n' "$FL_SIGNING_KEY" > /tmp/publisher.key)
+          mkdir old
+          if [ '${{ needs.plan.outputs.reuse }}' = true ]; then gh release download --dir old; fi
+          python3 release.py pack --clients new --old old --servers '${{ needs.plan.outputs.servers }}' \
+            --key /tmp/publisher.key --repo "$GITHUB_REPOSITORY" --out dist
+          rm /tmp/publisher.key
+          gh release create "$TAG" dist/* --target "$GITHUB_SHA" --latest \
+            --title "Free Library ${{ needs.plan.outputs.module }}" --notes-file <(python3 release.py notes dist/manifest.json)
+
+  failed:
+    needs: [plan, client, publish]
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    steps:
+      - name: Open an issue, once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          title='The build for Audiobookshelf ${{ needs.plan.outputs.servers }} failed'
+          if [ -z "$(gh issue list --state open --search "in:title \"$title\"" --json number -q '.[0].number')" ]; then
+            gh issue create --title "$title" --body "Nothing was published. Servers with the new version run with the stock client. Log: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          fi

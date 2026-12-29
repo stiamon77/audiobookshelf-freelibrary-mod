@@ -1,0 +1,705 @@
+'use client'
+
+import Btn from '@/components/ui/Btn'
+import FileInput from '@/components/ui/FileInput'
+import MediaIconPicker from '@/components/ui/MediaIconPicker'
+import TextInput from '@/components/ui/TextInput'
+import ToggleSwitch from '@/components/ui/ToggleSwitch'
+import ConfirmDialog, { type ConfirmState } from '@/components/widgets/ConfirmDialog'
+import { useGlobalToast } from '@/contexts/ToastContext'
+import { useTypeSafeTranslations } from '@/hooks/useTypeSafeTranslations'
+import { mergeClasses } from '@/lib/merge-classes'
+import type { TranslationKey } from '@/types/translations'
+import { useLocale } from 'next-intl'
+import Link from 'next/link'
+import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react'
+import LibraryFolderChooser from '../libraries/LibraryFolderChooser'
+import SettingsContent from '../SettingsContent'
+import ChoiceStep from './ChoiceStep'
+import TransfersSection from './TransfersSection'
+import {
+  type Choice,
+  type ChoicePreview,
+  FreeLibraryError,
+  type FreeLibraryCatalog,
+  type FreeLibraryJob,
+  type FreeLibraryState,
+  getCatalog,
+  getState,
+  send,
+  upload
+} from './freeLibraryApi'
+
+const STEPS = [1, 2, 3, 4, 5, 6, 7] as const
+const FIXED = [1, 2, 3, 4] as const
+
+const isRunning = (job: FreeLibraryJob | null) => !!job?.stage
+
+interface SwitchRowProps {
+  label: string
+  help: string
+  value: boolean
+  onChange: (value: boolean) => void
+  disabled?: boolean
+  nested?: boolean
+}
+
+function SwitchRow({ label, help, value, onChange, disabled, nested }: SwitchRowProps) {
+  return (
+    <div className={nested ? 'ps-10' : undefined}>
+      <ToggleSwitch label={label} value={value} onChange={onChange} disabled={disabled} className="h-auto min-h-10 [&_button]:shrink-0" />
+      <p className={mergeClasses('ps-11 text-sm', disabled ? 'text-disabled' : 'text-foreground-muted')}>{help}</p>
+    </div>
+  )
+}
+
+function Note({ icon, children, tone = 'text-success' }: { icon: string; children: ReactNode; tone?: string }) {
+  return (
+    <p role="status" className="flex items-start gap-2">
+      <span className={mergeClasses('material-symbols text-xl', tone)} aria-hidden="true">
+        {icon}
+      </span>
+      <span className="min-w-0 break-words">{children}</span>
+    </p>
+  )
+}
+
+function ProgressBar({ value, label }: { value: number; label: string }) {
+  return (
+    <div
+      role="progressbar"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={value}
+      className="bg-track-bg h-1.5 w-full overflow-hidden rounded-full"
+    >
+      <div className="bg-success h-full transition-[width] duration-300" style={{ width: `${value}%` }} />
+    </div>
+  )
+}
+
+export default function FreeLibraryClient() {
+  const t = useTypeSafeTranslations()
+  const locale = useLocale()
+  const { showToast } = useGlobalToast()
+  const fieldId = useId()
+
+  const [state, setState] = useState<FreeLibraryState | null>(null)
+  const [failure, setFailure] = useState<string | null>(null)
+  const [open, setOpen] = useState<number | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [confirm, setConfirm] = useState<ConfirmState | null>(null)
+  const [choosingFolder, setChoosingFolder] = useState(false)
+
+  const [key, setKey] = useState('')
+  const [source, setSource] = useState<{ kind: 'url' | 'file'; url: string; auto: boolean; path: string } | null>(null)
+  const [library, setLibrary] = useState<FreeLibraryState['library'] | null>(null)
+  const [download, setDownload] = useState<FreeLibraryState['download'] | null>(null)
+  const [extras, setExtras] = useState<FreeLibraryState['extras'] | null>(null)
+  const [catalog, setCatalog] = useState<FreeLibraryCatalog | null>(null)
+  const [choice, setChoice] = useState<Choice | null>(null)
+  const started = useRef(false)
+  const loadedVersion = useRef('')
+
+  const number = useCallback((value: number, digits = 0) => new Intl.NumberFormat(locale, { maximumFractionDigits: digits }).format(value), [locale])
+  const formatSize = useCallback(
+    (mb: number) => (mb >= 1000 ? t('FreeLibraryGigabytes', { n: number(mb / 1000, 1) }) : t('FreeLibraryMegabytes', { n: number(mb, mb < 10 ? 1 : 0) })),
+    [number, t]
+  )
+  const formatTime = (seconds: number) => new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(seconds * 1000)
+  const errorText = useCallback(
+    (code: string, params: Record<string, string | number> = {}) => {
+      const known = t(`FreeLibraryError_${code}` as TranslationKey, params)
+      return known.startsWith('FreeLibraryError_') ? t('FreeLibraryError_internal') : known
+    },
+    [t]
+  )
+
+  const take = useCallback((next: FreeLibraryState) => {
+    // a new module version may bring a new page as well
+    if (loadedVersion.current && loadedVersion.current !== next.module.version) return window.location.reload()
+    loadedVersion.current = next.module.version
+    setState(next)
+    setFailure(null)
+    if (!started.current) {
+      started.current = true
+      setSource({ kind: next.source.kind, url: next.source.url, auto: next.source.auto_new, path: next.path })
+      setLibrary(next.library)
+      setDownload(next.download)
+      setExtras(next.extras)
+      setOpen(STEPS.find((n) => !next.done.includes(n)) ?? null)
+    }
+  }, [])
+
+  const refresh = useCallback(async () => {
+    try {
+      take(await getState())
+    } catch (error) {
+      setFailure(error instanceof FreeLibraryError ? error.code : 'internal')
+    }
+  }, [take])
+
+  const active = isRunning(state?.job ?? null) || !!state?.current || !!state?.module.asked || (state?.counts.waiting ?? 0) > 0
+  useEffect(() => {
+    const first = setTimeout(refresh, 0)
+    const timer = setInterval(refresh, active || failure ? 2000 : 10000)
+    return () => {
+      clearTimeout(first)
+      clearInterval(timer)
+    }
+  }, [refresh, active, failure])
+
+  const catalogVersion = state?.catalog?.version
+  useEffect(() => {
+    if (!catalogVersion) return
+    let stale = false
+    getCatalog(locale)
+      .then((loaded) => {
+        if (stale) return
+        setCatalog(loaded)
+        setChoice(loaded.sel)
+      })
+      .catch((error) => console.error('Failed to load the catalog', error))
+    return () => {
+      stale = true
+    }
+  }, [catalogVersion, locale])
+
+  /** Runs a command; returns false when it was refused. */
+  const run = async (action: () => Promise<FreeLibraryState>): Promise<boolean> => {
+    setBusy(true)
+    try {
+      take(await action())
+      return true
+    } catch (error) {
+      const { code, params } = error instanceof FreeLibraryError ? error : new FreeLibraryError('internal')
+      showToast(errorText(code, params), { type: 'error' })
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+  const goOn = async (step: number, action: () => Promise<FreeLibraryState>) => {
+    if (await run(action)) setOpen(step < 7 ? step + 1 : null)
+  }
+
+  if (!state || !source || !library || !download || !extras) {
+    return (
+      <SettingsContent title={t('HeaderFreeLibrary')}>
+        {failure ? (
+          <Note icon="error" tone="text-error">
+            {errorText(failure)}
+          </Note>
+        ) : (
+          <p role="status">{t('MessageLoading')}</p>
+        )}
+      </SettingsContent>
+    )
+  }
+
+  const job = state.job
+  const running = isRunning(job)
+  const chosenBooks = catalog && choice ? countChosen(catalog, choice) : null
+
+  const saveChoice = async () => {
+    if (!choice) return
+    if (!state.library_id) return goOn(4, () => send('choice', choice))
+    setBusy(true)
+    let preview: ChoicePreview
+    try {
+      preview = await send<ChoicePreview>('preview', choice)
+    } catch (error) {
+      showToast(errorText(error instanceof FreeLibraryError ? error.code : 'internal'), { type: 'error' })
+      return
+    } finally {
+      setBusy(false)
+    }
+    if (!preview.remove) return goOn(4, () => send('choice', choice))
+    setConfirm({
+      isOpen: true,
+      message: t('FreeLibraryConfirmRemove', { add: preview.add, remove: preview.remove, audio: preview.remove_audio }),
+      yesButtonText: t('FreeLibraryApply'),
+      yesButtonClassName: 'bg-error text-error-foreground',
+      onConfirm: () => {
+        setConfirm(null)
+        goOn(4, () => send('choice', choice))
+      }
+    })
+  }
+
+  const saveSource = () =>
+    goOn(2, () => send('source', { kind: source.kind, url: source.url, auto_new: source.auto, path: source.path, again: state.source.error !== null }))
+
+  const summaries: Record<number, string> = {
+    1: state.has_key ? t('FreeLibraryKeyReady', { user: state.key_user ?? '' }) : t('FreeLibraryStep1Help'),
+    2: state.catalog
+      ? t('FreeLibraryCatalogLine', { name: state.catalog.name ?? '', version: state.catalog.version, voices: state.catalog.voices })
+      : t('FreeLibraryStep2Help'),
+    3: t('FreeLibraryLibraryLine', { name: library.name, percent: library.percent }),
+    4: chosenBooks === null ? t('FreeLibraryStep4Help') : t('FreeLibraryChosenShort', { books: chosenBooks.books, voices: chosenBooks.voices }),
+    5: state.library_missing
+      ? t('FreeLibraryLibraryMissing')
+      : state.library_id
+        ? t('FreeLibraryLibraryReady', { n: state.counts.n })
+        : t('FreeLibraryStep5Help'),
+    6: download.all
+      ? download.fresh
+        ? t('FreeLibraryModeAllFresh')
+        : t('FreeLibraryModeAll')
+      : download.listen
+        ? t('FreeLibraryModeListen')
+        : t('FreeLibraryModeOff'),
+    7: t('FreeLibraryStep7Help')
+  }
+
+  const content: Record<number, ReactNode> = {
+    1: (
+      <>
+        <p>{t('FreeLibraryKeyText')}</p>
+        <div className="flex flex-wrap items-end gap-3">
+          <Btn onClick={() => goOn(1, () => send('key'))} loading={busy} className="gap-2 px-4">
+            <span className="material-symbols text-xl" aria-hidden="true">
+              key
+            </span>
+            {t('FreeLibraryCreateKey')}
+          </Btn>
+          <div className="min-w-64 grow">
+            <TextInput label={t('FreeLibraryOwnKey')} type="password" autocomplete="off" value={key} onChange={setKey} />
+          </div>
+        </div>
+        {state.has_key && <Note icon="check_circle">{t('FreeLibraryKeyReady', { user: state.key_user ?? '' })}</Note>}
+        <Next disabled={!key.trim() && !state.has_key} busy={busy} onClick={() => (key.trim() ? goOn(1, () => send('key', { key })) : setOpen(2))} />
+      </>
+    ),
+    2: choosingFolder ? (
+      <LibraryFolderChooser
+        paths={[]}
+        onBack={() => setChoosingFolder(false)}
+        onSelect={(path) => {
+          setSource({ ...source, path })
+          setChoosingFolder(false)
+        }}
+      />
+    ) : (
+      <>
+        <div role="group" aria-label={t('FreeLibraryStep2')} className="flex flex-wrap gap-2">
+          {(['url', 'file'] as const).map((kind) => (
+            <button
+              key={kind}
+              type="button"
+              aria-pressed={source.kind === kind}
+              onClick={() => setSource({ ...source, kind })}
+              className={mergeClasses(
+                'border-border flex h-10 cursor-pointer items-center gap-2 rounded-md border px-4',
+                source.kind === kind ? 'bg-button-selected-bg' : 'bg-primary'
+              )}
+            >
+              <span className="material-symbols text-xl" aria-hidden="true">
+                {kind === 'url' ? 'link' : 'upload_file'}
+              </span>
+              {kind === 'url' ? t('FreeLibraryByLink') : t('FreeLibraryByFile')}
+            </button>
+          ))}
+        </div>
+        {source.kind === 'url' ? (
+          <>
+            <TextInput
+              label={t('FreeLibraryLink')}
+              value={source.url}
+              onChange={(url) => setSource({ ...source, url })}
+              placeholder="https://…/library_free.sqlite.gz"
+              trimWhitespace
+            />
+            <SwitchRow
+              label={t('FreeLibraryAutoNew')}
+              help={t('FreeLibraryAutoNewHelp')}
+              value={source.auto}
+              onChange={(auto) => setSource({ ...source, auto })}
+            />
+          </>
+        ) : (
+          <div className="flex flex-wrap items-center gap-3">
+            <FileInput accept=".sqlite,.gz" onChange={(file) => run(() => upload(file))}>
+              {t('FreeLibraryPickFile')}
+            </FileInput>
+            <span className="text-foreground-muted min-w-0 break-words">{state.source.file ?? t('FreeLibraryFileHelp')}</span>
+          </div>
+        )}
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="min-w-64 grow">
+            <TextInput
+              label={t('FreeLibraryFolder')}
+              value={source.path}
+              onChange={(path) => setSource({ ...source, path })}
+              disabled={!!state.library_id}
+              placeholder="/audiobooks/free-library"
+              trimWhitespace
+            />
+          </div>
+          <Btn onClick={() => setChoosingFolder(true)} disabled={!!state.library_id || !state.has_key} className="gap-2 px-4">
+            <span className="material-symbols text-xl" aria-hidden="true">
+              folder_open
+            </span>
+            {t('FreeLibraryPickFolder')}
+          </Btn>
+        </div>
+        {state.source.checked && (
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-foreground-muted">{t('FreeLibraryChecked', { time: formatTime(state.source.checked) })}</span>
+            {state.source.kind === 'url' && state.source.url && (
+              <Btn size="small" onClick={() => run(() => send('check'))} disabled={busy || running}>
+                {t('FreeLibraryCheckNow')}
+              </Btn>
+            )}
+          </div>
+        )}
+        {state.pending && (
+          <div className="border-border flex flex-col gap-2 rounded-md border p-3">
+            <p>{t('FreeLibraryPending', state.pending)}</p>
+            <div>
+              <Btn size="small" color="bg-success" onClick={() => run(() => send('apply'))} disabled={busy || running}>
+                {t('FreeLibraryApplyUpdate')}
+              </Btn>
+            </div>
+          </div>
+        )}
+        <Next disabled={!source.path || (source.kind === 'url' ? !source.url : !state.catalog) || running} busy={busy} onClick={saveSource} />
+      </>
+    ),
+    3: (
+      <>
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+          <div className="flex flex-col gap-3">
+            <h3 className="font-semibold">{t('FreeLibraryYouDecide')}</h3>
+            <TextInput label={t('LabelName')} value={library.name} onChange={(name) => setLibrary({ ...library, name })} />
+            <MediaIconPicker value={library.icon} onChange={(icon) => setLibrary({ ...library, icon })} />
+            <ToggleSwitch label={t('FreeLibrarySquareCovers')} value={library.square} onChange={(square) => setLibrary({ ...library, square })} />
+            <ToggleSwitch label={t('FreeLibraryHideSingle')} value={library.hide_single} onChange={(hide_single) => setLibrary({ ...library, hide_single })} />
+            <ToggleSwitch label={t('FreeLibraryLaterOnly')} value={library.later_only} onChange={(later_only) => setLibrary({ ...library, later_only })} />
+            <TextInput
+              label={t('FreeLibraryPercent')}
+              type="number"
+              min={50}
+              max={100}
+              value={library.percent}
+              onChange={(percent) => setLibrary({ ...library, percent: Number(percent) })}
+              wrapperClassName="max-w-32"
+            />
+          </div>
+          <div className="flex flex-col gap-3">
+            <h3 className="font-semibold">{t('FreeLibraryWeSet')}</h3>
+            {FIXED.map((n) => (
+              <Note key={n} icon="check">
+                {t(`FreeLibraryFixed${n}`)}
+                <span className="text-foreground-muted block text-sm">{t(`FreeLibraryFixed${n}Help`)}</span>
+              </Note>
+            ))}
+          </div>
+        </div>
+        <Next disabled={!library.name.trim()} busy={busy} onClick={() => goOn(3, () => send('library', library))} />
+      </>
+    ),
+    4:
+      catalog && choice && chosenBooks ? (
+        <>
+          <ChoiceStep catalog={catalog} choice={choice} chosen={chosenBooks} onChange={setChoice} formatSize={formatSize} />
+          <Next disabled={!chosenBooks.books || running} busy={busy} onClick={saveChoice} label={state.library_id ? t('FreeLibraryApply') : undefined} />
+        </>
+      ) : (
+        <p>{state.catalog ? t('MessageLoading') : t('FreeLibraryError_no_catalog')}</p>
+      ),
+    5: (
+      <>
+        <dl className="grid grid-cols-[max-content_1fr] gap-x-5 gap-y-1">
+          <dt className="text-foreground-muted">{t('FreeLibraryRowLibrary')}</dt>
+          <dd className="min-w-0 break-words">{state.library.name}</dd>
+          <dt className="text-foreground-muted">{t('FreeLibraryRowFolder')}</dt>
+          <dd className="min-w-0 break-words">{state.path || t('FreeLibraryError_no_folder')}</dd>
+          <dt className="text-foreground-muted">{t('FreeLibraryRowContent')}</dt>
+          <dd>{chosenBooks ? t('FreeLibraryChosenShort', { books: chosenBooks.books, voices: chosenBooks.voices }) : '—'}</dd>
+        </dl>
+        <p>{t('FreeLibraryBuildText')}</p>
+        {state.library_id && !running && (
+          <Note icon="check_circle">
+            {t('FreeLibraryLibraryReady', { n: state.counts.n })}{' '}
+            <Link href={`/library/${state.library_id}`} className="underline">
+              {t('FreeLibraryOpenLibrary')}
+            </Link>
+          </Note>
+        )}
+        <Next
+          label={state.library_id ? t('FreeLibraryRebuild') : t('FreeLibraryBuild')}
+          disabled={running || !state.path || !state.catalog || !state.has_key}
+          busy={busy}
+          onClick={() => goOn(5, () => send('build'))}
+        />
+      </>
+    ),
+    6: (
+      <>
+        <SwitchRow
+          label={t('FreeLibraryAll')}
+          help={chosenBooks ? t('FreeLibraryAllHelp', { size: formatSize(chosenBooks.megabytes) }) : ''}
+          value={download.all}
+          onChange={(all) => setDownload({ ...download, all, fresh: all && download.fresh })}
+        />
+        <SwitchRow
+          label={t('FreeLibraryFresh')}
+          help={download.all ? t('FreeLibraryFreshHelp') : t('FreeLibraryFreshOff')}
+          value={download.fresh}
+          disabled={!download.all}
+          onChange={(fresh) => setDownload({ ...download, fresh, listen: !fresh && download.listen })}
+        />
+        <SwitchRow
+          label={t('FreeLibraryListen')}
+          help={download.fresh ? t('FreeLibraryListenOff') : t('FreeLibraryListenHelp')}
+          value={download.listen}
+          disabled={download.fresh}
+          onChange={(listen) => setDownload({ ...download, listen })}
+        />
+        <SwitchRow
+          label={t('FreeLibrarySpace')}
+          help={t('FreeLibrarySpaceHelp')}
+          value={download.space}
+          onChange={(space) => setDownload({ ...download, space })}
+        />
+        {download.space && (
+          <div className="flex flex-wrap items-end gap-3 ps-11">
+            <TextInput
+              label={t('FreeLibraryMinFree')}
+              type="number"
+              min={1}
+              value={download.min_free_gb}
+              onChange={(gb) => setDownload({ ...download, min_free_gb: Number(gb) })}
+              wrapperClassName="max-w-32"
+            />
+            {state.disk && (
+              <span className="text-foreground-muted py-2">{t('FreeLibraryDisk', { free: number(state.disk.free, 1), total: number(state.disk.total) })}</span>
+            )}
+          </div>
+        )}
+        <Next
+          label={t('ButtonSave')}
+          busy={busy}
+          disabled={download.space && !(download.min_free_gb >= 1)}
+          onClick={() => goOn(6, () => send('download', download))}
+        />
+      </>
+    ),
+    7: (
+      <>
+        <SwitchRow
+          label={t('FreeLibraryRatings')}
+          help={t('FreeLibraryRatingsHelp')}
+          value={extras.ratings}
+          onChange={(ratings) => setExtras({ ratings, community: ratings })}
+        />
+        <SwitchRow
+          nested
+          label={t('FreeLibraryCommunity')}
+          help={t('FreeLibraryCommunityHelp')}
+          value={extras.community}
+          disabled={!extras.ratings}
+          onChange={(community) => setExtras({ ...extras, community })}
+        />
+        <SwitchRow nested label={t('FreeLibraryOwnRatings')} help={t('FreeLibraryLater')} value={false} disabled onChange={() => {}} />
+        <SwitchRow label={t('FreeLibraryStopLists')} help={t('FreeLibraryLater')} value={false} disabled onChange={() => {}} />
+        <Next label={t('ButtonSave')} busy={busy} disabled={running} onClick={() => goOn(7, () => send('extras', extras))} />
+      </>
+    )
+  }
+
+  const jobPercent = job?.total ? Math.min(100, Math.round((100 * (job.done ?? 0)) / job.total)) : 0
+
+  return (
+    <SettingsContent title={t('HeaderFreeLibrary')} description={t('FreeLibraryDescription')} className="max-w-6xl">
+      {(failure || running || job?.error || !state.supported || state.low_space || state.counts.failed > 0 || state.library_id) && (
+        <div className="border-border bg-primary/40 mb-5 flex flex-col gap-3 rounded-md border p-3">
+          {failure && (
+            <Note icon="error" tone="text-error">
+              {errorText(failure)}
+            </Note>
+          )}
+          {running && job && (
+            <div className="flex flex-col gap-1.5">
+              <p role="status">{t(`FreeLibraryStage_${job.stage}` as TranslationKey, { done: job.done ?? 0, total: job.total ?? 0 })}</p>
+              <ProgressBar value={jobPercent} label={t('FreeLibraryProgress')} />
+            </div>
+          )}
+          {job?.error && (
+            <Note icon="error" tone="text-error">
+              {errorText(job.error, job.params)}
+            </Note>
+          )}
+          {state.library_id && (
+            <p>
+              {t('FreeLibraryDownloaded', { audio: state.counts.audio, n: state.counts.n })}
+              {state.disk && (
+                <span className="text-foreground-muted"> {t('FreeLibraryDisk', { free: number(state.disk.free, 1), total: number(state.disk.total) })}</span>
+              )}
+            </p>
+          )}
+          {!state.supported && (
+            <Note icon="error" tone="text-error">
+              {errorText('unsupported')}
+            </Note>
+          )}
+          {state.low_space && (
+            <Note icon="hard_drive" tone="text-warning">
+              {t('FreeLibraryLowSpace', {
+                need: formatSize(state.low_space.need),
+                free: formatSize(state.low_space.free),
+                reserve: formatSize(state.low_space.reserve)
+              })}
+            </Note>
+          )}
+          {state.counts.failed > 0 && (
+            <div className="flex flex-wrap items-center gap-3">
+              <Note icon="warning" tone="text-warning">
+                {t('FreeLibraryFailed', { n: state.counts.failed })}
+              </Note>
+              <Btn size="small" onClick={() => run(() => send('retry'))} disabled={busy}>
+                {t('FreeLibraryRetry')}
+              </Btn>
+            </div>
+          )}
+        </div>
+      )}
+
+      <ol>
+        {STEPS.map((n) => {
+          const done = state.done.includes(n)
+          const isOpen = open === n
+          return (
+            <li key={n} className="flex gap-3">
+              <div aria-hidden="true" className="flex w-8 shrink-0 flex-col items-center">
+                <div
+                  className={mergeClasses(
+                    'flex h-8 w-8 items-center justify-center rounded-full border-2 font-semibold',
+                    done ? 'border-success bg-darkgreen text-white' : isOpen ? 'border-success bg-primary' : 'border-foreground-subdued bg-primary'
+                  )}
+                >
+                  {done ? <span className="material-symbols text-xl">check</span> : n}
+                </div>
+                {n < 7 && <div className={mergeClasses('w-0.5 grow', done ? 'bg-success' : 'bg-border')} />}
+              </div>
+              <section className="min-w-0 grow pb-4">
+                <h2>
+                  <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    aria-controls={`${fieldId}-${n}`}
+                    onClick={() => setOpen(isOpen ? null : n)}
+                    className="hover:bg-table-row-bg-hover -mt-1 flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-md px-2 py-1 text-start"
+                  >
+                    <span className="min-w-0 grow">
+                      <span className="block text-lg font-semibold">
+                        {t(`FreeLibraryStep${n}`)}
+                        {done && <span className="sr-only"> ({t('FreeLibraryDone')})</span>}
+                      </span>
+                      <span className="text-foreground-muted block text-sm break-words">{summaries[n]}</span>
+                    </span>
+                    <span className="material-symbols text-2xl" aria-hidden="true">
+                      {isOpen ? 'expand_less' : 'expand_more'}
+                    </span>
+                  </button>
+                </h2>
+                {isOpen && (
+                  <div id={`${fieldId}-${n}`} className="border-border bg-primary/40 mt-2 flex flex-col gap-4 rounded-md border p-3 sm:p-4">
+                    {content[n]}
+                  </div>
+                )}
+              </section>
+            </li>
+          )
+        })}
+      </ol>
+
+      <TransfersSection run={run} busy={busy} formatSize={formatSize} formatTime={formatTime} />
+
+      <section aria-labelledby={`${fieldId}-module`} className="border-border flex flex-col gap-3 border-t pt-4">
+        <h2 id={`${fieldId}-module`} className="text-lg font-semibold">
+          {t('FreeLibraryModule')}
+        </h2>
+        <p>
+          {t('FreeLibraryModuleVersion', { version: state.module.version })}
+          {state.module.checked && <span className="text-foreground-muted"> {t('FreeLibraryChecked', { time: formatTime(state.module.checked) })}</span>}
+        </p>
+        {state.module.available && state.module.latest && (
+          <Note icon="new_releases" tone="text-info">
+            {t('FreeLibraryModuleNew', { version: state.module.latest })}
+            {(locale.startsWith('ru') ? state.module.notes?.ru : state.module.notes?.en) && (
+              <span className="text-foreground-muted block text-sm">{locale.startsWith('ru') ? state.module.notes?.ru : state.module.notes?.en}</span>
+            )}
+          </Note>
+        )}
+        {state.module.error && (
+          <Note icon="error" tone="text-error">
+            {errorText(`update_${state.module.error}`)}
+          </Note>
+        )}
+        <SwitchRow
+          label={t('FreeLibraryModuleAuto')}
+          help={t('FreeLibraryModuleAutoHelp')}
+          value={state.module.auto}
+          onChange={(auto) => run(() => send('module', { auto }))}
+        />
+        <div className="flex flex-wrap gap-3">
+          {state.module.available ? (
+            <Btn color="bg-success" loading={state.module.asked} disabled={busy} onClick={() => run(() => send('module', { action: 'install' }))}>
+              {t('FreeLibraryModuleUpdate')}
+            </Btn>
+          ) : (
+            <Btn loading={state.module.asked} disabled={busy} onClick={() => run(() => send('module', { action: 'check' }))}>
+              {t('FreeLibraryModuleCheck')}
+            </Btn>
+          )}
+        </div>
+      </section>
+
+      {confirm && (
+        <ConfirmDialog
+          isOpen={confirm.isOpen}
+          message={confirm.message}
+          yesButtonText={confirm.yesButtonText}
+          yesButtonClassName={confirm.yesButtonClassName}
+          onClose={() => setConfirm(null)}
+          onConfirm={confirm.onConfirm}
+        />
+      )}
+    </SettingsContent>
+  )
+}
+
+function Next({ onClick, disabled, busy, label }: { onClick: () => void; disabled?: boolean; busy?: boolean; label?: string }) {
+  const t = useTypeSafeTranslations()
+  return (
+    <div>
+      <Btn color="bg-success" onClick={onClick} disabled={disabled} loading={busy}>
+        {label ?? t('FreeLibraryNext')}
+      </Btn>
+    </div>
+  )
+}
+
+/** What is chosen in total; the same rules as Catalog.wanted() in the module. */
+function countChosen(catalog: FreeLibraryCatalog, choice: Choice) {
+  const genres = new Set(choice.genres)
+  const subs = new Set(choice.subs)
+  const authorsOff = new Set(choice.authors_off)
+  const booksOff = new Set(choice.books_off)
+  const total = { books: 0, voices: 0, megabytes: 0 }
+  for (const [id, , authors, links, langs] of catalog.books) {
+    const spoken = Object.entries(langs).filter(([code]) => choice.langs.includes(code))
+    if (!spoken.length || booksOff.has(id)) continue
+    if (!links.some(([genre, sub]) => genres.has(genre) && subs.has(sub))) continue
+    if (authors.length && authors.every((author) => authorsOff.has(author))) continue
+    total.books++
+    spoken.forEach(([, [voices, megabytes]]) => {
+      total.voices += voices
+      total.megabytes += megabytes
+    })
+  }
+  return total
+}

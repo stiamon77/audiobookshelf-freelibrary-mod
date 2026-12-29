@@ -1,0 +1,10 @@
+[Unit]
+Description=Regular update check of the Free Library module
+
+[Timer]
+OnBootSec=10min
+OnUnitInactiveSec=6h
+RandomizedDelaySec=30min
+
+[Install]
+WantedBy=timers.target

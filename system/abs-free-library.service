@@ -1,0 +1,21 @@
+[Unit]
+Description=Free Library module for Audiobookshelf
+After=network-online.target audiobookshelf.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=-/etc/default/abs-free-library
+Environment=FL_CLIENTS=/opt/abs-free-library/clients
+ExecStart=/usr/bin/python3 -B /opt/abs-free-library/current/server/freelib.py
+Restart=always
+RestartSec=5
+User=audiobookshelf
+Group=audiobookshelf
+StateDirectory=abs-free-library
+StateDirectoryMode=0750
+NoNewPrivileges=true
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,10 @@
+[Unit]
+Description=Update check of the Free Library module
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/default/abs-free-library
+StateDirectory=abs-free-library-update
+ExecStart=/usr/bin/python3 -B /opt/abs-free-library/current/system/updater.py

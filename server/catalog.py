@@ -1,0 +1,264 @@
+"""Reading a catalog file (SQLite) and deciding which recordings are wanted."""
+import hashlib
+import json
+import re
+import sqlite3
+
+NEEDED = {
+    'meta': 'key value', 'books': 'id title subtitle first_publish_year description', 'langs': 'id name code',
+    'editions': 'id book_id format_type duration_seconds bitrate_kbps lang_id', 'people': 'id first_name last_name',
+    'book_people': 'id book_id person_id role_id', 'edition_people': 'id edition_id person_id role_id',
+    'series': 'id name', 'series_items': 'id series_id book_id child_series_id sort_order series_number',
+    'genres': 'id parent_id name', 'book_genres': 'id book_id genre_id', 'labels': 'id name',
+    'entity_labels': 'id label_id entity_type entity_id', 'ratings': 'id entity_type entity_id roles_id rating votes_count source',
+    'book_resources': 'id edition_id source_name external_id item_no part_no out_api out_api_essence',
+    'files': 'id edition_id file_path sort_order title duration_seconds file_size_bytes',
+}
+FORMATS = {'1'}
+NARRATOR, TRANSLATOR = 3, 4
+RATING_ORDER = ['fantlab', 'livelib', 'litres']
+
+
+class BadCatalog(Exception):
+    def __init__(self, code, **params):
+        super().__init__(code)
+        self.code, self.params = code, params
+
+
+def person(row):
+    return ' '.join(x for x in (row['first_name'], row['last_name']) if x).strip()
+
+
+def num(x):
+    s = str(x)
+    return re.sub(r'\.?0+$', '', s) if '.' in s else s
+
+
+class Catalog:
+    def __init__(self, path):
+        try:
+            with open(path, 'rb') as f:
+                if f.read(16) != b'SQLite format 3\0':
+                    raise BadCatalog('not_a_database')
+            db = sqlite3.connect(f'file:{path}?mode=ro&immutable=1', uri=True)
+            db.row_factory = sqlite3.Row
+            db.execute('pragma trusted_schema=off')
+            if db.execute('pragma quick_check').fetchone()[0] != 'ok':
+                raise BadCatalog('database_damaged')
+            self._check(db)
+            self._load(db)
+            db.close()
+        except (sqlite3.DatabaseError, OSError, UnicodeDecodeError) as x:
+            raise BadCatalog('database_damaged') from x
+
+    def _check(self, db):
+        tables = {r[0] for r in db.execute("select name from sqlite_master where type='table'")}
+        for table, columns in NEEDED.items():
+            have = {r[1] for r in db.execute(f'pragma table_info("{table}")')} if table in tables else set()
+            missing = set(columns.split()) - have
+            if missing:
+                raise BadCatalog('wrong_structure', what=f"{table}: {', '.join(sorted(missing))}")
+        self.meta = {r['key']: r['value'] for r in db.execute('select key,value from meta')}
+        if self.meta.get('format') not in FORMATS:
+            raise BadCatalog('newer_format')
+        if not self.meta.get('source_id') or not self.meta.get('version'):
+            raise BadCatalog('wrong_structure', what='meta: source_id, version')
+
+    def _load(self, db):
+        q = db.execute
+        books = {b['id']: dict(id=b['id'], title=b['title'], subtitle=b['subtitle'], year=b['first_publish_year'],
+                               description=b['description'], authors=[], series=[], links=[], ratings={}) for b in q('select * from books')}
+        E = self.editions = {}
+        for e in q("select e.id,e.book_id,e.duration_seconds,e.bitrate_kbps,l.name lang,l.code from editions e "
+                   "left join langs l on l.id=e.lang_id where e.format_type='audio' order by e.id"):
+            if e['book_id'] in books:
+                E[e['id']] = dict(id=e['id'], book=books[e['book_id']], seconds=e['duration_seconds'], kbps=e['bitrate_kbps'],
+                                  lang=e['lang'], code=(e['code'] or '').upper(), readers=[], translators=[], labels=[], files=[],
+                                  archive=[], magnets=[])
+        self.people = {}
+        for r in q('select x.book_id b,p.id,p.first_name,p.last_name from book_people x join people p on p.id=x.person_id '
+                   'where x.role_id in (1,2) order by x.role_id,x.id'):
+            if r['b'] in books and r['id'] not in books[r['b']]['authors']:
+                books[r['b']]['authors'].append(r['id'])
+                self.people[r['id']] = person(r)
+        for r in q('select x.edition_id e,x.role_id r,p.first_name,p.last_name from edition_people x join people p on p.id=x.person_id order by x.id'):
+            if r['e'] in E and r['r'] in (NARRATOR, TRANSLATOR):
+                E[r['e']]['readers' if r['r'] == NARRATOR else 'translators'].append(person(r))
+        self._series(q, books)
+        self._genres(q, books)
+        for r in q("select x.entity_id e,l.name from entity_labels x join labels l on l.id=x.label_id where x.entity_type='edition' order by x.id"):
+            if r['e'] in E:
+                E[r['e']]['labels'].append(r['name'])
+        for r in q("select entity_id b,source,rating,votes_count v from ratings where entity_type='book' and roles_id=0 and rating is not null"):
+            if r['b'] in books:
+                books[r['b']]['ratings'][r['source']] = (float(r['rating']), r['v'] or 0)
+        shared = {}
+        for r in q("select edition_id e,source_name s,external_id x,item_no i,part_no p,out_api o,out_api_essence j from book_resources "
+                   "where source_name in ('archive','magnet') and edition_id is not null order by part_no,id"):
+            if r['s'] == 'archive':
+                shared[r['x']] = shared.get(r['x'], 0) + 1
+            if r['e'] not in E:
+                continue
+            if r['s'] == 'archive':
+                E[r['e']]['archive'].append(dict(id=r['x'], item=r['i']))
+            elif r['o'] and not self._replaced(r['j']):
+                E[r['e']]['magnets'].append(dict(link=r['o'], part=r['p']))
+        for e in E.values():
+            for a in e['archive']:
+                a['of'] = shared[a['id']]
+        for f in q('select edition_id e,file_path,title,duration_seconds s,file_size_bytes size from files order by edition_id,sort_order,id'):
+            if f['e'] in E and f['file_path']:
+                E[f['e']]['files'].append(dict(name=f['file_path'].replace('\\', '/').rsplit('/', 1)[-1], title=f['title'], sec=f['s'], size=f['size']))
+
+    @staticmethod
+    def _replaced(essence):
+        try:
+            return bool(json.loads(essence or '{}').get('replaced_at'))
+        except (ValueError, AttributeError):
+            return False
+
+    @staticmethod
+    def _series(q, books):
+        names = {s['id']: s['name'] for s in q('select id,name from series')}
+        items = q('select series_id s,book_id b,child_series_id c,series_number n from series_items order by id').fetchall()
+        parents = {}
+        for i in items:
+            if i['c']:
+                parents.setdefault(i['c'], []).append(i['s'])
+
+        def above(s, seen):
+            for p in parents.get(s, []):
+                if p not in seen:
+                    seen.append(p)
+                    above(p, seen)
+            return seen
+        for i in items:
+            if i['b'] in books and i['s'] in names:
+                books[i['b']]['series'].append(dict(name=names[i['s']], num=i['n'], above=[names[p] for p in above(i['s'], [i['s']])[1:] if p in names]))
+
+    def _genres(self, q, books):
+        rows = {g['id']: (g['parent_id'], g['name']) for g in q('select id,parent_id,name from genres')}
+        self.genre_names = {i: n for i, (_, n) in rows.items()}
+        self.genre_parent = {}
+        for i in rows:
+            top, seen = i, {i}
+            while rows.get(top, (None,))[0] in rows and rows[top][0] not in seen:
+                top = rows[top][0]
+                seen.add(top)
+            self.genre_parent[i] = top
+        for r in q('select book_id b,genre_id g from book_genres order by id'):
+            if r['b'] in books and r['g'] in rows:
+                top = self.genre_parent[r['g']]
+                link = (top, r['g'] if top != r['g'] else 0)
+                if link not in books[r['b']]['links']:
+                    books[r['b']]['links'].append(link)
+        for b in books.values():
+            with_sub = {g for g, s in b['links'] if s}
+            b['links'] = [x for x in b['links'] if x[1] or x[0] not in with_sub] or [(0, 0)]
+        self.subs = {}
+        for e in self.editions.values():
+            for g, s in e['book']['links']:
+                self.subs.setdefault(g, set())
+                if s:
+                    self.subs[g].add(s)
+
+    # ---------- texts ----------
+    def genres_of(self, e, tr):
+        names = tr.get('genres', {})
+        out = []
+        for g, s in e['book']['links']:
+            for i in (g, s):
+                if i and (n := names.get(self.genre_names[i], self.genre_names[i])) not in out:
+                    out.append(n)
+        return out
+
+    def rating(self, e):
+        r = e['book']['ratings']
+        for s in RATING_ORDER + sorted(r):
+            if s in r:
+                return s, *r[s]
+        return None
+
+    def metadata(self, e, tr, files=None, ratings=True):
+        """metadata.json in the format Audiobookshelf reads."""
+        b = e['book']
+        series, have = [], set()
+        for s in b['series']:
+            if s['name'] not in have:
+                series.append(s['name'] + (f" #{num(s['num'])}" if s['num'] is not None else ''))
+                have.add(s['name'])
+        for s in b['series']:  # upper levels go without a number, otherwise nesting is lost
+            for n in s['above']:
+                if n not in have:
+                    series.append(n)
+                    have.add(n)
+        text, tags = [], list(e['labels'])
+        rated = self.rating(e) if ratings else None
+        if rated:
+            source, value, votes = rated
+            text.append(tr['rating'].format(rating=f'{value:.1f}'.replace('.', tr['decimal']), source=tr['sources'].get(source, source), votes=votes))
+            tags.append(tr['rating_tag'].format(n=int(value)))
+        if e['translators']:
+            text.append(tr['translators'].format(names=', '.join(e['translators'])))
+        if b['description']:
+            text.append(b['description'])
+        chapters, at = [], 0.0
+        for k, f in enumerate(files or []):
+            n = float(f['sec'] or 0)
+            chapters.append(dict(id=k, start=at, end=at + n, title=f['title'] or tr['part'].format(n=k + 1)))
+            at += n
+        sub = (b['subtitle'] or '').split(';')[0].strip()
+        return dict(tags=tags, chapters=chapters if files and all(f['sec'] for f in files) else [], title=b['title'],
+                    subtitle=sub if sub and sub != b['title'] else '', authors=[self.people[a] for a in b['authors']], narrators=e['readers'],
+                    series=series, genres=self.genres_of(e, tr), publishedYear=str(b['year']) if b['year'] else None,
+                    publisher='LibriVox' if e['archive'] else None, description='\n'.join(text), isbn=None, asin=None,
+                    language=tr.get('langs', {}).get(e['code'], e['lang']), explicit=False, abridged=False)
+
+    def fingerprint(self, e):
+        return hashlib.sha1(repr((e, [self.people[a] for a in e['book']['authors']], [self.genre_names.get(i) for x in e['book']['links'] for i in x])).encode()).hexdigest()
+
+    # ---------- choice ----------
+    def everything(self):
+        return self.remember(dict(genres=sorted(self.subs), subs=sorted({s for x in self.subs.values() for s in x} | {0}),
+                                  langs=sorted({e['code'] for e in self.editions.values()}), authors_off=[], books_off=[]))
+
+    def remember(self, sel):
+        """The choice plus the subgenres that existed when it was made."""
+        return dict(sel, seen={str(g): sorted(s) for g, s in self.subs.items()})
+
+    def expand(self, sel):
+        """The choice in terms of this catalog: a genre taken whole includes its later subgenres."""
+        subs = set(sel['subs'])
+        for g, now in self.subs.items():
+            seen = set(sel.get('seen', {}).get(str(g), []))
+            if g in sel['genres'] and seen <= subs:
+                subs |= now - seen
+        return dict(sel, subs=sorted(subs))
+
+    def wanted(self, sel):
+        sel = self.expand(sel)
+        genres, subs, langs = set(sel['genres']), set(sel['subs']), set(sel['langs'])
+        a_off, b_off = set(sel['authors_off']), set(sel['books_off'])
+        out = []
+        for i, e in self.editions.items():
+            b = e['book']
+            if e['code'] in langs and b['id'] not in b_off and any(g in genres and s in subs for g, s in b['links']) \
+                    and (not b['authors'] or any(a not in a_off for a in b['authors'])):
+                out.append(i)
+        return out
+
+    def size(self, e):
+        return sum(f['size'] or 0 for f in e['files']) or int((e['seconds'] or 0) * (e['kbps'] or 64) * 125)
+
+    def for_page(self, tr):
+        names, langs = tr.get('genres', {}), {}
+        books = {}
+        for e in self.editions.values():
+            b = books.setdefault(e['book']['id'], [e['book']['id'], e['book']['title'], e['book']['authors'], e['book']['links'], {}])
+            v = b[4].setdefault(e['code'], [0, 0])
+            v[0] += 1
+            v[1] += round(self.size(e) / 1e6)
+            langs[e['code']] = tr.get('langs', {}).get(e['code'], e['lang']) or e['code']
+        used = {i for b in books.values() for x in b[3] for i in x if i}
+        return dict(books=list(books.values()), genres={i: names.get(self.genre_names[i], self.genre_names[i]) for i in used},
+                    authors=self.people, langs=langs)

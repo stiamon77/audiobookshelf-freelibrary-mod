@@ -1,0 +1,8 @@
+[Unit]
+Description=Update button of the Free Library module
+
+[Path]
+PathExists=/var/lib/abs-free-library/update-request
+
+[Install]
+WantedBy=multi-user.target

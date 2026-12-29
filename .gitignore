@@ -1,0 +1,9 @@
+# keys never go into the repository
+*.key
+*.pem
+dist/
+check/
+rel/
+server/VERSION
+__pycache__/
+*.log

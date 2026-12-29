@@ -1,0 +1,126 @@
+#!/bin/bash
+# Free Library module for Audiobookshelf (deb package, systemd).
+#   abs-free-library install     install, or repair an installation
+#   abs-free-library update      look for a new version now and install it
+#   abs-free-library status      what is installed
+#   abs-free-library export      SQL with files and magnet links of the shared books, for the catalog's keeper
+#   abs-free-library uninstall   remove the module; books, the library and settings stay
+#   abs-free-library uninstall --purge   the same, and forget the settings
+set -euo pipefail
+
+REPO="@REPO@"
+ROOT=/opt/abs-free-library
+CONF=/etc/default/abs-free-library
+DROP=/etc/systemd/system/audiobookshelf.service.d/abs-free-library.conf
+UNITS="abs-free-library.service abs-free-library-update.service abs-free-library-update.timer abs-free-library-update.path"
+
+case "${LC_ALL:-${LANG:-}}" in ru*) RU=1 ;; *) RU= ;; esac
+# quiet package installation; the reason is shown only when it fails
+apt() { env LC_ALL=C DEBIAN_FRONTEND=noninteractive apt-get "$@" 2>&1 | sed -n "s/^E: //p" >&2; return "${PIPESTATUS[0]}"; }
+say() { if [ -n "$RU" ]; then echo "$2"; else echo "$1"; fi; }
+die() { say "$1" "$2" >&2; exit 1; }
+
+remove() {
+  systemctl disable --now abs-free-library.service abs-free-library-update.timer abs-free-library-update.path 2>/dev/null || true
+  for u in $UNITS; do rm -f "/etc/systemd/system/$u"; done
+  rm -f "$DROP"
+  rmdir --ignore-fail-on-non-empty "$(dirname "$DROP")" 2>/dev/null || true
+  rm -rf "$ROOT" /run/abs-free-library /var/lib/abs-free-library-update
+  systemctl daemon-reload
+  systemctl restart audiobookshelf.service
+}
+
+need_root() { [ "$(id -u)" = 0 ] || die "Run it as root (sudo)." "Запустите от root (sudo)."; }
+
+do_install() {
+  need_root
+  [ -d /run/systemd/system ] || die "systemd is required." "Нужен systemd."
+  local v
+  v=$(dpkg-query -W -f '${Version}' audiobookshelf 2>/dev/null) || die "The audiobookshelf package is not installed." "Пакет audiobookshelf не установлен."
+  say "Audiobookshelf $v found." "Найден Audiobookshelf $v."
+
+  local want=()
+  command -v python3 >/dev/null || want+=(python3)
+  command -v openssl >/dev/null || want+=(openssl)
+  command -v curl >/dev/null || want+=(curl)
+  if [ ${#want[@]} -gt 0 ]; then
+    say "Installing: ${want[*]}" "Ставлю: ${want[*]}"
+    apt update -qq && apt install -y -qq --no-install-recommends "${want[@]}"
+  fi
+  python3 -c 'import sys, tarfile; sys.exit(sys.version_info < (3, 9) or not hasattr(tarfile, "data_filter"))' \
+    || die "Python 3.9 or newer with current security updates is required." "Нужен Python 3.9 или новее с последними обновлениями безопасности."
+  if ! python3 -c 'import libtorrent' 2>/dev/null; then
+    say "Installing libtorrent (for magnet links)." "Ставлю libtorrent (для magnet-ссылок)."
+    { apt update -qq && apt install -y -qq --no-install-recommends python3-libtorrent; } \
+      || say "libtorrent is not available, only archive.org will be used." "libtorrent недоступен, скачивание будет только из archive.org."
+  fi
+
+  mkdir -p "$ROOT"
+  cat > "$ROOT/publisher.pem" <<'KEY'
+@KEY@
+KEY
+  if [ ! -f "$CONF" ]; then
+    printf '# Free Library module\n# GitHub repository with the releases, owner/name\nFL_REPO=%s\n# Port on 127.0.0.1\n#FL_PORT=13379\n' "$REPO" > "$CONF"
+  fi
+
+  local here tmp
+  here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+  tmp=$(mktemp -d /var/tmp/abs-free-library.XXXXXX)
+  # shellcheck disable=SC2064
+  trap "rm -rf '$tmp'" EXIT
+  if [ -f "$here/manifest.json" ]; then
+    cp "$here"/manifest.json "$here"/manifest.sig "$here"/*.tar.gz "$tmp/"
+  else
+    local repo base
+    repo=$(sed -n 's/^FL_REPO=//p' "$CONF")
+    [ -n "$repo" ] || die "No local files and no FL_REPO in $CONF." "Нет ни файлов рядом, ни FL_REPO в $CONF."
+    base="https://github.com/$repo/releases/latest/download"
+    say "Downloading from $base" "Скачиваю из $base"
+    curl -fsSL -o "$tmp/manifest.json" "$base/manifest.json"
+    curl -fsSL -o "$tmp/manifest.sig" "$base/manifest.sig"
+    for f in $(python3 -c 'import json, os, sys
+m = json.load(open(sys.argv[1])); v = sys.argv[2]
+print(*(os.path.basename(x["file"]) for x in [m["server"]] + [m["clients"][v]] * (v in m["clients"])))' "$tmp/manifest.json" "$v"); do
+      curl -fsSL -o "$tmp/$f" "$base/$f"
+    done
+  fi
+  local module
+  module=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["server"]["file"])' "$tmp/manifest.json")
+  mkdir "$tmp/run" && tar -xzf "$tmp/$module" -C "$tmp/run" ./system/updater.py
+  say "Installing the module; Audiobookshelf will restart." "Ставлю модуль, Audiobookshelf перезапустится."
+  set -a; . "$CONF"; set +a
+  local first=1; [ -e "$ROOT/current" ] && first=
+  if ! python3 -B "$tmp/run/system/updater.py" --install "$tmp"; then
+    if [ -n "$first" ]; then remove; fi
+    die "Not installed. Audiobookshelf works as before." "Не установлено. Audiobookshelf работает как раньше."
+  fi
+  install -m 755 "$(readlink -f "$0")" /usr/local/bin/abs-free-library.new && mv /usr/local/bin/abs-free-library.new /usr/local/bin/abs-free-library
+  systemctl enable --now abs-free-library.service abs-free-library-update.timer abs-free-library-update.path 2>/dev/null
+  say "Done. Open Audiobookshelf: Settings → Free Library." "Готово. Откройте Audiobookshelf: Настройки → Свободная библиотека."
+}
+
+case "${1:-install}" in
+  install) do_install ;;
+  update)
+    need_root
+    [ -d /var/lib/abs-free-library ] || die "The module is not installed." "Модуль не установлен."
+    echo install > /var/lib/abs-free-library/update-request
+    systemctl start abs-free-library-update.service
+    exec "$0" status ;;
+  status)
+    say "Module: $(cat $ROOT/current/server/VERSION 2>/dev/null || echo -)" "Модуль: $(cat $ROOT/current/server/VERSION 2>/dev/null || echo -)"
+    echo "Audiobookshelf: $(dpkg-query -W -f '${Version}' audiobookshelf 2>/dev/null || echo -)"
+    if [ -s /run/abs-free-library/client.env ]; then say "Web client: with the Free Library section" "Веб-клиент: с разделом"; else say "Web client: stock, without the section" "Веб-клиент: штатный, без раздела"; fi
+    systemctl is-active abs-free-library.service audiobookshelf.service || true
+    cat /var/lib/abs-free-library-update/status.json 2>/dev/null || true; echo ;;
+  export)
+    need_root
+    FL_DATA=/var/lib/abs-free-library exec python3 -B "$ROOT/current/server/freelib.py" --export ;;
+  uninstall)
+    need_root
+    remove
+    [ "${2:-}" = --purge ] && rm -rf /var/lib/abs-free-library "$CONF"
+    rm -f /usr/local/bin/abs-free-library
+    say "Removed. The library and the books stay. Delete the API key “Free Library” in Settings → API keys." "Удалено. Библиотека и книги остались. Ключ «Свободная библиотека» удалите в «Настройки → API ключи»." ;;
+  *) sed -n '3,9p' "$0"; exit 2 ;;
+esac

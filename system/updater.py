@@ -1,0 +1,316 @@
+#!/usr/bin/env python3
+"""Watches for new builds of the module and installs them. Runs as root, started by a timer,
+by the button on the settings page, or when Audiobookshelf itself was updated.
+
+Everything it installs is listed in manifest.json, signed with the publisher's key; the public
+key came with the installation, so neither the download site nor the module can replace it.
+
+  updater.py            timer or button: check, install when needed
+  updater.py --install FILE_OR_DIR   first installation from local files
+"""
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import urllib.request
+
+ROOT = os.environ.get('FL_ROOT', '/opt/abs-free-library')
+STATE = '/var/lib/abs-free-library-update'
+REQUEST = '/var/lib/abs-free-library/update-request'
+AUTO = '/var/lib/abs-free-library/update-auto'
+KEY = f'{ROOT}/publisher.pem'
+PORT = os.environ.get('FL_PORT', '13379')
+MAX = 400 << 20
+
+
+class Stop(Exception):
+    pass
+
+
+def sh(*a, check=True):
+    return subprocess.run(a, check=check, capture_output=True, text=True)
+
+
+def source():
+    url = os.environ.get('FL_UPDATE_URL', '').rstrip('/')
+    repo = os.environ.get('FL_REPO', '')
+    if not url and re.fullmatch(r'[\w.-]+/[\w.-]+', repo):
+        url = f'https://github.com/{repo}/releases/latest/download'
+    return url
+
+
+def fetch(url, path):
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'abs-free-library'}), timeout=60) as r, open(path, 'wb') as f:
+            n = 0
+            while b := r.read(1 << 20):
+                n += len(b)
+                if n > MAX:
+                    raise Stop('checksum')
+                f.write(b)
+    except OSError as x:
+        print('download:', url, x)
+        raise Stop('offline') from x
+
+
+def verify(folder):
+    if sh('openssl', 'pkeyutl', '-verify', '-pubin', '-inkey', KEY, '-rawin', '-in', f'{folder}/manifest.json', '-sigfile', f'{folder}/manifest.sig', check=False).returncode:
+        raise Stop('signature')
+    return json.load(open(f'{folder}/manifest.json', encoding='utf-8'))
+
+
+def key(v):
+    return [int(x) for x in re.findall(r'\d+', v or '0')]
+
+
+def abs_version():
+    r = sh('dpkg-query', '-W', '-f', '${Version}', 'audiobookshelf', check=False)
+    return r.stdout.strip() if not r.returncode else ''
+
+
+def installed():
+    try:
+        return open(f'{ROOT}/current/server/VERSION').read().strip()
+    except OSError:
+        return ''
+
+
+def client_build(version):
+    try:
+        return open(f'{ROOT}/clients/{version}/.complete').read().strip()
+    except OSError:
+        return ''
+
+
+def get(url, x, folder):
+    """A file named in the signed manifest, checked against its checksum."""
+    path = os.path.join(folder, os.path.basename(x['file']))
+    if not os.path.exists(path):
+        fetch(f"{url}/{x['file']}", path)
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        while b := f.read(1 << 20):
+            h.update(b)
+    if h.hexdigest() != x['sha256']:
+        raise Stop('checksum')
+    return path
+
+
+def unpack(path, target):
+    tmp = target + '.new'
+    shutil.rmtree(tmp, ignore_errors=True)
+    os.makedirs(tmp)
+    with tarfile.open(path) as t:
+        t.extractall(tmp, filter='data')
+    return tmp
+
+
+def health(url, seconds):
+    until = time.time() + seconds
+    while time.time() < until:
+        try:
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(url, timeout=5) as r:
+                return r.read()
+        except OSError:
+            time.sleep(1)
+    return None
+
+
+def abs_url():
+    env = {}
+    try:
+        env = dict(x.strip().split('=', 1) for x in open('/etc/default/audiobookshelf') if '=' in x and not x.startswith('#'))
+    except OSError:
+        pass
+    host = env.get('HOST', '').strip('"\'')
+    host = '127.0.0.1' if host in ('', '0.0.0.0', '::') else host
+    base = env.get('ROUTER_BASE_PATH', '/audiobookshelf').strip('"\'').strip('/')
+    return f"http://{host}:{env.get('PORT', '13378')}" + (f'/{base}' if base else '')
+
+
+def point(link, target):
+    os.symlink(target, link + '.new')
+    os.replace(link + '.new', link)
+
+
+def listening():
+    """Somebody has an open player, or the module is in the middle of a task."""
+    r = health(f'http://127.0.0.1:{PORT}/health', 5)
+    return bool(r and json.loads(r).get('busy'))
+
+
+def install(url, m, version, folder):
+    """Put a new module and a client for this server version in place; go back if anything does not start."""
+    new, c = m['module'], m['clients'][version]
+    old, old_client = os.path.realpath(f'{ROOT}/current'), os.path.realpath(f'{ROOT}/clients/{version}')
+    release, client = f'{ROOT}/releases/{new}-{m["server"]["sha256"][:12]}', f'{ROOT}/builds/{version}-{c["sha256"][:12]}'
+    server_file, client_file = get(url, m['server'], folder), get(url, c, folder)
+    if release != old:
+        tmp = unpack(server_file, release)
+        shutil.rmtree(release, ignore_errors=True)
+        os.replace(tmp, release)
+    if client != old_client or not client_build(version):
+        tmp = unpack(client_file, client)
+        inner = os.path.join(tmp, 'client-react')
+        sh('chown', '-R', 'audiobookshelf:audiobookshelf', inner)  # the server rewrites the base path inside
+        open(os.path.join(inner, '.complete'), 'w').write(new)
+        shutil.rmtree(client, ignore_errors=True)
+        os.replace(inner, client)
+        shutil.rmtree(tmp, ignore_errors=True)
+    os.makedirs(f'{ROOT}/clients', exist_ok=True)
+
+    def switch(a, b):
+        """a: module folder or None, b: client folder or None"""
+        if a:
+            point(f'{ROOT}/current', a)
+        units_changed = units(a) if a else False
+        restart_abs = os.path.realpath(f'{ROOT}/clients/{version}') != (b or '') or units_changed
+        if b:
+            point(f'{ROOT}/clients/{version}', b)
+        elif os.path.lexists(f'{ROOT}/clients/{version}'):
+            os.remove(f'{ROOT}/clients/{version}')
+        sh('systemctl', 'restart', 'abs-free-library.service', check=False)
+        if restart_abs:
+            sh('systemctl', 'restart', 'audiobookshelf.service', check=False)
+        r = health(f'http://127.0.0.1:{PORT}/health', 30)
+        good = bool(r) and (not a or json.loads(r)['version'] == open(f'{a}/server/VERSION').read().strip())
+        if not good or health(abs_url() + '/login', 90) is None:
+            return False
+        try:
+            chosen = open('/run/abs-free-library/client.env').read().strip().partition('=')[2]
+        except OSError:
+            chosen = ''
+        if b and chosen != b:
+            return False
+        time.sleep(3)  # a server that keeps restarting may answer for a moment
+        return all(sh('systemctl', 'is-active', x, check=False).stdout.strip() == 'active' for x in ('audiobookshelf.service', 'abs-free-library.service'))
+
+    if not switch(release, client):
+        print('the new version did not start, going back')
+        had = old != f'{ROOT}/current' and os.path.isdir(old)
+        switch(old if had else None, old_client if os.path.isdir(old_client) else None)
+        raise Stop('rolled_back')
+    clean(release, old, client, old_client)
+
+
+def units(release):
+    changed = False
+    for name in os.listdir(f'{release}/system'):
+        if name.startswith('abs-free-library') and '.' in name:
+            text, path = open(f'{release}/system/{name}').read(), f'/etc/systemd/system/{name}'
+            if not os.path.exists(path) or open(path).read() != text:
+                open(path, 'w').write(text)
+                changed = True
+    drop = '/etc/systemd/system/audiobookshelf.service.d'
+    os.makedirs(drop, exist_ok=True)
+    text = open(f'{release}/system/audiobookshelf.conf').read()
+    if not os.path.exists(f'{drop}/abs-free-library.conf') or open(f'{drop}/abs-free-library.conf').read() != text:
+        open(f'{drop}/abs-free-library.conf', 'w').write(text)
+        changed = True
+    if changed:
+        sh('systemctl', 'daemon-reload')
+    return changed
+
+
+def clean(*keep):
+    for d in ('releases', 'builds'):
+        for x in os.listdir(f'{ROOT}/{d}'):
+            if f'{ROOT}/{d}/{x}' not in keep:
+                shutil.rmtree(f'{ROOT}/{d}/{x}', ignore_errors=True)
+    for x in os.listdir(f'{ROOT}/clients'):
+        if not os.path.exists(f'{ROOT}/clients/{x}'):
+            os.remove(f'{ROOT}/clients/{x}')
+
+
+def status(**x):
+    os.makedirs(STATE, exist_ok=True)
+    path = f'{STATE}/status.json'
+    with open(path + '.new', 'w', encoding='utf-8') as f:
+        json.dump(x, f, ensure_ascii=False)
+    os.chmod(path + '.new', 0o644)
+    os.replace(path + '.new', path)
+    os.chmod(STATE, 0o755)
+
+
+def read(path):
+    try:
+        return open(path).read(16).strip()
+    except OSError:
+        return ''
+
+
+def check():
+    asked = read(REQUEST)
+    auto = read(AUTO) != '0'
+    version, now = abs_version(), int(time.time())
+    m, error = None, None
+    try:
+        failed = json.load(open(f'{STATE}/status.json')).get('failed')
+    except (OSError, ValueError):
+        failed = None
+    try:
+        url = source()
+        if not url:
+            raise Stop('no_repo')
+        with tempfile.TemporaryDirectory(dir='/var/tmp') as folder:
+            fetch(f'{url}/manifest.json', f'{folder}/manifest.json')
+            fetch(f'{url}/manifest.sig', f'{folder}/manifest.sig')
+            m = verify(folder)
+            fits = version in m['clients']
+            newer = key(m['module']) > key(installed())
+            this = [version, m['server']['sha256'], m['clients'].get(version, {}).get('sha256')]
+            orphan = not client_build(version)  # the server was updated and has no build of ours
+            if not fits:
+                if orphan:
+                    raise Stop('unsupported')
+            elif (newer or orphan and key(m['module']) >= key(installed())) and (asked == 'install' or (orphan or auto) and this != failed and not listening()):
+                print(f"installing {m['module']} for Audiobookshelf {version}")
+                try:
+                    install(url, m, version, folder)
+                    failed = None
+                except Stop as x:
+                    if str(x) == 'rolled_back':  # do not restart the server every six hours for the same build
+                        failed = this
+                    raise
+    except Stop as x:
+        error = str(x)
+    except Exception as x:
+        print(type(x).__name__, x)
+        error = 'internal'
+    finally:
+        if os.path.lexists(REQUEST):
+            os.remove(REQUEST)
+    if error:
+        print('result:', error)
+    elif m and failed and failed == [version, m['server']['sha256'], m['clients'].get(version, {}).get('sha256')]:
+        error = 'rolled_back'
+    have = installed()
+    available = bool(m) and version in m['clients'] and key(m['module']) > key(have)
+    status(checked=now, latest=m['module'] if m else None, notes=m.get('notes') if m else None, available=available, error=error, abs=version, failed=failed)
+
+
+def first(folder):
+    m, version = verify(folder), abs_version()
+    if version not in m['clients']:
+        sys.exit(f"No build for Audiobookshelf {version or '(not installed as a package)'}. Available: {', '.join(m['clients'])}")
+    try:
+        install('file://' + os.path.abspath(folder), m, version, folder)
+    except Stop as x:
+        sys.exit(f'Installation failed: {x}')
+    status(checked=int(time.time()), latest=m['module'], notes=None, available=False, error=None, abs=version)
+
+
+if __name__ == '__main__':
+    os.umask(0o022)
+    for d in ('releases', 'builds', 'clients'):
+        os.makedirs(f'{ROOT}/{d}', exist_ok=True)
+    if len(sys.argv) == 3 and sys.argv[1] == '--install':
+        first(sys.argv[2])
+    else:
+        check()
