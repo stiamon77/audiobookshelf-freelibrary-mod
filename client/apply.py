@@ -9,15 +9,33 @@ import sys
 
 here, client = pathlib.Path(__file__).resolve().parent, pathlib.Path(sys.argv[1])
 shutil.copytree(here / 'overlay', client, dirs_exist_ok=True)
-nav = client / 'src/app/(main)/settings/settingsNavItems.ts'
-text = nav.read_text(encoding='utf-8')
-if 'HeaderFreeLibrary' not in text:
-    for old, new in (("    | 'HeaderAuthentication'\n", "    | 'HeaderAuthentication'\n    | 'HeaderFreeLibrary'\n"),
-                     ("href: '/settings/authentication' }\n", "href: '/settings/authentication' },\n  { messageKey: 'HeaderFreeLibrary', href: '/settings/free-library' }\n")):
+
+
+def insert(file, *changes):
+    """changes: (text that must occur exactly once, what to put after it)"""
+    path = client / 'src' / file
+    text = path.read_text(encoding='utf-8')
+    if 'ree-library' in text or 'FreeLibrary' in text:
+        return
+    for old, new in changes:
         if text.count(old) != 1:
-            sys.exit(f'settingsNavItems.ts changed, not found: {old.strip()}')
-        text = text.replace(old, new)
-    nav.write_text(text, encoding='utf-8')
+            sys.exit(f'{file} changed, not found: {old.strip()}')
+        text = text.replace(old, old + new)
+    path.write_text(text, encoding='utf-8')
+
+
+insert('app/(main)/settings/settingsNavItems.ts',
+       ("    | 'HeaderAuthentication'\n", "    | 'HeaderFreeLibrary'\n"),
+       ("href: '/settings/authentication' }", ",\n  { messageKey: 'HeaderFreeLibrary', href: '/settings/free-library' }"))
+insert('app/(main)/account/page.tsx',
+       ("import TextInput from '@/components/ui/TextInput'\n", "import FreeLibraryAccountLink from '@/components/free-library/FreeLibraryAccountLink'\n"),
+       ('        <div className="bg-border h-px w-full" />\n', '        <FreeLibraryAccountLink />\n'))
+insert('app/(main)/library/[library]/item/[item]/LibraryItemClient.tsx',
+       ("import { clearPodcastDownloadQueueAction } from '@/app/actions/mediaActions'\n", "import FreeLibraryItemPanel from '@/components/free-library/FreeLibraryItemPanel'\n"),
+       ('                onSelectBookmark={handleSelectBookmark}\n              />\n', '\n              <FreeLibraryItemPanel itemId={libraryItem.id} libraryId={library.id} />\n'))
+insert('components/widgets/media-card/MediaCardCover.tsx',
+       ("'use client'\n\n", "import FreeLibraryBadge from '@/components/free-library/FreeLibraryBadge'\n"),
+       ('          ) : null}\n        </div>\n      )}\n\n', '      <FreeLibraryBadge itemId={libraryItem?.id} />\n\n'))
 en = json.loads((here / 'locales/en-us.json').read_text(encoding='utf-8'))
 for f in sorted((here / 'locales').glob('*.json')):
     own = json.loads(f.read_text(encoding='utf-8'))

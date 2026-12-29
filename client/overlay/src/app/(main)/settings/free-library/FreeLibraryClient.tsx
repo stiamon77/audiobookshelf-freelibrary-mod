@@ -493,7 +493,7 @@ export default function FreeLibraryClient() {
           label={t('FreeLibraryRatings')}
           help={t('FreeLibraryRatingsHelp')}
           value={extras.ratings}
-          onChange={(ratings) => setExtras({ ratings, community: ratings })}
+          onChange={(ratings) => setExtras({ ...extras, ratings, community: ratings, own: ratings })}
         />
         <SwitchRow
           nested
@@ -503,8 +503,27 @@ export default function FreeLibraryClient() {
           disabled={!extras.ratings}
           onChange={(community) => setExtras({ ...extras, community })}
         />
-        <SwitchRow nested label={t('FreeLibraryOwnRatings')} help={t('FreeLibraryLater')} value={false} disabled onChange={() => {}} />
-        <SwitchRow label={t('FreeLibraryStopLists')} help={t('FreeLibraryLater')} value={false} disabled onChange={() => {}} />
+        <SwitchRow
+          nested
+          label={t('FreeLibraryOwnRatings')}
+          help={t('FreeLibraryOwnRatingsHelp')}
+          value={extras.own}
+          disabled={!extras.ratings}
+          onChange={(own) => setExtras({ ...extras, own })}
+        />
+        <div>
+          <SwitchRow
+            label={t('FreeLibraryStopLists')}
+            help={t('FreeLibraryStopListsHelp')}
+            value={extras.stops}
+            onChange={(stops) => setExtras({ ...extras, stops })}
+          />
+          {state.extras.stops && (
+            <Link href="/account/free-library" className="link-underline ms-11 mt-1 inline-block text-sm">
+              {t('FreeLibraryStopsOpen')}
+            </Link>
+          )}
+        </div>
         <Next label={t('ButtonSave')} busy={busy} disabled={running} onClick={() => goOn(7, () => send('extras', extras))} />
       </>
     )

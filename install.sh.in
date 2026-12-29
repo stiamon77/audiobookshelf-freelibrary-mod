@@ -21,6 +21,10 @@ say() { if [ -n "$RU" ]; then echo "$2"; else echo "$1"; fi; }
 die() { say "$1" "$2" >&2; exit 1; }
 
 remove() {
+  # nobody must be left with hidden books; the lists themselves are kept and work again after a new installation
+  [ -f "$ROOT/current/server/freelib.py" ] && [ -f /var/lib/abs-free-library/state.sqlite ] \
+    && runuser -u audiobookshelf -- env FL_DATA=/var/lib/abs-free-library python3 -B "$ROOT/current/server/freelib.py" --release \
+    || true
   systemctl disable --now abs-free-library.service abs-free-library-update.timer abs-free-library-update.path 2>/dev/null || true
   for u in $UNITS; do rm -f "/etc/systemd/system/$u"; done
   rm -f "$DROP"

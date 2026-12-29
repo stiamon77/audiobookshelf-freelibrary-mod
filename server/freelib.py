@@ -26,6 +26,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from catalog import BadCatalog, Catalog  # noqa: E402
+from personal import TABLES, Personal  # noqa: E402
 from stub import write_stub  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -110,7 +111,8 @@ DEFAULTS = {
     'library_id': None, 'sel': None,
     'download': {'all': False, 'fresh': False, 'listen': True, 'space': True, 'min_free_gb': 20},
     'p2p': {'port': 0, 'up_mb': 0, 'down_mb': 0, 'dht': False, 'interface': '', 'proxy_host': '', 'proxy_port': 1080, 'proxy_user': '', 'proxy_password': ''},
-    'extras': {'ratings': True, 'community': True},
+    'extras': {'ratings': True, 'community': True, 'own': True, 'stops': True},
+    'key_id': None, 'work_key': None, 'stop_tags': {},
     'module_auto': True, 'done': [], 'uploaded': 0,
 }
 
@@ -128,11 +130,11 @@ class State:
             create table if not exists settings (key text primary key, value text);
             create table if not exists items (id integer primary key, abs_id text, state text not null default 'stub', auto integer not null default 1,
               asked integer, evicted integer not null default 0, gone integer not null default 0, error text, error_at integer, got_at integer, meta text,
-              uploaded integer not null default 0);
+              uploaded integer not null default 0, stop text not null default '[]');
             create table if not exists files (item integer, n integer, name text, title text, sec real, size integer, primary key (item, n));
-        ''')
+        ''' + TABLES)
         have = {r['name'] for r in self.q('pragma table_info(items)')}
-        for name, kind in {'meta': 'text', 'uploaded': 'integer not null default 0'}.items():  # made by an earlier version
+        for name, kind in {'meta': 'text', 'uploaded': 'integer not null default 0', 'stop': "text not null default '[]'"}.items():  # made by an earlier version
             if name not in have:
                 self.q(f'alter table items add column {name} {kind}')
 
@@ -156,15 +158,18 @@ class State:
 
 
 # ---------- the module ----------
-class Module:
+class Module(Personal):
+    Fail = Fail
+
     def __init__(self, cfg):
         self.cfg, self.abs, self.st = cfg, Abs(cfg.abs), State(cfg.data)
         self.locales = {f[:-5]: json.load(open(os.path.join(HERE, 'locales', f), encoding='utf-8')) for f in os.listdir(os.path.join(HERE, 'locales')) if f.endswith('.json')}
         self.cat = self.pending = self.job = self.current = None
         self.jobs, self.busy = queue.Queue(), threading.Lock()  # busy: one change of the library folder at a time
         self.low_space, self.library_missing, self.stopping = None, False, False
-        self.wake = threading.Event()
-        self.p2p, self.p2p_error, self.counted, self.due = None, None, {}, 0
+        self.wake, self.due = threading.Event(), threading.Event()
+        self.texts_due, self.blocked, self.applying = set(), set(), False
+        self.p2p, self.p2p_error, self.counted, self.next_byte = None, None, {}, 0
         self.write_auto()
         try:
             if os.path.exists(self.file('catalog.sqlite')):
@@ -194,16 +199,21 @@ class Module:
 
     def start(self):
         self.start_p2p()
-        for f in (self.job_loop, self.download_loop, self.tick_loop, self.share_loop):
+        for f in (self.job_loop, self.download_loop, self.tick_loop, self.share_loop, self.personal_loop):
             threading.Thread(target=f, daemon=True, name=f.__name__).start()
 
-    def api(self, method, path, body=None, **k):
-        key = self.st.get('key')
+    def api(self, method, path, body=None, main=False, **k):
+        """main: with the administrator's key, needed to change users; see Personal.ensure_worker"""
+        work = None if main else self.st.get('work_key')
+        key = work or self.st.get('key')
         if not key:
             raise Fail('no_key')
         try:
             return self.abs.call(method, path, key, body, **k)
         except urllib.error.HTTPError as x:
+            if x.code == 401 and work:  # the module's own user was deleted: it will be made again
+                self.st.set('work_key', None)
+                self.due.set()
             if x.code in (401, 403):
                 raise Fail('key_rejected') from x
             raise
@@ -225,9 +235,9 @@ class Module:
         if not e or not os.path.isdir(folder):
             return
         files = self.st.q('select title,sec from files where item=? order by n', i)
-        new = self.cat.metadata(e, tr, files, self.rated())
+        row = self.st.q('select meta,stop from items where id=?', i)
+        new = self.cat.metadata(e, tr, files, self.rated(), self.own(e), json.loads(row[0]['stop']) if row else [])
         path = os.path.join(folder, 'metadata.json')
-        row = self.st.q('select meta from items where id=?', i)
         try:
             old = json.loads(row[0]['meta'])
             now = json.load(open(path, encoding='utf-8'))
@@ -274,6 +284,8 @@ class Module:
             key = made['apiKey']['apiKey']
         self.st.set('key', key)
         self.st.set('key_user', me['username'])
+        self.st.set('key_id', me['id'])
+        self.due.set()
         self.did(1)
 
     def did(self, n):
@@ -480,6 +492,7 @@ class Module:
         with self.busy:
             self.find_library()
             have = {r['id'] for r in self.st.q('select id from items where gone=0')}
+            have = {i for i in have if i not in want or os.path.isdir(self.dir(i))}  # folders removed by hand are made again
             self.sync(sorted(want - have), sorted(have - want), auto=True, scan=True)
         self.did(5)
 
@@ -501,7 +514,7 @@ class Module:
         tr, path = self.tr(), self.st.get('path')
         if not self.st.get('library').get('name'):
             self.st.merge('library', name=tr['library_name'])
-        rows = {r['id']: r for r in self.st.q('select * from items')}
+        rows, stop = {r['id']: r for r in self.st.q('select * from items')}, self.stop_map()
         for n, i in enumerate(remove):
             self.step('remove', n, len(remove))
             self.unshare(i)
@@ -520,7 +533,7 @@ class Module:
                 self.st.q('update items set gone=0 where id=?', i)
                 continue
             os.makedirs(self.dir(i), exist_ok=True)
-            self.st.q('insert or replace into items (id,auto) values (?,?)', i, int(bool(auto)))
+            self.st.q('insert or replace into items (id,auto,stop) values (?,?,?)', i, int(bool(auto)), stop.get(i, '[]'))
             self.write_meta(i, tr)
             self.put_stub(i)
         if not self.st.get('library_id'):
@@ -531,6 +544,7 @@ class Module:
         if add or scan:
             self.scan(len(self.st.q('select id from items')))
         self.wake.set()
+        self.due.set()
 
     def scan(self, total):
         lib = self.st.get('library_id')
@@ -896,9 +910,9 @@ class Module:
         """The download limit also holds for archive.org."""
         limit = self.st.get('p2p')['down_mb'] * 1e6
         now = time.time()
-        self.due = max(self.due, now - .5) + (n / limit if limit else 0)
-        if self.due > now:
-            time.sleep(min(self.due - now, 5))
+        self.next_byte = max(self.next_byte, now - .5) + (n / limit if limit else 0)
+        if self.next_byte > now:
+            time.sleep(min(self.next_byte - now, 5))
 
     def nap(self, s):
         time.sleep(s)
@@ -1113,10 +1127,11 @@ class Module:
         elif name == 'p2p':
             self.set_p2p(x)
         elif name == 'extras':
-            before = self.rated()
-            s.set('extras', dict(ratings=bool(x['ratings']), community=bool(x['ratings']) and bool(x['community'])))
+            before = s.get('extras')
+            s.set('extras', dict(ratings=bool(x['ratings']), **{k: bool(x['ratings']) and bool(x[k]) for k in ('community', 'own')}, stops=bool(x['stops'])))
             self.did(7)
-            if before != self.rated() and s.get('library_id'):
+            self.due.set()
+            if any(before[k] != s.get('extras')[k] for k in ('ratings', 'community', 'own')) and s.get('library_id'):
                 self.put('texts', self.refresh_texts)
         elif name == 'retry':
             s.q('update items set error=null where error is not null')
@@ -1150,14 +1165,15 @@ def handler(mod):
             self.end_headers()
             self.wfile.write(b)
 
-        def admin(self):
-            """Every request carries the visitor's own Audiobookshelf token; only administrators pass."""
-            token = self.headers.get('Authorization', '')[7:]
+        def visitor(self, admin=True):
+            """Every request carries the visitor's own Audiobookshelf token. Settings are for administrators only."""
+            self.token = token = self.headers.get('Authorization', '')[7:]
             if not token:
                 self.reply(401, {'error': 'unauthorized'})
                 return None
             k = hashlib.sha256(token.encode()).digest()
-            if seen.get(k, 0) < time.time():
+            until, me = seen.get(k, (0, None))
+            if until < time.time():
                 try:
                     me = mod.abs.call('GET', '/api/me', token, timeout=15)
                 except urllib.error.HTTPError:
@@ -1166,13 +1182,14 @@ def handler(mod):
                 except OSError:
                     self.reply(503, {'error': 'abs_down'})
                     return None
-                if me.get('type') not in ('root', 'admin'):
-                    self.reply(403, {'error': 'forbidden'})
-                    return None
+                me = {x: me.get(x) for x in ('id', 'type', 'username', 'permissions', 'librariesAccessible')}
                 if len(seen) > 1000:
                     seen.clear()
-                seen[k] = time.time() + 30
-            return token
+                seen[k] = time.time() + 30, me
+            if admin and me['type'] not in ('root', 'admin'):
+                self.reply(403, {'error': 'forbidden'})
+                return None
+            return me
 
         def run(self, f):
             try:
@@ -1190,21 +1207,31 @@ def handler(mod):
             url = urllib.parse.urlsplit(self.path)
             if url.path == '/health':  # for the updater: version and whether a restart would disturb anybody
                 return self.reply(200, {'version': VERSION, 'busy': bool(mod.current or mod.job and 'stage' in mod.job or mod.playing())})
-            if not self.admin():
+            q = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
+            me = self.visitor(admin=not url.path.startswith('/my/'))
+            if not me:
                 return
-            if url.path == '/state':
+            if url.path == '/my/item':
+                self.run(lambda: mod.about(me, q.get('id'), q.get('lang')))
+            elif url.path == '/my/active':
+                self.run(lambda: mod.active(me))
+            elif url.path == '/my/stops':
+                self.run(lambda: mod.stops(me))
+            elif url.path == '/my/search':
+                self.run(lambda: mod.search(q.get('q', ''), q.get('lang')))
+            elif url.path == '/state':
                 self.run(mod.view)
             elif url.path == '/transfers':
                 self.run(mod.transfers)
             elif url.path == '/choice':
-                self.run(lambda: mod.choice((urllib.parse.parse_qs(url.query).get('lang') or [None])[0]))
+                self.run(lambda: mod.choice(q.get('lang')))
             else:
                 self.reply(404, {'error': 'not_found'})
 
         def do_POST(self):
             n = self.headers.get('Content-Length')
-            token = self.admin()
-            if not token:
+            me = self.visitor(admin=not self.path.startswith('/my/'))
+            if not me:
                 self.close_connection = True
                 return
             if self.path.startswith('/upload'):
@@ -1215,7 +1242,9 @@ def handler(mod):
                 self.close_connection = True
                 return self.reply(413, {'error': 'too_big'})
             raw = self.rfile.read(int(n))
-            self.run(lambda: mod.command(self.path.strip('/'), json.loads(raw or b'{}'), token))
+            mine = {'/my/rate': mod.rate, '/my/stop': mod.stop, '/my/download': mod.want}.get(self.path)
+            token = self.token
+            self.run(lambda: mine(me, json.loads(raw or b'{}')) if mine else mod.command(self.path.strip('/'), json.loads(raw or b'{}'), token))
 
         def chunks(self):
             n = self.headers.get('Content-Length')
@@ -1284,6 +1313,8 @@ def main():
     if sys.argv[1:] == ['--export']:
         return export(cfg)
     mod = Module(cfg)
+    if sys.argv[1:] == ['--release']:  # before the module is removed: nobody must be left with hidden books
+        return mod.release() if mod.st.get('key') and mod.st.get('library_id') else None
     mod.start()
     srv = http.server.ThreadingHTTPServer(('127.0.0.1', cfg.port), handler(mod))
     srv.daemon_threads = True

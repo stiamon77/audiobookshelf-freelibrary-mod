@@ -1,0 +1,303 @@
+"""What belongs to each listener: ratings and stop lists.
+
+A stop list works through Audiobookshelf's own permissions, so it holds in every app: books get a tag that
+belongs to one person, and that person is not allowed to see books with this tag. Administrators may also
+keep a common list, which hides books from everybody who is not an administrator.
+"""
+import json
+import logging
+import secrets
+import time
+import urllib.error
+
+log = logging.getLogger('freelib')
+ALL = '*'  # owner of the common stop list
+KINDS = ('genre', 'author', 'narrator', 'book')
+WORKER = 'free-library'
+TABLES = '''
+    create table if not exists ratings (user text, kind text, id integer, value integer, at integer, primary key (user, kind, id));
+    create table if not exists stops (owner text, kind text, id integer, name text, primary key (owner, kind, id));
+'''
+
+
+class Personal:
+    """Part of Module: uses its state, catalog and api()."""
+
+    # ---------- ratings ----------
+    def average(self, kind, i):
+        r = self.st.q('select avg(value) a,count(*) n from ratings where kind=? and id=?', kind, i)[0]
+        return (r['a'], r['n']) if r['n'] else None
+
+    def own(self, e):
+        x = self.st.get('extras')
+        return self.average('book', e['book']['id']) if x['ratings'] and x['own'] else None
+
+    def rate(self, me, x):
+        extras = self.st.get('extras')
+        if not (extras['ratings'] and extras['own']):
+            raise self.Fail('forbidden')
+        i, e = self.item(me, x['item'])
+        kind, value = x['kind'], int(x['value'])
+        if kind not in ('book', 'voice') or not 0 <= value <= 10:
+            raise self.Fail('internal')
+        target = e['book']['id'] if kind == 'book' else i
+        if value:
+            self.st.q('insert or replace into ratings values (?,?,?,?,?)', me['id'], kind, target, value, int(time.time()))
+        else:
+            self.st.q('delete from ratings where user=? and kind=? and id=?', me['id'], kind, target)
+        if kind == 'book':  # the average stands in the description, there every app shows it
+            self.texts_due.add(target)
+            self.due.set()
+        return self.about(me, x['item'], x.get('lang'))
+
+    # ---------- one book ----------
+    def item(self, me, abs_id):
+        p = me.get('permissions') or {}
+        if me.get('type') == 'guest' or not p.get('accessAllLibraries') and self.st.get('library_id') not in (me.get('librariesAccessible') or p.get('librariesAccessible') or []):
+            raise self.Fail('forbidden')
+        r = self.st.q('select id from items where abs_id=?', abs_id)
+        e = self.cat.editions.get(r[0]['id']) if r and self.cat else None
+        if not e:
+            raise self.Fail('not_found')
+        return r[0]['id'], e
+
+    def about(self, me, abs_id, lang=None):
+        """The block on the page of a book."""
+        try:
+            i, e = self.item(me, abs_id)
+        except self.Fail:
+            return None  # another library, a podcast, a guest
+        tr, x, b = self.tr(lang), self.st.get('extras'), e['book']
+        row = self.st.q('select state,error,asked from items where id=?', i)[0]
+        waiting, now = self.waiting(), self.now()
+        state = 'audio' if row['state'] == 'audio' else 'loading' if now and now['id'] == i else 'queued' if i in waiting else 'stub'
+
+        def mark(kind, target):
+            mine = self.st.q('select value from ratings where user=? and kind=? and id=?', me['id'], kind, target)
+            a = self.average(kind, target)
+            return dict(mine=mine[0]['value'] if mine else 0, average=round(a[0], 1) if a else None, votes=a[1] if a else 0)
+        names = tr.get('genres', {})
+        genres = list(dict.fromkeys(g for link in b['links'] for g in reversed(link) if g))
+        hide = [dict(kind='book', id=b['id'], name=b['title'])] + [dict(kind='author', id=a, name=self.cat.people[a]) for a in b['authors'][:5]] \
+            + [dict(kind='narrator', id=n, name=self.cat.readers[n]) for n in e['reader_ids'][:5]] \
+            + [dict(kind='genre', id=g, name=names.get(self.cat.genre_names[g], self.cat.genre_names[g])) for g in genres]
+        return dict(
+            state=state, place=waiting.index(i) + (0 if now and now['id'] in waiting[:1] else 1) if state == 'queued' else 0,
+            current=now if state == 'loading' else None, error=row['error'] if state == 'stub' else None,
+            can_download=bool(self.st.get('download')['listen'] or me['type'] in ('root', 'admin')),
+            community=[dict(source=tr['sources'].get(s, s), rating=r[0], votes=r[1]) for s, r in sorted(b['ratings'].items())] if x['ratings'] and x['community'] else [],
+            book=mark('book', b['id']) if x['ratings'] and x['own'] else None, voice=mark('voice', i) if x['ratings'] and x['own'] else None,
+            hide=hide if x['stops'] else [])
+
+    def active(self, me):
+        """For the labels on the cards: what is being downloaded now."""
+        now, waiting = self.now(), self.waiting()[:300]
+        ids = {r['id']: r['abs_id'] for r in self.st.q(f"select id,abs_id from items where id in ({','.join(map(str, waiting)) or 'null'})")}
+        return dict(library_id=self.st.get('library_id'), queue=[ids[i] for i in waiting if i in ids and not (now and now['id'] == i)],
+                    current=dict(item=ids.get(now['id']), percent=min(99, int(100 * now['done'] / now['total'])) if now['total'] else 0) if now else None)
+
+    def want(self, me, x):
+        i, _ = self.item(me, x['item'])
+        if not (self.st.get('download')['listen'] or me['type'] in ('root', 'admin')):
+            raise self.Fail('forbidden')
+        self.st.q("update items set asked=?,error=null where id=? and state='stub' and asked is null", int(time.time()), i)
+        self.wake.set()
+        return self.about(me, x['item'], x.get('lang'))
+
+    # ---------- stop lists ----------
+    def stops(self, me, lang=None):
+        admin = me['type'] in ('root', 'admin')
+        rows = {o: [dict(kind=r['kind'], id=r['id'], name=r['name']) for r in self.st.q('select * from stops where owner=? order by kind,name', o)] for o in (me['id'], ALL)}
+        have = {r['id'] for r in self.st.q('select id from items where gone=0')}
+        return dict(enabled=self.st.get('extras')['stops'], admin=admin, mine=rows[me['id']], common=rows[ALL] if admin else None,
+                    hidden=len(self.hidden(me['id']) & have), hidden_common=len(self.hidden(ALL) & have) if admin else None,
+                    blocked=me['id'] in self.blocked, busy=self.due.is_set() or self.applying)
+
+    def search(self, q, lang=None):
+        """Authors, narrators, genres and books whose name contains every word."""
+        words = q.casefold().replace('ё', 'е').split()
+        if not self.cat or not words:
+            return []
+        names = self.tr(lang).get('genres', {})
+        genres = {i: names.get(n, n) for i, n in self.cat.genre_names.items()}
+        books = {e['book']['id']: e['book']['title'] for e in self.cat.editions.values()}
+        out = []
+        for kind, d in (('genre', genres), ('author', self.cat.people), ('narrator', self.cat.readers), ('book', books)):
+            found = [(not t.startswith(words[0]), n, i) for i, n in d.items() if all(w in (t := n.casefold().replace('ё', 'е')) for w in words)]
+            out += [dict(kind=kind, id=i, name=n) for _, n, i in sorted(found)[:8]]
+        return out
+
+    def stop(self, me, x):
+        if not self.st.get('extras')['stops'] or me['type'] == 'guest' or x.get('common') and me['type'] not in ('root', 'admin'):
+            raise self.Fail('forbidden')
+        owner, kind, i = ALL if x.get('common') else me['id'], x['kind'], int(x['id'])
+        if kind not in KINDS:
+            raise self.Fail('internal')
+        if x['on']:
+            if not self.cat:
+                raise self.Fail('no_catalog')
+            books = {e['book']['id']: e['book']['title'] for e in self.cat.editions.values()} if kind == 'book' else {}
+            name = {'genre': self.cat.genre_names, 'author': self.cat.people, 'narrator': self.cat.readers, 'book': books}[kind].get(i)
+            if name is None:
+                raise self.Fail('not_found')
+            if kind == 'genre':
+                name = self.tr(x.get('lang')).get('genres', {}).get(name, name)
+            self.st.q('insert or replace into stops values (?,?,?,?)', owner, kind, i, name)
+        else:
+            self.st.q('delete from stops where owner=? and kind=? and id=?', owner, kind, i)
+        self.due.set()
+        return self.stops(me)
+
+    def hidden(self, owner):
+        """Recordings that a stop list hides. Someone is hidden with a book only when nobody else made it."""
+        s = {k: set() for k in KINDS}
+        for r in self.st.q('select kind,id from stops where owner=?', owner):
+            s[r['kind']].add(r['id'])
+        if not self.cat or not any(s.values()):
+            return set()
+        out = set()
+        for i, e in self.cat.editions.items():
+            b = e['book']
+            if b['id'] in s['book'] or any(g in s['genre'] for link in b['links'] for g in link) \
+                    or b['authors'] and s['author'].issuperset(b['authors']) or e['reader_ids'] and s['narrator'].issuperset(e['reader_ids']):
+                out.add(i)
+        return out
+
+    def stop_tag(self, owner):
+        tags = self.st.get('stop_tags')
+        if owner not in tags:
+            tr = self.tr()
+            n = 1 + max([x['n'] for x in tags.values()], default=0)
+            tags[owner] = dict(n=n, tag=tr['stop_tag_all'] if owner == ALL else tr['stop_tag'].format(n=n))
+            self.st.set('stop_tags', tags)
+        return tags[owner]['tag']
+
+    def stop_owners(self):
+        return [r['owner'] for r in self.st.q('select distinct owner from stops')] if self.st.get('extras')['stops'] and not self.released else []
+
+    def stop_map(self):
+        """{recording: its hidden tags}"""
+        out = {}
+        for o in self.stop_owners():
+            tag = self.stop_tag(o)
+            for i in self.hidden(o):
+                out.setdefault(i, []).append(tag)
+        return {i: json.dumps(sorted(t), ensure_ascii=False) for i, t in out.items()}
+
+    def key_owner(self):
+        if not self.st.get('key_id'):
+            self.st.set('key_id', self.api('GET', '/api/me', main=True)['id'])
+        return self.st.get('key_id')
+
+    def ensure_worker(self):
+        """The module's key belongs to a person. When this person hides books, the key stops seeing them too,
+        so the module goes on with a user of its own."""
+        if self.st.get('work_key') or self.key_owner() not in self.stop_owners():
+            return
+        users = self.api('GET', '/api/users', main=True)['users']
+        worker = next((u for u in users if u['username'] == WORKER), None)
+        if not worker:
+            made = self.api('POST', '/api/users', {'username': WORKER, 'password': secrets.token_urlsafe(32), 'type': 'admin', 'isActive': True}, main=True)
+            worker = made['user']
+        rights = ('download', 'update', 'delete', 'upload', 'accessAllLibraries', 'accessAllTags', 'accessExplicitContent')
+        self.api('PATCH', f"/api/users/{worker['id']}", {'isActive': True, 'permissions': dict.fromkeys(rights, True)}, main=True)  # an administrator may not delete by default
+        key = self.api('POST', '/api/api-keys', {'name': self.tr()['key_name'] + ' 2', 'userId': worker['id'], 'isActive': True}, main=True)
+        self.st.set('work_key', key['apiKey']['apiKey'])
+
+    def apply_stops(self):
+        self.ensure_worker()
+        want = self.stop_map()
+        rows = [r for r in self.st.q('select id,abs_id,stop from items where abs_id is not null') if r['stop'] != want.get(r['id'], '[]')]
+        tr = self.tr()
+        for n in range(0, len(rows), 50):
+            part = {r['abs_id']: r for r in rows[n:n + 50]}
+            with self.busy:
+                got = self.api('POST', '/api/items/batch/get', {'libraryItemIds': list(part)})['libraryItems']
+                body = []
+                for x in got:
+                    r = part[x['id']]
+                    keep = [t for t in x['media'].get('tags') or [] if t not in json.loads(r['stop'])]
+                    body.append({'id': x['id'], 'mediaPayload': {'tags': keep + json.loads(want.get(r['id'], '[]'))}})
+                if body:
+                    self.api('POST', '/api/items/batch/update', body, timeout=600)
+                for x in got:
+                    i = part[x['id']]['id']
+                    self.st.q('update items set stop=? where id=?', want.get(i, '[]'), i)
+                    self.write_meta(i, tr)
+        self.sync_users()
+
+    released = False
+
+    def release(self):
+        """Take the tags off books and listeners; the lists stay and work again after a new installation."""
+        self.released = True
+        self.apply_stops()
+
+    def sync_users(self):
+        """Give every listener exactly the hidden tags of his own list; other restrictions stay as they were."""
+        ours = {x['tag'] for x in self.st.get('stop_tags').values()}
+        owners = self.stop_owners()
+        if not ours and not owners:
+            return
+        users, blocked = self.api('GET', '/api/users', main=True)['users'], set()
+        for u in users:
+            if u['username'] == WORKER:
+                continue
+            want = [self.stop_tag(o) for o in owners if o == u['id'] or o == ALL and u['type'] not in ('root', 'admin')]
+            p, tags = u.get('permissions') or {}, u.get('itemTagsSelected') or (u.get('permissions') or {}).get('itemTagsSelected') or []
+            if not p.get('accessAllTags') and not p.get('selectedTagsNotAccessible'):  # may see only chosen tags: nothing can be added to that
+                if want:
+                    blocked.add(u['id'])
+                continue
+            keep = [] if p.get('accessAllTags') else [t for t in tags if t not in ours]
+            new = keep + sorted(want)
+            if new == ([] if p.get('accessAllTags') else tags):
+                continue
+            try:
+                self.api('PATCH', f"/api/users/{u['id']}", {'permissions': {'accessAllTags': not new, 'selectedTagsNotAccessible': bool(new), 'itemTagsSelected': new}}, main=True)
+            except (self.Fail, urllib.error.HTTPError) as x:
+                log.warning('stop list of %s: %s', u['username'], x)
+                blocked.add(u['id'])
+        self.blocked = blocked
+        ids = {u['id'] for u in users}
+        for r in self.st.q('select owner u from stops union select user from ratings'):
+            if r['u'] != ALL and r['u'] not in ids:  # the user was deleted
+                self.st.q('delete from stops where owner=?', r['u'])
+                self.st.q('delete from ratings where user=?', r['u'])
+
+    def apply_texts(self, books):
+        """New averages go into the descriptions."""
+        tr = self.tr()
+        for r in self.st.q('select id,abs_id from items where abs_id is not null and gone=0'):
+            e = self.cat.editions.get(r['id']) if self.cat else None
+            if e and e['book']['id'] in books:
+                with self.busy:
+                    self.write_meta(r['id'], tr)
+                    self.api('POST', f"/api/items/{r['abs_id']}/scan", timeout=600)
+
+    def personal_loop(self):
+        self.due.set()
+        while True:
+            due, books = self.due.wait(60), set()
+            if due:
+                time.sleep(.5)  # several clicks in a row
+            try:
+                if not self.st.get('key') or not self.st.get('library_id') or not self.cat or not self.supported():
+                    time.sleep(5)
+                    continue
+                self.applying = due
+                self.due.clear()
+                books, self.texts_due = self.texts_due, set()
+                if due:
+                    self.apply_stops()
+                    self.apply_texts(books)
+                else:
+                    self.sync_users()  # somebody may have added a listener
+            except Exception as x:
+                log.warning('stop lists and ratings: %s', x, exc_info=not isinstance(x, (self.Fail, OSError)))
+                self.texts_due |= books
+                time.sleep(20)
+                if due:
+                    self.due.set()
+            finally:
+                self.applying = False

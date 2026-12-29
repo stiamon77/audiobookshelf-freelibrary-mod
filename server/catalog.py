@@ -73,17 +73,20 @@ class Catalog:
                    "left join langs l on l.id=e.lang_id where e.format_type='audio' order by e.id"):
             if e['book_id'] in books:
                 E[e['id']] = dict(id=e['id'], book=books[e['book_id']], seconds=e['duration_seconds'], kbps=e['bitrate_kbps'],
-                                  lang=e['lang'], code=(e['code'] or '').upper(), readers=[], translators=[], labels=[], files=[],
+                                  lang=e['lang'], code=(e['code'] or '').upper(), readers=[], reader_ids=[], translators=[], labels=[], files=[],
                                   archive=[], magnets=[])
-        self.people = {}
+        self.people, self.readers = {}, {}
         for r in q('select x.book_id b,p.id,p.first_name,p.last_name from book_people x join people p on p.id=x.person_id '
                    'where x.role_id in (1,2) order by x.role_id,x.id'):
             if r['b'] in books and r['id'] not in books[r['b']]['authors']:
                 books[r['b']]['authors'].append(r['id'])
                 self.people[r['id']] = person(r)
-        for r in q('select x.edition_id e,x.role_id r,p.first_name,p.last_name from edition_people x join people p on p.id=x.person_id order by x.id'):
+        for r in q('select x.edition_id e,x.role_id r,p.id,p.first_name,p.last_name from edition_people x join people p on p.id=x.person_id order by x.id'):
             if r['e'] in E and r['r'] in (NARRATOR, TRANSLATOR):
                 E[r['e']]['readers' if r['r'] == NARRATOR else 'translators'].append(person(r))
+                if r['r'] == NARRATOR:
+                    E[r['e']]['reader_ids'].append(r['id'])
+                    self.readers[r['id']] = person(r)
         self._series(q, books)
         self._genres(q, books)
         for r in q("select x.entity_id e,l.name from entity_labels x join labels l on l.id=x.label_id where x.entity_type='edition' order by x.id"):
@@ -179,8 +182,8 @@ class Catalog:
                 return s, *r[s]
         return None
 
-    def metadata(self, e, tr, files=None, ratings=True):
-        """metadata.json in the format Audiobookshelf reads."""
+    def metadata(self, e, tr, files=None, ratings=True, own=None, hidden=()):
+        """metadata.json in the format Audiobookshelf reads. own: average and votes on this server; hidden: tags of stop lists."""
         b = e['book']
         series, have = [], set()
         for s in b['series']:
@@ -192,12 +195,16 @@ class Catalog:
                 if n not in have:
                     series.append(n)
                     have.add(n)
-        text, tags = [], list(e['labels'])
+        text, tags = [], list(e['labels']) + list(hidden)
         rated = self.rating(e) if ratings else None
         if rated:
             source, value, votes = rated
             text.append(tr['rating'].format(rating=f'{value:.1f}'.replace('.', tr['decimal']), source=tr['sources'].get(source, source), votes=votes))
             tags.append(tr['rating_tag'].format(n=int(value)))
+        if own:
+            text.append(tr['own_rating'].format(rating=f'{own[0]:.1f}'.replace('.', tr['decimal']), votes=own[1]))
+            if not rated:
+                tags.append(tr['rating_tag'].format(n=int(own[0])))
         if e['translators']:
             text.append(tr['translators'].format(names=', '.join(e['translators'])))
         if b['description']:

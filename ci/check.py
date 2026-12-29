@@ -5,6 +5,7 @@ It walks through what an administrator does and fails if Audiobookshelf changed 
 the module does not understand. A build is published only after this check has passed.
 
   check.py URL CATALOG FOLDER       e.g. check.py http://127.0.0.1:13378/audiobookshelf check.sqlite /audiobooks/check
+  check.py URL removed              after the module was removed
 """
 import http.cookiejar
 import json
@@ -14,7 +15,7 @@ import time
 import urllib.parse
 import urllib.request
 
-base, catalog, folder = sys.argv[1].rstrip('/'), sys.argv[2], sys.argv[3]
+base, catalog, folder = sys.argv[1].rstrip('/'), sys.argv[2], sys.argv[-1]
 jar = http.cookiejar.CookieJar()
 web = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPCookieProcessor(jar))
 PASSWORD = 'check-password'
@@ -66,6 +67,13 @@ print('Audiobookshelf', status['serverVersion'])
 if not status['isInit']:
     call('POST', '/init', {'newRoot': {'username': 'root', 'password': PASSWORD}})
 token = call('POST', '/login', {'username': 'root', 'password': PASSWORD})['user']['accessToken']
+if catalog == 'removed':
+    listener = call('POST', '/login', {'username': 'listener', 'password': PASSWORD})['user']
+    ok('nobody is left with hidden books', listener['permissions']['accessAllTags'] and not listener['itemTagsSelected'], listener['itemTagsSelected'])
+    root = call('POST', '/login', {'username': 'root', 'password': PASSWORD})['user']['accessToken']
+    tags = call('GET', '/api/tags', token=root)['tags']
+    ok('and no hidden tags', not any(t.startswith(('Hidden', 'Скрыто')) for t in tags), tags)
+    sys.exit()
 call('POST', '/internal-api/login', {'username': 'root', 'password': PASSWORD})
 ok('signed in through the web client', any(c.name == 'access_token' for c in jar))
 
@@ -119,6 +127,40 @@ call('POST', f"/api/session/{play['id']}/close", {}, token)
 users = call('GET', '/api/users', token=token)['users']
 ok('progress of users is readable', isinstance(call('GET', f"/api/users/{users[0]['id']}", token=token).get('mediaProgress'), list))
 
+# ratings and stop lists
+info = page(f'my/item?id={item}&lang=en')
+ok('the block on the book page', info['state'] == 'stub' and [x['kind'] for x in info['hide']] == ['book', 'author', 'genre', 'genre'], info)
+page('my/rate', {'item': item, 'kind': 'book', 'value': 8})
+call('POST', '/api/users', {'username': 'listener', 'password': PASSWORD, 'type': 'user', 'isActive': True}, token)
+listener = call('POST', '/login', {'username': 'listener', 'password': PASSWORD})['user']['accessToken']
+
+
+def settled():
+    time.sleep(1)
+    for _ in range(60):
+        if not page('my/stops')['busy']:
+            return time.sleep(.5)
+        time.sleep(.5)
+    sys.exit('FAIL stop lists were not applied')
+
+
+settled()
+text = call('GET', f'/api/items/{item}', token=token)['media']['metadata']['description']
+ok('the average is in the description', '8.0' in text or '8,0' in text, text)
+visible = lambda t: len(call('GET', f"/api/libraries/{s['library_id']}/items?limit=0", token=t)['results'])  # noqa: E731
+page('my/stop', {'kind': 'book', 'id': 1, 'on': True, 'common': True})
+page('my/stop', {'kind': 'genre', 'id': 3, 'on': True, 'common': False})
+settled()
+ok('the common list hides from listeners, the own one from the owner', (visible(listener), visible(token)) == (1, 1))
+ok('the module still sees everything', page('state')['counts']['n'] == 2)
+page('my/stop', {'kind': 'book', 'id': 1, 'on': False, 'common': True})
+page('my/stop', {'kind': 'genre', 'id': 3, 'on': False, 'common': False})
+settled()
+ok('and everything comes back', (visible(listener), visible(token)) == (2, 2))
+page('my/stop', {'kind': 'author', 'id': 1, 'on': True, 'common': True})  # left on: removing the module must undo it
+settled()
+ok('the stop list page opens', 'Stop list' in call('GET', '/account/free-library'))
+
 page('choice', dict(sel, books_off=[1]))
 s = job()
 ok('an unchecked book leaves the library', set(items()) == {'Second check book'})
@@ -126,4 +168,6 @@ t = page('transfers')
 ok('sharing works', t['error'] is None and t['settings']['dht'] is False, f"port {t['settings']['port']}")
 css = re.findall(r'href="([^"]+\.css[^"]*)"', call('GET', '/settings/free-library'))
 ok('styles load', bool(css) and bool(web.open(urllib.parse.urljoin(base, css[0])).read()))
+page('choice', sel)
+job()
 print('All checks passed')

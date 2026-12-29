@@ -80,6 +80,7 @@ jobs:
           sudo abs-free-library status
           sudo abs-free-library uninstall
           curl -fsS --retry 20 --retry-connrefused --retry-delay 2 -o /dev/null http://127.0.0.1:13378/audiobookshelf/login
+          python3 ci/check.py http://127.0.0.1:13378/audiobookshelf removed
       - name: Logs
         if: failure()
         run: sudo journalctl --no-pager -n 300 -u audiobookshelf -u abs-free-library -u abs-free-library-update

@@ -60,7 +60,7 @@ export interface FreeLibraryState {
   library_id: string | null
   library_missing: boolean
   download: { all: boolean; fresh: boolean; listen: boolean; space: boolean; min_free_gb: number }
-  extras: { ratings: boolean; community: boolean }
+  extras: { ratings: boolean; community: boolean; own: boolean; stops: boolean }
   done: number[]
   counts: { n: number; audio: number; failed: number; evicted: number; gone: number; waiting: number }
   current: FreeLibraryDownload | null
@@ -116,7 +116,7 @@ export class FreeLibraryError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let answer: { ok: boolean; data: T; error: string; params?: Record<string, string | number> }
   try {
     const response = await fetch(withBasePath(`/internal-api/free-library/${path}`), { cache: 'no-store', ...init })
