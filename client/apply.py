@@ -30,13 +30,22 @@ insert('app/(main)/settings/settingsNavItems.ts',
        ("href: '/settings/authentication' }", ",\n  { messageKey: 'HeaderFreeLibrary', href: '/settings/free-library', icon: 'local_library' }"))
 # only our item has an icon, so it can be told from the stock ones
 ICON = '<span className="material-symbols text-xl" aria-hidden="true" data-free-library>{item.icon}</span>'
+# the stock list of settings left room for one line under it, a second one fell off the screen
 insert('app/(main)/settings/SideNavContent.tsx',
+       ('    <>\n      <nav className="h-full max-h-[calc(100%-2rem)] w-full', '    <div className="flex h-full flex-col">\n      <nav className="min-h-0 w-full flex-1', 'instead'),
+       ('      </div>\n    </>\n', '      </div>\n    </div>\n', 'instead'),
        ('        href: item.href\n', '        href: item.href,\n        icon: item.icon\n', 'instead'),
        ('cursor-pointer items-center border-b px-3', 'cursor-pointer items-center gap-2 border-b px-3', 'instead'),
        ('              {item.label}\n', '              {item.icon && ' + ICON + '}\n              {item.label}\n', 'instead'))
 insert('app/(main)/settings/SettingsNavPage.tsx',
        ('        label: t(item.messageKey)\n', '        label: t(item.messageKey),\n        icon: item.icon\n', 'instead'),
        ('                <span>{item.label}</span>\n', '                <span className="flex items-center gap-2">\n                  {item.icon && ' + ICON + '}\n                  {item.label}\n                </span>\n', 'instead'))
+insert('app/(main)/SideRailContent.tsx',
+       ("'border-primary/30 h-16 px-1 py-2'", "'border-primary/30 min-h-16 px-1 py-2' /* FreeLibrary: one more line */", 'instead'))
+insert('components/app/VersionFooter.tsx',
+       ("'use client'\n\n", "import FreeLibraryVersion from '@/components/free-library/FreeLibraryVersion'\n"),
+       ('            </a>\n          ) : null}\n', '          <FreeLibraryVersion newServer={hasUpdate ? versionData?.latestVersion : undefined} variant="row" />\n'),
+       ('\n      <ChangelogModal isOpen', '\n      <FreeLibraryVersion newServer={hasUpdate ? versionData?.latestVersion : undefined} variant="compact" />\n      <ChangelogModal isOpen', 'instead'))
 insert('app/(main)/account/page.tsx',
        ("import TextInput from '@/components/ui/TextInput'\n", "import FreeLibraryAccountLink from '@/components/free-library/FreeLibraryAccountLink'\n"),
        ('        <div className="bg-border h-px w-full" />\n', '        <FreeLibraryAccountLink />\n'))

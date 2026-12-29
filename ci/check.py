@@ -73,6 +73,8 @@ if catalog == 'removed':
     root = call('POST', '/login', {'username': 'root', 'password': PASSWORD})['user']['accessToken']
     tags = call('GET', '/api/tags', token=root)['tags']
     ok('and no hidden tags', not any(t.startswith(('Hidden', 'Скрыто')) for t in tags), tags)
+    keys = [k['name'] for k in call('GET', '/api/api-keys', token=root)['apiKeys']]
+    ok('and no API keys of the module', not any(k.startswith('Free Library') for k in keys), keys)
     sys.exit()
 call('POST', '/internal-api/login', {'username': 'root', 'password': PASSWORD})
 ok('signed in through the web client', any(c.name == 'access_token' for c in jar))
@@ -151,6 +153,8 @@ settled()
 text = call('GET', f'/api/items/{item}', token=token)['media']['metadata']['description']
 ok('the average is in the description', '8.0' in text or '8,0' in text, text)
 ok('icons and ratings for the cards', page('my/cards', {'items': [item, 'none']}) == {item: {'rating': [None, 8.0], 'audio': False, 'size': info['size']}}, page('my/cards', {'items': [item]}))
+note = page('my/version')
+ok('the version line', note['version'] == page('state')['module']['version'] and note['servers'], note)
 ok('what the menu may offer', [page('my/active')[k] for k in ('stops', 'can_download', 'can_remove')] == [True] * 3)
 visible = lambda t: len(call('GET', f"/api/libraries/{s['library_id']}/items?limit=0", token=t)['results'])  # noqa: E731
 page('my/stop', {'kind': 'book', 'id': 1, 'on': True, 'common': True})

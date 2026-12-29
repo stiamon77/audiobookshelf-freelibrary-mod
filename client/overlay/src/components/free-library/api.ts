@@ -83,6 +83,16 @@ export const getItem = (id: string, lang: string) => request<ItemInfo | null>(`m
 export const getVoices = (item: string) => request<Voice[]>(`my/voices?${query({ item })}`)
 export const getCards = (items: string[]) => send<Record<string, CardInfo>>('my/cards', { items })
 export const getActivity = () => request<Activity>('my/active')
+export interface ModVersion {
+  version: string
+  /** a newer version of the module, if there is one */
+  latest: string | null
+  /** versions of Audiobookshelf that have a build of the module; missing until the first check */
+  servers?: string[] | null
+  admin: boolean
+}
+
+export const getModVersion = () => request<ModVersion>('my/version')
 export const getStops = () => request<StopLists>('my/stops')
 export const searchStops = (q: string, lang: string) => request<StopEntry[]>(`my/search?${query({ q, lang })}`)
 export const rate = (item: string, kind: 'book' | 'voice', value: number, lang: string) => send<ItemInfo | null>('my/rate', { item, kind, value, lang })

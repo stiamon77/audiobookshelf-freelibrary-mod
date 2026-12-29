@@ -26,6 +26,10 @@ remove() {
   [ -f "$ROOT/current/server/freelib.py" ] && [ -f /var/lib/abs-free-library/state.sqlite ] \
     && runuser -u audiobookshelf -- env FL_DATA=/var/lib/abs-free-library python3 -B "$ROOT/current/server/freelib.py" --release \
     || true
+  KEYS=none
+  if [ "${1:-}" = keys ] && [ -f "$ROOT/current/server/freelib.py" ] && [ -f /var/lib/abs-free-library/state.sqlite ]; then
+    KEYS=$(runuser -u audiobookshelf -- env FL_DATA=/var/lib/abs-free-library python3 -B "$ROOT/current/server/freelib.py" --forget-keys 2>/dev/null) || KEYS=left
+  fi
   systemctl disable --now abs-free-library.service abs-free-library-update.timer abs-free-library-update.path 2>/dev/null || true
   for u in $UNITS; do rm -f "/etc/systemd/system/$u"; done
   rm -f "$DROP"
@@ -149,9 +153,15 @@ case "${1:-install}" in
     FL_DATA=/var/lib/abs-free-library exec python3 -B "$ROOT/current/server/freelib.py" --export ;;
   uninstall)
     need_root
-    remove
+    remove keys
     [ "${2:-}" = --purge ] && rm -rf /var/lib/abs-free-library "$CONF"
     rm -f /usr/local/bin/abs-free-library
-    say "Removed. The library and the books stay. Delete the API key “Free Library” in Settings → API keys." "Удалено. Библиотека и книги остались. Ключ «Free Library» удалите в «Настройки → API ключи»." ;;
+    say "Removed. The library and the books stay." "Удалено. Библиотека и книги остались."
+    case "$KEYS" in
+      none) ;;
+      deleted) say "The API key made by the module is deleted." "Ключ API, который создал модуль, удалён." ;;
+      own) say "Your own API key, pasted into the module, stays." "Ваш собственный ключ API, вставленный в модуль, остался." ;;
+      *) say "The API key could not be deleted: delete “Free Library” in Settings → API keys." "Ключ API удалить не вышло: удалите «Free Library» в «Настройки → API ключи»." ;;
+    esac ;;
   *) sed -n '3,9p' "$0"; exit 2 ;;
 esac

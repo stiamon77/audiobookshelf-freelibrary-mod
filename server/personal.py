@@ -301,6 +301,7 @@ class Personal:
         rights = ('download', 'update', 'delete', 'upload', 'accessAllLibraries', 'accessAllTags', 'accessExplicitContent')
         self.api('PATCH', f"/api/users/{worker['id']}", {'isActive': True, 'permissions': dict.fromkeys(rights, True)}, main=True)  # an administrator may not delete by default
         key = self.api('POST', '/api/api-keys', {'name': self.tr()['key_name'] + ' 2', 'userId': worker['id'], 'isActive': True}, main=True)
+        self.made_key(key)
         self.st.set('work_key', key['apiKey']['apiKey'])
 
     def apply_stops(self):

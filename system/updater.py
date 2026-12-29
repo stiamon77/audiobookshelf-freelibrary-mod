@@ -251,9 +251,10 @@ def check():
     version, now = abs_version(), int(time.time())
     m, error = None, None
     try:
-        failed = json.load(open(f'{STATE}/status.json')).get('failed')
+        old = json.load(open(f'{STATE}/status.json'))
     except (OSError, ValueError):
-        failed = None
+        old = {}
+    failed = old.get('failed')
     try:
         url = source()
         if not url:
@@ -292,7 +293,8 @@ def check():
         error = 'rolled_back'
     have = installed()
     available = bool(m) and version in m['clients'] and key(m['module']) > key(have)
-    status(checked=now, latest=m['module'] if m else None, notes=m.get('notes') if m else None, available=available, error=error, abs=version, failed=failed)
+    status(checked=now, latest=m['module'] if m else None, notes=m.get('notes') if m else None, available=available, error=error, abs=version, failed=failed,
+           servers=sorted(m['clients']) if m else old.get('servers'))  # versions of Audiobookshelf with a build of ours
 
 
 def first(folder):
@@ -303,7 +305,7 @@ def first(folder):
         install('file://' + os.path.abspath(folder), m, version, folder)
     except Stop as x:
         sys.exit(f'Installation failed: {x}')
-    status(checked=int(time.time()), latest=m['module'], notes=None, available=False, error=None, abs=version)
+    status(checked=int(time.time()), latest=m['module'], notes=None, available=False, error=None, abs=version, servers=sorted(m['clients']))
 
 
 if __name__ == '__main__':

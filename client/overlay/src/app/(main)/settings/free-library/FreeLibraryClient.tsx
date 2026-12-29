@@ -336,7 +336,11 @@ export default function FreeLibraryClient() {
             {t('FreeLibraryPickFolder')}
           </Btn>
         </div>
-        {!state.library_id && <p className="text-foreground-muted -mt-2 text-sm">{t('FreeLibraryFolderHelp')}</p>}
+        {!state.library_id && (
+          <p className="text-foreground-muted -mt-2 text-sm">
+            <strong className="text-warning font-semibold">{t('FreeLibraryFolderEmpty')}</strong> {t('FreeLibraryFolderHelp')}
+          </p>
+        )}
         {state.source.checked && (
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-foreground-muted">{t('FreeLibraryChecked', { time: formatTime(state.source.checked) })}</span>
@@ -682,7 +686,8 @@ export default function FreeLibraryClient() {
       )}
       <Modal isOpen={choosingFolder} onClose={() => setChoosingFolder(false)}>
         {/* the chooser fills the window it is in, the same as in the settings of a library */}
-        <div className="h-[36rem] max-h-[calc(100dvh-5rem)] overflow-hidden rounded-lg">
+        <p className="bg-bg text-warning rounded-t-lg px-4 py-3 text-sm font-semibold">{t('FreeLibraryFolderEmpty')}</p>
+        <div className="relative h-[32rem] max-h-[calc(100dvh-8rem)] overflow-hidden rounded-b-lg">
           <LibraryFolderChooser
             paths={[]}
             onBack={() => setChoosingFolder(false)}

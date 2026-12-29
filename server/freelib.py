@@ -5,6 +5,7 @@ Runs next to the server as the same user, listens on 127.0.0.1 only and never to
 absdatabase.sqlite: everything goes through the Audiobookshelf API and the library folder.
 The settings page lives in the web client and reaches this service through a proxy route.
 """
+import base64
 import gzip
 import hashlib
 import http.server
@@ -112,7 +113,7 @@ DEFAULTS = {
     'download': {'all': False, 'fresh': False, 'listen': True, 'space': True, 'min_free_gb': 20},
     'p2p': {'port': 0, 'up_mb': 0, 'down_mb': 0, 'dht': False, 'interface': '', 'proxy_host': '', 'proxy_port': 1080, 'proxy_user': '', 'proxy_password': ''},
     'extras': {'ratings': True, 'community': True, 'own': True, 'stops': True},
-    'key_id': None, 'work_key': None, 'stop_tags': {},
+    'key_id': None, 'work_key': None, 'made_keys': None, 'stop_tags': {},
     'module_auto': True, 'done': [], 'uploaded': 0,
 }
 
@@ -282,11 +283,63 @@ class Module(Personal):
             me = self.abs.call('GET', '/api/me', token)
             made = self.abs.call('POST', '/api/api-keys', token, {'name': self.tr()['key_name'], 'userId': me['id'], 'isActive': True})
             key = made['apiKey']['apiKey']
+            self.made_key(made)
         self.st.set('key', key)
         self.st.set('key_user', me['username'])
         self.st.set('key_id', me['id'])
         self.due.set()
         self.did(1)
+
+    def made_key(self, answer):
+        self.st.set('made_keys', [*self.made_keys(), answer['apiKey']['id']])
+
+    def made_keys(self):
+        """The keys this module created. Before 0.7.2 they were not written down, but the key itself tells its id and name."""
+        made = self.st.get('made_keys')
+        if made is None:
+            made = []
+            for key in (self.st.get('key'), self.st.get('work_key')):
+                try:
+                    x = json.loads(base64.urlsafe_b64decode(key.split('.')[1] + '=='))
+                    if x['name'] in {n + end for n in (t['key_name'] for t in self.locales.values()) for end in ('', ' 2')} | {'Свободная библиотека', 'Свободная библиотека 2'}:
+                        made.append(x['keyId'])
+                except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+                    pass
+            self.st.set('made_keys', made)
+        return made
+
+    def forget_keys(self):
+        """The module is being removed: delete the keys it created. A key that was pasted by hand may be used elsewhere and stays.
+        Prints what is to be told: deleted, none, own (a pasted key stays) or left (some could not be deleted)."""
+        key = self.st.get('key')
+        if not key:
+            return 'none'
+        try:
+            mine = self.abs.call('GET', '/api/api-keys', key)['apiKeys']
+        except urllib.error.HTTPError as x:
+            if x.code != 401:
+                raise
+            mine = None  # deleted by hand already
+        own, made = self.key_uuid(key), self.made_keys()
+        ids = [x['id'] for x in mine or [] if x['id'] in made]
+        for i in sorted(ids, key=lambda i: i == own):  # the key in use goes last
+            self.abs.call('DELETE', '/api/api-keys/' + i, key)
+        self.st.set('made_keys', [])
+        self.st.set('work_key', None)
+        if own in ids or mine is None:
+            for name in ('key', 'key_user', 'key_id'):
+                self.st.set(name, None)
+            self.st.set('done', [n for n in self.st.get('done') if n != 1])
+        if mine is None:
+            return 'left' if set(made) - {own} else 'none'
+        return 'deleted' if own in ids else 'own'
+
+    @staticmethod
+    def key_uuid(key):
+        try:
+            return json.loads(base64.urlsafe_b64decode(key.split('.')[1] + '=='))['keyId']
+        except (IndexError, KeyError, TypeError, ValueError):
+            return None
 
     def did(self, n):
         self.st.set('done', sorted({*self.st.get('done'), n}))
@@ -1052,6 +1105,11 @@ class Module(Personal):
             f.write(action)
         os.replace(path + '.tmp', path)
 
+    def version_note(self, me):
+        """For the line with versions at the bottom of the menu, which everybody sees."""
+        x = self.update_state()
+        return dict(version=VERSION, latest=x.get('latest') if x.get('available') else None, servers=x.get('servers'), admin=me['type'] in ('root', 'admin'))
+
     def update_state(self):
         try:
             x = json.load(open(self.cfg.update_status, encoding='utf-8'))
@@ -1229,6 +1287,8 @@ def handler(mod):
                 self.run(lambda: mod.voices(me, q.get('item')))
             elif url.path == '/my/active':
                 self.run(lambda: mod.active(me))
+            elif url.path == '/my/version':
+                self.run(lambda: mod.version_note(me))
             elif url.path == '/my/stops':
                 self.run(lambda: mod.stops(me))
             elif url.path == '/my/search':
@@ -1332,6 +1392,8 @@ def main():
     if sys.argv[1:] == ['--export']:
         return export(cfg)
     mod = Module(cfg)
+    if sys.argv[1:] == ['--forget-keys']:  # the last step of the removal
+        return print(mod.forget_keys())
     if sys.argv[1:] == ['--release']:  # before the module is removed: nobody must be left with hidden books
         return mod.release() if mod.st.get('key') and mod.st.get('library_id') else None
     mod.start()

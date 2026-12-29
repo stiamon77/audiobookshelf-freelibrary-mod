@@ -1,6 +1,6 @@
 {
-  "0.7.1": {
-    "en": "First public version: catalog, library, downloads from archive.org and from peers, encrypted sharing with a monitor and speed limits, ratings, stop lists, the download state on cards, updates.",
-    "ru": "Первая открытая версия: база, библиотека, скачивание из archive.org и от участников, раздача с шифрованием, монитор и пределы скорости, рейтинги, стоп-листы, состояние скачивания на карточках, обновления."
+  "0.7.2": {
+    "en": "The line with versions shows the version of the module and, when Audiobookshelf offers an update, whether the module is ready for it. The folder chooser opens in a window. Removing the module deletes the API key it created. The step with the folder says that the folder must be empty.",
+    "ru": "Внизу меню видна версия модуля, а когда Audiobookshelf предлагает обновление, ещё и готов ли для него модуль. Выбор папки открывается в окне. При удалении модуля удаляется и созданный им ключ API. В шаге с папкой написано, что она обязательно должна быть пустой."
   }
 }

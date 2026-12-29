@@ -302,5 +302,16 @@
   "FreeLibraryQueued": "Queued for download: {count, plural, one {# book} other {# books}}",
   "FreeLibraryHiddenMany": "Added to the stop list. Hidden: {count, plural, one {# card} other {# cards}}",
   "FreeLibraryError_update_no_release": "The first release of the module is not published yet, there is nothing to update to.",
-  "FreeLibraryFolderHelp": "The folder must be new or empty. No need to create it first: add its name to the end of the path."
+  "FreeLibraryFolderEmpty": "The folder for the library must be empty.",
+  "FreeLibraryFolderHelp": "A folder with files in it is not accepted. No need to create a new one first: add its name to the end of the path.",
+  "FreeLibraryModVersion": "Free Library v{version}",
+  "FreeLibraryModShort": "mod v{version}",
+  "FreeLibraryModNew": "Update of the mod: v{version}",
+  "FreeLibraryModNewShort": "mod → {version}",
+  "FreeLibraryModReady": "Mod for {version} is ready",
+  "FreeLibraryModReadyShort": "mod ready",
+  "FreeLibraryModReadyHelp": "You can update Audiobookshelf: Free Library already has a build for version {version}.",
+  "FreeLibraryModMissing": "No mod for {version} yet",
+  "FreeLibraryModMissingShort": "no mod yet",
+  "FreeLibraryModMissingHelp": "Free Library has no build for Audiobookshelf {version} yet. If you update now, the section disappears and comes back by itself when the build is out. The books stay."
 }
