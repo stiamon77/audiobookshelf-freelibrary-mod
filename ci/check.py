@@ -148,6 +148,7 @@ def settled():
 settled()
 text = call('GET', f'/api/items/{item}', token=token)['media']['metadata']['description']
 ok('the average is in the description', '8.0' in text or '8,0' in text, text)
+ok('ratings for the cards', page('my/ratings', {'items': [item, 'none']}) == {item: [None, 8.0]})
 visible = lambda t: len(call('GET', f"/api/libraries/{s['library_id']}/items?limit=0", token=t)['results'])  # noqa: E731
 page('my/stop', {'kind': 'book', 'id': 1, 'on': True, 'common': True})
 page('my/stop', {'kind': 'genre', 'id': 3, 'on': True, 'common': False})

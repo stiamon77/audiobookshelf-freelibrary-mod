@@ -104,7 +104,7 @@ export default function FreeLibraryItemPanel({ itemId, libraryId }: { itemId: st
             value={info.voice.mine}
             disabled={busy}
             onRate={(value) => act((lang) => rate(itemId, 'voice', value, lang))}
-            className="text-4xl md:text-3xl"
+            className="-ms-1 text-4xl md:text-3xl"
           />
         </div>
       )}

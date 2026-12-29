@@ -3,6 +3,7 @@
 import { useTypeSafeTranslations } from '@/hooks/useTypeSafeTranslations'
 import { mergeClasses } from '@/lib/merge-classes'
 import { type KeyboardEvent, type PointerEvent, useState } from 'react'
+import StarIcon from './StarIcon'
 
 interface StarsProps {
   label: string
@@ -63,14 +64,8 @@ export default function Stars({ label, value, disabled = false, onRate, classNam
       }}
       className={mergeClasses('inline-flex w-max touch-manipulation rounded-md select-none', disabled ? 'cursor-default' : 'cursor-pointer', className)}
     >
-      {[2, 4, 6, 8, 10].map((full) => (
-        <span
-          key={full}
-          aria-hidden="true"
-          className={mergeClasses('material-symbols', shown >= full - 1 ? 'fill text-yellow-400' : 'text-foreground-subdued', preview !== null && 'opacity-80')}
-        >
-          {shown === full - 1 ? 'star_half' : 'star'}
-        </span>
+      {[0, 2, 4, 6, 8].map((below) => (
+        <StarIcon key={below} fill={Math.min(1, Math.max(0, (shown - below) / 2))} />
       ))}
     </div>
   )

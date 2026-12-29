@@ -61,6 +61,10 @@ insert('components/widgets/media-card/MediaCard.tsx',
         />
       )}
 """))
+insert('components/widgets/media-card/MediaCardDetailView.tsx',
+       ("'use client'\n\n", "import FreeLibraryCardRatings from '@/components/free-library/FreeLibraryCardRatings'\n"),
+       ('className="relative inset-s-0 z-50 mt-2 mb-2 w-full">\n',
+        "      {libraryItem.mediaType === 'book' && <FreeLibraryCardRatings itemId={libraryItem.id} isSkeleton={isSkeleton} />}\n"))
 insert('components/widgets/media-card/MediaCardCover.tsx',
        ("'use client'\n\n", "import FreeLibraryBadge from '@/components/free-library/FreeLibraryBadge'\n"),
        ('          ) : null}\n        </div>\n      )}\n\n', '      <FreeLibraryBadge itemId={libraryItem?.id} />\n\n'))

@@ -34,6 +34,9 @@ export interface Voice {
   lang: string | null
 }
 
+/** community, this server */
+export type CardRating = [number | null, number | null]
+
 export interface StopLists {
   enabled: boolean
   admin: boolean
@@ -47,6 +50,7 @@ export interface StopLists {
 
 export interface Activity {
   library_id: string | null
+  ratings: boolean
   queue: string[]
   current: { item: string; percent: number } | null
 }
@@ -56,6 +60,7 @@ const query = (params: Record<string, string>) => new URLSearchParams(params).to
 /** null: not a book of the Free Library */
 export const getItem = (id: string, lang: string) => request<ItemInfo | null>(`my/item?${query({ id, lang })}`)
 export const getVoices = (item: string) => request<Voice[]>(`my/voices?${query({ item })}`)
+export const getCardRatings = (items: string[]) => send<Record<string, CardRating>>('my/ratings', { items })
 export const getActivity = () => request<Activity>('my/active')
 export const getStops = () => request<StopLists>('my/stops')
 export const searchStops = (q: string, lang: string) => request<StopEntry[]>(`my/search?${query({ q, lang })}`)

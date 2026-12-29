@@ -17,7 +17,7 @@ export default function FreeLibraryBookStars({ itemId }: { itemId: string }) {
       label={t('FreeLibraryMyBook')}
       value={info.book.mine}
       onRate={(value) => run((lang) => rate(itemId, 'book', value, lang)).catch(() => showToast(t('FreeLibraryError_internal'), { type: 'error' }))}
-      className="self-center text-4xl"
+      className="-ms-1 self-start text-4xl md:text-3xl"
     />
   )
 }

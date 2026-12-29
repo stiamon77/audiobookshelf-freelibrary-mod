@@ -33,6 +33,14 @@ function subscribe(listener: () => void) {
   }
 }
 
+/** The library of the module, if ratings are switched on. */
+export const useRatedLibrary = () =>
+  useSyncExternalStore(
+    subscribe,
+    () => (activity?.ratings ? activity.library_id : null),
+    () => null
+  )
+
 /** Percent while the book is being downloaded, 'queued', or null. */
 export function useDownloadState(itemId?: string): number | 'queued' | null {
   const read = useCallback(() => {

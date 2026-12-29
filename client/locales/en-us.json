@@ -266,5 +266,7 @@
   "FreeLibraryAndMore": "{names} and {n} more",
   "FreeLibraryUnknownNarrator": "Unknown narrator",
   "FreeLibraryOtherVoices": "Also read by:",
-  "FreeLibraryChooseVoice": "Choose a recording"
+  "FreeLibraryChooseVoice": "Choose a recording",
+  "FreeLibraryCommunityShort": "Community",
+  "FreeLibraryServerShort": "On this server"
 }

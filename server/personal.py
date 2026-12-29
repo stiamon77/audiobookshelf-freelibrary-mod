@@ -112,11 +112,29 @@ class Personal:
         return [dict(item=ids[x], narrators=E[x]['readers'], seconds=E[x]['seconds'], lang=langs.get(E[x]['code'], E[x]['lang']) if E[x]['code'] != e['code'] or x == i else None)
                 for x in out]
 
+    def card_ratings(self, me, x):
+        """{abs item: [community, this server]} for the cards on the screen"""
+        extras = self.st.get('extras')
+        if me['type'] == 'guest' or not extras['ratings'] or not self.cat:
+            return {}
+        asked = [str(i) for i in x['items']][:200]
+        rows = self.st.q(f"select id,abs_id from items where abs_id in ({','.join('?' * len(asked))})", *asked)
+        own = {r['id']: r['a'] for r in self.st.q("select id,avg(value) a from ratings where kind='book' group by id")} if extras['own'] else {}
+        out = {}
+        for r in rows:
+            if e := self.cat.editions.get(r['id']):
+                site = self.cat.rating(e) if extras['community'] else None
+                mine = own.get(e['book']['id'])
+                if site or mine:
+                    out[r['abs_id']] = [round(site[0], 1) if site else None, round(mine, 1) if mine else None]
+        return out
+
     def active(self, me):
         """For the labels on the cards: what is being downloaded now."""
         now, waiting = self.now(), self.waiting()[:300]
         ids = {r['id']: r['abs_id'] for r in self.st.q(f"select id,abs_id from items where id in ({','.join(map(str, waiting)) or 'null'})")}
-        return dict(library_id=self.st.get('library_id'), queue=[ids[i] for i in waiting if i in ids and not (now and now['id'] == i)],
+        x = self.st.get('extras')
+        return dict(library_id=self.st.get('library_id'), ratings=x['ratings'] and (x['community'] or x['own']), queue=[ids[i] for i in waiting if i in ids and not (now and now['id'] == i)],
                     current=dict(item=ids.get(now['id']), percent=min(99, int(100 * now['done'] / now['total'])) if now['total'] else 0) if now else None)
 
     def want(self, me, x):

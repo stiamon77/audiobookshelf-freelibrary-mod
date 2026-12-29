@@ -1,6 +1,7 @@
 import { useLocale } from 'next-intl'
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
 import { getItem, type ItemInfo } from './api'
+import { forgetCardRatings } from './cardRatings'
 
 /** What the module knows about the open book, shared by the parts of its page. */
 interface Entry {
@@ -52,6 +53,12 @@ export function useItemInfo(itemId: string) {
     () => null
   )
   /** Runs a command that answers with fresh information. */
-  const run = useCallback(async (command: (lang: string) => Promise<ItemInfo | null>) => put(key, await command(locale)), [key, locale])
+  const run = useCallback(
+    async (command: (lang: string) => Promise<ItemInfo | null>) => {
+      put(key, await command(locale))
+      forgetCardRatings()
+    },
+    [key, locale]
+  )
   return useMemo(() => ({ info, run }), [info, run])
 }

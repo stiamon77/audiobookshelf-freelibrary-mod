@@ -266,5 +266,7 @@
   "FreeLibraryAndMore": "{names} и ещё {n}",
   "FreeLibraryUnknownNarrator": "Чтец неизвестен",
   "FreeLibraryOtherVoices": "Читают также:",
-  "FreeLibraryChooseVoice": "Чью озвучку слушать"
+  "FreeLibraryChooseVoice": "Чью озвучку слушать",
+  "FreeLibraryCommunityShort": "Сообщество",
+  "FreeLibraryServerShort": "На этом сервере"
 }
