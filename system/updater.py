@@ -56,7 +56,7 @@ def fetch(url, path):
                 f.write(b)
     except OSError as x:
         print('download:', url, x)
-        raise Stop('offline') from x
+        raise Stop('no_release' if getattr(x, 'code', None) == 404 else 'offline') from x
 
 
 def verify(folder):

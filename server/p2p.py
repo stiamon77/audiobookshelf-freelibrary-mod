@@ -7,6 +7,7 @@ exchanges data with many addresses. Only a VPN hides that, see `interface` and `
 
 One torrent may carry several books, so torrents are kept by hash and every book adds its files.
 """
+import hashlib
 import json
 import logging
 import os
@@ -63,17 +64,27 @@ def info_hash(ti):
     return str(ti.info_hashes().v1).upper()
 
 
-def make_torrent(root, folder, files):
-    """The same files give everybody the same hash: sorted names, fixed piece size, nothing else inside."""
+def make_torrent(root, folder, files, names=None):
+    """The same files give everybody the same hash: sorted names, fixed piece size, nothing else inside.
+    names: how the files are called in the torrent, if not as on the disk."""
     fs = lt.file_storage()
     total = sum(n for _, n in files)
-    for name, size in files:
+    for name, (_, size) in zip(names or [n for n, _ in files], files):
         fs.add_file(f'{folder}/{name}', size)
     piece = 1 << 16
     while piece < 1 << 22 and total / piece > 1500:
         piece *= 2
     t = lt.create_torrent(fs, piece, lt.create_torrent.v1_only)
-    lt.set_piece_hashes(t, root)
+    rest, number = b'', 0
+    for name, _ in files:
+        with open(os.path.join(root, folder, name), 'rb') as f:
+            while part := f.read(piece - len(rest)):
+                rest += part
+                if len(rest) == piece:
+                    t.set_hash(number, hashlib.sha1(rest).digest())
+                    rest, number = b'', number + 1
+    if rest:
+        t.set_hash(number, hashlib.sha1(rest).digest())
     return lt.bencode(t.generate())
 
 
@@ -110,10 +121,19 @@ class P2P:
             for h in list(self.index):
                 self._open(h)
 
-    def add(self, book, torrent, files):
+    def _edges(self, h):
+        """A piece on the border with a file that was not wanted: libtorrent keeps the foreign half in a file of its own.
+        Without it this piece could not be given to others."""
+        return os.path.join(self.library, f'.{h.lower()}.parts')
+
+    def add(self, book, torrent, files, edges=None):
         """files: {number in the torrent: path inside the library}"""
         h = info_hash(lt.torrent_info(lt.bdecode(torrent)))
         with self.lock:
+            if edges and os.path.exists(edges):
+                self._close(h)
+                if not os.path.exists(self._edges(h)):  # of another book from the same torrent
+                    os.replace(edges, self._edges(h))
             path = os.path.join(self.folder, h + '.torrent')
             with open(path + '.tmp', 'wb') as f:
                 f.write(torrent)
@@ -133,10 +153,11 @@ class P2P:
                     self._open(h)
                 else:
                     del self.index[h]
-                    try:
-                        os.remove(os.path.join(self.folder, h + '.torrent'))
-                    except FileNotFoundError:
-                        pass
+                    for path in (os.path.join(self.folder, h + '.torrent'), self._edges(h)):
+                        try:
+                            os.remove(path)
+                        except FileNotFoundError:
+                            pass
                 self._save()
 
     def _close(self, h):
@@ -185,7 +206,7 @@ class P2P:
     # ---------- downloading ----------
     def fetch(self, link, want, folder, progress, stop, wait=180):
         """Take from a torrent the files of one book. want: {name: size}.
-        Returns ({name: path}, torrent, {name: number in the torrent})."""
+        Returns ({name: path}, torrent, {name: number in the torrent}, path of the border pieces)."""
         shutil.rmtree(folder, ignore_errors=True)
         os.makedirs(folder)
         p = lt.parse_magnet_uri(link)
@@ -212,7 +233,21 @@ class P2P:
                     found[name] = k
             if not found:
                 raise NoPeers
-            t.prioritize_files([4 if k in found.values() else 0 for k in range(fs.num_files())])
+            if len(found) < fs.num_files():
+                # start again with the choice made: what came before it would lie among the files as a leftover
+                people = {x.ip for x in t.get_peer_info()}
+                with self.lock:
+                    self.handles[h] = t
+                    self._close(h)
+                    shutil.rmtree(folder, ignore_errors=True)
+                    os.makedirs(folder)
+                    q = lt.add_torrent_params()
+                    q.ti, q.save_path, q.flags = ti, folder, p.flags
+                    q.file_priorities = [4 if k in found.values() else 0 for k in range(fs.num_files())]
+                    q.trackers = p.trackers
+                    t = self.session.add_torrent(q)
+                for x in people:
+                    t.connect_peer(x)
             total, best, moved = sum(want[n] for n in found), 0, time.time()
             while True:
                 have = t.file_progress()
@@ -230,7 +265,7 @@ class P2P:
             torrent = lt.bencode({b'info': lt.bdecode(ti.info_section())})
             t.flush_cache()
             time.sleep(1)
-            return {n: os.path.join(folder, fs.file_path(k)) for n, k in found.items()}, torrent, found
+            return {n: os.path.join(folder, fs.file_path(k)) for n, k in found.items()}, torrent, found, os.path.join(folder, f'.{h.lower()}.parts')
         finally:
             with self.lock:
                 self.handles[h] = t

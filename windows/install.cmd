@@ -16,23 +16,23 @@ set "SSH=ssh -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=acce
 set "SCP=scp -q -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new"
 
 echo Checking the connection to %SERVER% ...
-%SSH% %SERVER% "dpkg-query -W audiobookshelf && mkdir -p /root/abs-free-library-install" > "%LOG%" 2>&1
+%SSH% %SERVER% "dpkg-query -W audiobookshelf && rm -rf /root/abs-free-library-install && mkdir -p /root/abs-free-library-install/release" > "%LOG%" 2>&1
 if errorlevel 1 goto fail
 
 if not exist "release\install.sh" goto github
 echo Copying files ...
-%SCP% release/install.sh release/manifest.json release/manifest.sig release/*.tar.gz %SERVER%:/root/abs-free-library-install/ >> "%LOG%" 2>&1
+%SCP% -r release %SERVER%:/root/abs-free-library-install/ >> "%LOG%" 2>&1
 if errorlevel 1 goto fail
 goto run
 
 :github
 echo The server downloads the latest release ...
-%SSH% %SERVER% "curl -fsSL -o /root/abs-free-library-install/install.sh https://github.com/%REPO%/releases/latest/download/install.sh" >> "%LOG%" 2>&1
+%SSH% %SERVER% "curl -fsSL -o /root/abs-free-library-install/release/install.sh https://github.com/%REPO%/releases/latest/download/install.sh" >> "%LOG%" 2>&1
 if errorlevel 1 goto fail
 
 :run
-echo Installing, Audiobookshelf will restart ...
-%SSH% %SERVER% "bash /root/abs-free-library-install/install.sh && rm -r /root/abs-free-library-install && abs-free-library status" >> "%LOG%" 2>&1
+echo Installing, Audiobookshelf will restart. It takes a minute or two ...
+%SSH% %SERVER% "bash /root/abs-free-library-install/release/install.sh && rm -r /root/abs-free-library-install && abs-free-library status" >> "%LOG%" 2>&1
 if errorlevel 1 goto fail
 type "%LOG%"
 

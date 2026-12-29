@@ -35,6 +35,24 @@ remove() {
   systemctl restart audiobookshelf.service
 }
 
+# The module never writes to the database of Audiobookshelf, but it creates a library there through the API.
+# A copy from before the first installation, just in case.
+backup() {
+  local config copies=/var/backups/abs-free-library
+  config=$(sed -n 's/^CONFIG_PATH=//p' /etc/default/audiobookshelf 2>/dev/null | tr -d "\"'")
+  [ -f "$config/absdatabase.sqlite" ] || return 0
+  if [ -z "$(ls "$copies" 2>/dev/null)" ]; then
+    mkdir -p -m 700 "$copies"
+    python3 -c 'import sqlite3, sys
+a, b = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True), sqlite3.connect(sys.argv[2])
+a.backup(b)
+assert b.execute("pragma quick_check").fetchone()[0] == "ok"' "$config/absdatabase.sqlite" "$copies/absdatabase-$(date +%F).sqlite" \
+      || { rm -rf "$copies"; die "The database of Audiobookshelf could not be copied, nothing was changed." "Не удалось скопировать базу Audiobookshelf, ничего не изменено."; }
+    chmod 600 "$copies"/*
+  fi
+  say "Copy of the database: $copies" "Копия базы Audiobookshelf: $copies"
+}
+
 need_root() { [ "$(id -u)" = 0 ] || die "Run it as root (sudo)." "Запустите от root (sudo)."; }
 
 do_install() {
@@ -59,6 +77,14 @@ do_install() {
     { apt update -qq && apt install -y -qq --no-install-recommends python3-libtorrent; } \
       || say "libtorrent is not available, only archive.org will be used." "libtorrent недоступен, скачивание будет только из archive.org."
   fi
+
+  local free
+  free=$(df -Pm /opt | awk 'NR==2 {print $4}')
+  [ "$free" -ge 500 ] || die "Not enough space on the disk: $free MB free, 500 MB needed." "Мало места на диске: свободно $free МБ, нужно 500 МБ."
+  free=$(awk '/^MemAvailable/ {print int($2 / 1024)}' /proc/meminfo)
+  say "Free: memory $free MB." "Свободно памяти: $free МБ."
+  [ "$free" -ge 200 ] || die "Not enough memory: 200 MB needed." "Мало памяти: нужно 200 МБ."
+  backup
 
   mkdir -p "$ROOT"
   cat > "$ROOT/publisher.pem" <<'KEY'

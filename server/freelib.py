@@ -676,9 +676,9 @@ class Module(Personal):
                 self.st.q('insert into files values (?,?,?,?,?,?)', i, n, f['name'], f['title'], f['sec'], f['size'])
             if os.path.exists(os.path.join(d, STUB)):
                 os.remove(os.path.join(d, STUB))
-            for torrent, numbers in shares:  # what came from archive.org is picked up by share_loop
+            for torrent, numbers, edges in shares:  # what came from archive.org is picked up by share_loop
                 self.p2p.library = self.st.get('path')
-                self.p2p.add(i, torrent, numbers)
+                self.p2p.add(i, torrent, numbers, edges)
             self.write_meta(i, self.tr())
             self.api('POST', f"/api/items/{row[0]['abs_id']}/scan", timeout=600)
         return how
@@ -735,7 +735,11 @@ class Module(Personal):
             if not files or self.st.q('select state from items where id=?', i) != [{'state': 'audio'}]:
                 return
             path = self.st.get('path')
-            torrent = make_torrent(os.path.join(path, f'{i % 100:02d}'), str(i), files)
+            e = self.cat.editions.get(i) if self.cat else None
+            known = [(f['name'], f['size']) for f in e['files']] if e else []
+            # the catalog may know the files under other names: with them the hash is the same as everybody's
+            names = [n for n, _ in (known if [s for _, s in known] == [s for _, s in files] else files)]
+            torrent = make_torrent(os.path.join(path, f'{i % 100:02d}'), str(i), files, names)
             self.p2p.library = path
             self.p2p.add(i, torrent, {n: f'{self.rel(i)}/{name}' for n, (name, _) in enumerate(files)})
 
@@ -825,15 +829,18 @@ class Module(Personal):
             try:
                 for n, m in enumerate(group):
                     have = sum(want[x] for x in got)
-                    files, torrent, numbers = self.p2p.fetch(
+                    files, torrent, numbers, edges = self.p2p.fetch(
                         m['link'], {k: v for k, v in want.items() if k not in got}, os.path.join(tmp, f't{n}'),
                         lambda d, speed, peers: self.current.update(done=have + d, speed=speed, peers=peers, source='p2p'), lambda: self.stopping)
                     got.update(files)
-                    shares.append((torrent, {k: f'{self.rel(i)}/{name}' for name, k in numbers.items()}))
+                    shares.append((torrent, numbers, edges))
             except NoPeers:
                 pass
             if len(got) == len(want):
-                return [dict(name=f['name'], title=f['title'], size=f['size'], path=got[f['name']], sec=f['sec'] or self.seconds(got[f['name']])) for f in e['files']], shares
+                # on the disk the chapters have our own names; for everybody else the torrent stays as it was
+                ours = {f['name']: own_name(n, f['name']) for n, f in enumerate(e['files'])}
+                shares = [(torrent, {k: f'{self.rel(i)}/{ours[name]}' for name, k in numbers.items()}, edges) for torrent, numbers, edges in shares]
+                return [dict(name=ours[f['name']], title=f['title'], size=f['size'], path=got[f['name']], sec=f['sec'] or self.seconds(got[f['name']])) for f in e['files']], shares
         raise Fail('nobody_shares')
 
     def archive_files(self, e):
@@ -875,7 +882,7 @@ class Module(Personal):
         self.room(i, total)
         done = 0
         for n, f in enumerate(files):
-            f['name'] = known[n]['name'] if known else f'{n + 1:03d}.mp3'
+            f['name'] = own_name(n, known[n]['name'] if known else '.mp3')
             f['path'] = os.path.join(tmp, f['name'])
             self.fetch(f, lambda x, speed: self.current.update(done=done + x, speed=speed))
             done += f['size']
@@ -1283,6 +1290,11 @@ def handler(mod):
             mod.put('link', job)
             return mod.view()
     return H
+
+
+def own_name(n, name):
+    """001.mp3, 002.mp3: Audiobookshelf takes the order of the chapters from the first digits."""
+    return f'{n + 1:03d}{os.path.splitext(name)[1].lower() or ".mp3"}'
 
 
 def export(cfg):

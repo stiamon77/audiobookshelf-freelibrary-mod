@@ -300,5 +300,6 @@
   "FreeLibraryRemovedMany": "Files deleted: {count, plural, one {# book} other {# books}}",
   "FreeLibraryLeftPlaying": "Not deleted, somebody is listening: {count, plural, one {# book} other {# books}}",
   "FreeLibraryQueued": "Queued for download: {count, plural, one {# book} other {# books}}",
-  "FreeLibraryHiddenMany": "Added to the stop list. Hidden: {count, plural, one {# card} other {# cards}}"
+  "FreeLibraryHiddenMany": "Added to the stop list. Hidden: {count, plural, one {# card} other {# cards}}",
+  "FreeLibraryError_update_no_release": "The first release of the module is not published yet, there is nothing to update to."
 }
