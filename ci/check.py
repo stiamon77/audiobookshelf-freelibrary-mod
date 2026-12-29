@@ -77,7 +77,7 @@ if catalog == 'removed':
 call('POST', '/internal-api/login', {'username': 'root', 'password': PASSWORD})
 ok('signed in through the web client', any(c.name == 'access_token' for c in jar))
 
-for lang, title in (('ru', 'Свободная библиотека'), ('en-us', 'Free Library')):
+for lang, title in (('ru', 'Семь шагов'), ('en-us', 'Seven steps')):
     call('PATCH', '/api/settings', {'language': lang}, token)
     for c in list(jar):
         if c.name == 'language':

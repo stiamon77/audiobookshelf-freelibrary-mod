@@ -26,7 +26,17 @@ def insert(file, *changes):
 
 insert('app/(main)/settings/settingsNavItems.ts',
        ("    | 'HeaderAuthentication'\n", "    | 'HeaderFreeLibrary'\n"),
-       ("href: '/settings/authentication' }", ",\n  { messageKey: 'HeaderFreeLibrary', href: '/settings/free-library' }"))
+       ('  href: string\n  moreInfoUrl?: string\n}\n\nexport const SETTINGS_MORE', '  href: string\n  icon?: string\n  moreInfoUrl?: string\n}\n\nexport const SETTINGS_MORE', 'instead'),
+       ("href: '/settings/authentication' }", ",\n  { messageKey: 'HeaderFreeLibrary', href: '/settings/free-library', icon: 'local_library' }"))
+# only our item has an icon, so it can be told from the stock ones
+ICON = '<span className="material-symbols text-xl" aria-hidden="true" data-free-library>{item.icon}</span>'
+insert('app/(main)/settings/SideNavContent.tsx',
+       ('        href: item.href\n', '        href: item.href,\n        icon: item.icon\n', 'instead'),
+       ('cursor-pointer items-center border-b px-3', 'cursor-pointer items-center gap-2 border-b px-3', 'instead'),
+       ('              {item.label}\n', '              {item.icon && ' + ICON + '}\n              {item.label}\n', 'instead'))
+insert('app/(main)/settings/SettingsNavPage.tsx',
+       ('        label: t(item.messageKey)\n', '        label: t(item.messageKey),\n        icon: item.icon\n', 'instead'),
+       ('                <span>{item.label}</span>\n', '                <span className="flex items-center gap-2">\n                  {item.icon && ' + ICON + '}\n                  {item.label}\n                </span>\n', 'instead'))
 insert('app/(main)/account/page.tsx',
        ("import TextInput from '@/components/ui/TextInput'\n", "import FreeLibraryAccountLink from '@/components/free-library/FreeLibraryAccountLink'\n"),
        ('        <div className="bg-border h-px w-full" />\n', '        <FreeLibraryAccountLink />\n'))

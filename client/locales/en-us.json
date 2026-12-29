@@ -301,5 +301,6 @@
   "FreeLibraryLeftPlaying": "Not deleted, somebody is listening: {count, plural, one {# book} other {# books}}",
   "FreeLibraryQueued": "Queued for download: {count, plural, one {# book} other {# books}}",
   "FreeLibraryHiddenMany": "Added to the stop list. Hidden: {count, plural, one {# card} other {# cards}}",
-  "FreeLibraryError_update_no_release": "The first release of the module is not published yet, there is nothing to update to."
+  "FreeLibraryError_update_no_release": "The first release of the module is not published yet, there is nothing to update to.",
+  "FreeLibraryFolderHelp": "The folder must be new or empty. No need to create it first: add its name to the end of the path."
 }

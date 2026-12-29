@@ -1,6 +1,6 @@
 {
-  "HeaderFreeLibrary": "Свободная библиотека",
-  "TitleSettingsFreeLibrary": "Свободная библиотека - Настройки - abs",
+  "HeaderFreeLibrary": "Free Library",
+  "TitleSettingsFreeLibrary": "Free Library - Настройки - abs",
   "FreeLibraryDescription": "Семь шагов: от подключения базы до скачивания книг. Любой шаг можно открыть и изменить позже.",
   "FreeLibraryStep1": "Ключ API",
   "FreeLibraryStep1Help": "Доступ раздела к вашему серверу",
@@ -301,5 +301,6 @@
   "FreeLibraryLeftPlaying": "Не удалены, их сейчас слушают: {count, plural, one {# книга} few {# книги} many {# книг} other {# книги}}",
   "FreeLibraryQueued": "В очереди на скачивание: {count, plural, one {# книга} few {# книги} many {# книг} other {# книги}}",
   "FreeLibraryHiddenMany": "В стоп-листе. Скрыто: {count, plural, one {# карточка} few {# карточки} many {# карточек} other {# карточки}}",
-  "FreeLibraryError_update_no_release": "Первый выпуск модуля ещё не опубликован, обновлять пока нечем."
+  "FreeLibraryError_update_no_release": "Первый выпуск модуля ещё не опубликован, обновлять пока нечем.",
+  "FreeLibraryFolderHelp": "Папка нужна новая или пустая. Новую создавать заранее не надо: допишите её имя в конце пути, раздел создаст её сам."
 }

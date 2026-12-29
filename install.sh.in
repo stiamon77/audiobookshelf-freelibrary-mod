@@ -127,7 +127,7 @@ print(*(os.path.basename(x["file"]) for x in [m["server"]] + [m["clients"][v]] *
   fi
   install -m 755 "$(readlink -f "$0")" /usr/local/bin/abs-free-library.new && mv /usr/local/bin/abs-free-library.new /usr/local/bin/abs-free-library
   systemctl enable --now abs-free-library.service abs-free-library-update.timer abs-free-library-update.path 2>/dev/null
-  say "Done. Open Audiobookshelf: Settings → Free Library." "Готово. Откройте Audiobookshelf: Настройки → Свободная библиотека."
+  say "Done. Open Audiobookshelf: Settings → Free Library." "Готово. Откройте Audiobookshelf: Настройки → Free Library."
 }
 
 case "${1:-install}" in
@@ -152,6 +152,6 @@ case "${1:-install}" in
     remove
     [ "${2:-}" = --purge ] && rm -rf /var/lib/abs-free-library "$CONF"
     rm -f /usr/local/bin/abs-free-library
-    say "Removed. The library and the books stay. Delete the API key “Free Library” in Settings → API keys." "Удалено. Библиотека и книги остались. Ключ «Свободная библиотека» удалите в «Настройки → API ключи»." ;;
+    say "Removed. The library and the books stay. Delete the API key “Free Library” in Settings → API keys." "Удалено. Библиотека и книги остались. Ключ «Free Library» удалите в «Настройки → API ключи»." ;;
   *) sed -n '3,9p' "$0"; exit 2 ;;
 esac

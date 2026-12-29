@@ -1,7 +1,7 @@
 {
   "provider": "fantlab",
   "library_name": "Свободная библиотека",
-  "key_name": "Свободная библиотека",
+  "key_name": "Free Library",
   "rating": "Оценка: {rating} из 10 (сообщество, голосов: {votes}).",
   "rating_tag": "Оценка {n}+",
   "own_rating": "На этом сервере: {rating} из 10 (голосов: {votes}).",

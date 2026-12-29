@@ -1,5 +1,6 @@
 'use client'
 
+import Modal from '@/components/modals/Modal'
 import Btn from '@/components/ui/Btn'
 import FileInput from '@/components/ui/FileInput'
 import MediaIconPicker from '@/components/ui/MediaIconPicker'
@@ -258,7 +259,7 @@ export default function FreeLibraryClient() {
       <>
         <p>{t('FreeLibraryKeyText')}</p>
         <div className="flex flex-wrap items-end gap-3">
-          <Btn onClick={() => goOn(1, () => send('key'))} loading={busy} className="gap-2 px-4">
+          <Btn onClick={() => run(() => send('key'))} loading={busy} className="gap-2 px-4">
             <span className="material-symbols text-xl" aria-hidden="true">
               key
             </span>
@@ -272,16 +273,7 @@ export default function FreeLibraryClient() {
         <Next disabled={!key.trim() && !state.has_key} busy={busy} onClick={() => (key.trim() ? goOn(1, () => send('key', { key })) : setOpen(2))} />
       </>
     ),
-    2: choosingFolder ? (
-      <LibraryFolderChooser
-        paths={[]}
-        onBack={() => setChoosingFolder(false)}
-        onSelect={(path) => {
-          setSource({ ...source, path })
-          setChoosingFolder(false)
-        }}
-      />
-    ) : (
+    2: (
       <>
         <div role="group" aria-label={t('FreeLibraryStep2')} className="flex flex-wrap gap-2">
           {(['url', 'file'] as const).map((kind) => (
@@ -344,6 +336,7 @@ export default function FreeLibraryClient() {
             {t('FreeLibraryPickFolder')}
           </Btn>
         </div>
+        {!state.library_id && <p className="text-foreground-muted -mt-2 text-sm">{t('FreeLibraryFolderHelp')}</p>}
         {state.source.checked && (
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-foreground-muted">{t('FreeLibraryChecked', { time: formatTime(state.source.checked) })}</span>
@@ -687,6 +680,19 @@ export default function FreeLibraryClient() {
           onConfirm={confirm.onConfirm}
         />
       )}
+      <Modal isOpen={choosingFolder} onClose={() => setChoosingFolder(false)}>
+        {/* the chooser fills the window it is in, the same as in the settings of a library */}
+        <div className="h-[36rem] max-h-[calc(100dvh-5rem)] overflow-hidden rounded-lg">
+          <LibraryFolderChooser
+            paths={[]}
+            onBack={() => setChoosingFolder(false)}
+            onSelect={(path) => {
+              setSource({ ...source, path })
+              setChoosingFolder(false)
+            }}
+          />
+        </div>
+      </Modal>
     </SettingsContent>
   )
 }
