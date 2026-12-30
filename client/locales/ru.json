@@ -382,5 +382,10 @@
   "FreeLibraryStage_erase": "Удаляю библиотеку и файлы",
   "FreeLibraryStage_leave": "Удаляю модуль",
   "FreeLibraryStage_voices": "Записываю голос в заготовки: {done} из {total}",
-  "FreeLibraryCardStops": "Стоп-листы"
+  "FreeLibraryCardStops": "Стоп-листы",
+  "FreeLibraryOff": "выключены",
+  "FreeLibraryRatingsCommunity": "сообщество",
+  "FreeLibraryRatingsOwn": "этот сервер",
+  "FreeLibraryListCommon": "общий",
+  "FreeLibraryListsOwn": "личные"
 }

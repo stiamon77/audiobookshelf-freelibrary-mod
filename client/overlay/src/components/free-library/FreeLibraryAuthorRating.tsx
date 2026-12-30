@@ -41,7 +41,7 @@ export default function FreeLibraryAuthorRating({ name, libraryId }: { name: str
     const number = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(value)
     const text = t('FreeLibraryOfTenAuthor', { label: who, n: number })
     return (
-      <span role="img" aria-label={text} title={text} className="flex items-center gap-[0.1em]">
+      <span role="img" aria-label={text} title={text} className="flex items-center gap-[0.2em]">
         <RatingIcon icon={icon} fill={value / 10} />
         <span className="tabular-nums">{number}</span>
       </span>

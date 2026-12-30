@@ -382,5 +382,10 @@
   "FreeLibraryStage_erase": "Deleting the library and the files",
   "FreeLibraryStage_leave": "Deleting the module",
   "FreeLibraryStage_voices": "Recording the words into the stand-ins: {done} of {total}",
-  "FreeLibraryCardStops": "Stop lists"
+  "FreeLibraryCardStops": "Stop lists",
+  "FreeLibraryOff": "off",
+  "FreeLibraryRatingsCommunity": "the community",
+  "FreeLibraryRatingsOwn": "this server",
+  "FreeLibraryListCommon": "common",
+  "FreeLibraryListsOwn": "personal"
 }

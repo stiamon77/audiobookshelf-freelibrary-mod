@@ -54,7 +54,7 @@ export default function FreeLibraryCardRatings({ itemId, series, isSkeleton = fa
     const text = t(series ? 'FreeLibraryOfTenSeries' : 'FreeLibraryOfTen', { label, n: number })
     return (
       <Tooltip text={text} position="bottom" lazy>
-        <span role="img" aria-label={text} className="flex items-center gap-[0.1em]">
+        <span role="img" aria-label={text} className="flex items-center gap-[0.2em]">
           <RatingIcon icon={icon} fill={value / 10} />
           <span className="tabular-nums">{number}</span>
         </span>

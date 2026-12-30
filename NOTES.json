@@ -1,6 +1,6 @@
 {
-  "0.8.0": {
-    "en": "After the setup the steps give way to settings, with buttons to delete the library or the module. The common stop list and personal ones are switched on separately. A book that is not downloaded yet says so in a voice, in Russian or English.",
-    "ru": "После установки вместо шагов настройки и кнопки «Удалить библиотеку» и «Удалить модуль». Общий стоп-лист и личные включаются отдельно. Книга, которая ещё не скачана, говорит об этом голосом, по-русски или по-английски."
+  "0.8.1": {
+    "en": "The settings stand in one column, each opens by a press. Updating and deleting are at the top of the page. The star on the cards is smaller.",
+    "ru": "Настройки стоят в одну линию и открываются нажатием. Обновление и удаление — вверху страницы. Звезда на карточках стала меньше."
   }
 }
