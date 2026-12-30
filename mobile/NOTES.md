@@ -1,4 +1,4 @@
-**New:** covers show all three ratings in a line, as in the browser: the community, the book and the recording as rated on this server. The cloud and the number of recordings have moved to the upper left corner. On the page of a book the ratings have their stars back.
+**New:** covers show all three ratings in a line, as in the browser: the community, the book and the recording as rated on this server. The cloud has moved to the upper left corner, the number of recordings stands over the ratings. On the page of a book the ratings have their stars back.
 
 ## About the app
 
@@ -8,7 +8,7 @@ Install: download the `.apk` on the phone and open it. Android asks once for the
 
 ---
 
-**Новое:** на обложках в одну линию все три оценки, как в браузере: сообщество, книга и озвучка по оценкам этого сервера. Облачко и число озвучек переехали в верхний левый угол. На странице книги к оценкам вернулись звёзды.
+**Новое:** на обложках в одну линию все три оценки, как в браузере: сообщество, книга и озвучка по оценкам этого сервера. Облачко переехало в верхний левый угол, число озвучек стоит над оценками. На странице книги к оценкам вернулись звёзды.
 
 ## О приложении
 

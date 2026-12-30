@@ -1,4 +1,8 @@
 {
+  "0.11.4": {
+    "en": "The icon of the module also stands in the heading of its page.",
+    "ru": "Значок модуля теперь и в заголовке его страницы."
+  },
   "0.11.3": {
     "en": "New versions of the module are looked for every hour, not every six. A new icon, the same as in the Android app.",
     "ru": "Новые версии модуля ищутся раз в час, а не раз в шесть. Новый значок, такой же, как в приложении для Android."

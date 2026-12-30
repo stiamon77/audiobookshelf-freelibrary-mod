@@ -1,8 +1,8 @@
 <template>
   <p v-if="marks.length" class="flex justify-center items-center text-white tabular-nums" style="gap: 0.6em" :style="{ fontSize: `${0.7 * size}rem` }">
     <span v-for="mark in marks" :key="mark.icon" role="img" :aria-label="`${mark.name}: ${$getString('FreeLibraryOfTen', [$freeLibrary.number(mark.value)])}`" class="inline-flex items-center">
-      <span class="material-symbols fill opacity-80" style="font-size: 1.2em; line-height: 1" aria-hidden="true">{{ mark.icon }}</span>
-      <span class="material-symbols fill text-yellow-400" style="font-size: 1.2em; line-height: 1" aria-hidden="true">star</span>{{ $freeLibrary.number(mark.value) }}
+      <span class="material-symbols fill opacity-70" :style="{ fontSize: mark.icon === 'groups' ? '1.5em' : '1.25em', lineHeight: 1 }" aria-hidden="true">{{ mark.icon }}</span>
+      <span class="material-symbols fill text-yellow-400" style="font-size: 0.9em; line-height: 1; margin-inline: -0.07em 0.1em" aria-hidden="true">star</span>{{ $freeLibrary.number(mark.value) }}
     </span>
   </p>
 </template>

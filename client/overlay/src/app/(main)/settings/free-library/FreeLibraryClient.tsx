@@ -17,6 +17,7 @@ import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 
 import LibraryFolderChooser from '../libraries/LibraryFolderChooser'
 import SettingsContent from '../SettingsContent'
 import { SHOW_UPDATE, UPDATE_HASH } from '@/components/free-library/events'
+import FreeLibraryIcon from '@/components/free-library/FreeLibraryIcon'
 import { withBasePath } from '@/lib/basePath'
 import ChoiceStep from './ChoiceStep'
 import FoldButton from './FoldButton'
@@ -274,7 +275,7 @@ export default function FreeLibraryClient() {
 
   if (!state || !source || !library || !download || !extras) {
     return (
-      <SettingsContent title={t('HeaderFreeLibrary')}>
+      <SettingsContent icon={<FreeLibraryIcon className="size-6" />} title={t('HeaderFreeLibrary')}>
         {failure ? (
           <Note icon="error" tone="text-error">
             {errorText(failure)}
@@ -288,7 +289,7 @@ export default function FreeLibraryClient() {
 
   if (leaving && !leaveFailed) {
     return (
-      <SettingsContent title={t('HeaderFreeLibrary')}>
+      <SettingsContent icon={<FreeLibraryIcon className="size-6" />} title={t('HeaderFreeLibrary')}>
         <Note icon="hourglass_top" tone="text-foreground-muted">
           {t('FreeLibraryLeaving')}
         </Note>
@@ -1011,7 +1012,12 @@ export default function FreeLibraryClient() {
   )
 
   return (
-    <SettingsContent title={t('HeaderFreeLibrary')} description={t(settled ? 'FreeLibraryDescriptionReady' : 'FreeLibraryDescription')} className="max-w-6xl">
+    <SettingsContent
+      icon={<FreeLibraryIcon className="size-6" />}
+      title={t('HeaderFreeLibrary')}
+      description={t(settled ? 'FreeLibraryDescriptionReady' : 'FreeLibraryDescription')}
+      className="max-w-6xl"
+    >
       {settled ? (
         <>
           {status}

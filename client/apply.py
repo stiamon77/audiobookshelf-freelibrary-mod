@@ -38,6 +38,9 @@ insert('app/(main)/settings/SideNavContent.tsx', ICON_IMPORT,
        ('        href: item.href\n', '        href: item.href,\n        icon: item.icon\n', 'instead'),
        ('cursor-pointer items-center border-b px-3', 'cursor-pointer items-center gap-2 border-b px-3', 'instead'),
        ('              {item.label}\n', '              {item.icon && ' + ICON + '}\n              {item.label}\n', 'instead'))
+insert('app/(main)/settings/SettingsContent.tsx',
+       ('  title: string\n', '  icon?: React.ReactNode\n'),
+       ('          <h1 className="hidden text-xl md:block">{props.title}</h1>\n', '          {props.icon && <span className="hidden md:block">{props.icon}</span>}\n          <h1 className="hidden text-xl md:block">{props.title}</h1>\n', 'instead'))
 insert('app/(main)/settings/SettingsNavPage.tsx', ICON_IMPORT,
        ('        label: t(item.messageKey)\n', '        label: t(item.messageKey),\n        icon: item.icon\n', 'instead'),
        ('                <span>{item.label}</span>\n', '                <span className="flex items-center gap-2">\n                  {item.icon && ' + ICON + '}\n                  {item.label}\n                </span>\n', 'instead'))

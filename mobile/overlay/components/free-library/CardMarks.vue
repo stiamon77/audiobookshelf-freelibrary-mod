@@ -1,11 +1,11 @@
 <template>
   <div v-if="shown" class="pointer-events-none" :class="inline ? 'flex items-center' : 'absolute inset-0 z-10'" :style="{ fontSize: `${font}px`, gap: '0.5em' }">
-    <!-- the upper left corner: is it on the server, how many recordings; the right one belongs to Audiobookshelf -->
+    <!-- the upper left corner: is it on the server; the right one belongs to Audiobookshelf -->
     <div class="flex" :class="inline ? '' : 'absolute left-0 top-0'" :style="{ gap: inline ? '0.5em' : '0.25em', padding: inline ? 0 : '0.4em', fontSize: inline ? null : `${pillFont}px` }">
       <span v-if="card && card.audio !== null" role="img" :aria-label="card.audio ? $strings.FreeLibraryCardAudio : $strings.FreeLibraryCardStub" :class="[pill, card.audio ? 'text-green-400' : '']">
         <span class="material-symbols" :class="card.audio ? 'fill' : ''" style="font-size: 1.15em; line-height: 1" aria-hidden="true">{{ card.audio ? 'cloud_done' : 'cloud_off' }}</span>
       </span>
-      <span v-if="card && card.voices > 1" role="img" :aria-label="$getString('FreeLibraryVoicesCount', [card.voices])" :class="pill">
+      <span v-if="inline && voices" role="img" :aria-label="$getString('FreeLibraryVoicesCount', [card.voices])" :class="pill">
         <span class="material-symbols fill" style="font-size: 1.1em; line-height: 1" aria-hidden="true">mic</span>{{ card.voices }}
       </span>
       <span v-if="subseries" role="img" :aria-label="$getString('FreeLibrarySubseries', [subseries])" :class="pill">
@@ -13,20 +13,27 @@
       </span>
     </div>
 
-    <!-- below: what is being downloaded, or the ratings in a line -->
-    <div v-if="percent !== null && !inline" class="absolute bg-black/70 text-white text-center" style="left: 0.35em; right: 0.35em; bottom: 0.55em; border-radius: 0.8em; padding: 0.25em 0.7em 0.45em">
-      <p class="truncate leading-tight">{{ percent < 0 ? $strings.FreeLibraryCardQueued : $getString('FreeLibraryCardLoading', [percent]) }}</p>
-      <div class="rounded-full bg-white/30 overflow-hidden" style="height: 0.3em; margin-top: 0.25em"><div class="h-full bg-success" :style="{ width: Math.max(0, percent) + '%' }" /></div>
-    </div>
-    <div v-else-if="marks.length" class="flex" :class="inline ? '' : 'absolute inset-x-0 bottom-0 justify-between'" :style="inline ? { gap: '0.5em' } : { padding: '0 0.35em 0.55em' }">
-      <span v-for="mark in marks" :key="mark.kind" role="img" :aria-label="`${mark.name}: ${$getString('FreeLibraryOfTen', [$freeLibrary.number(mark.value)])}`" :class="pill" class="whitespace-nowrap tabular-nums" style="gap: 0.1em">
-        <span class="material-symbols fill opacity-80" style="font-size: 1.2em; line-height: 1" aria-hidden="true">{{ mark.icon }}</span>
-        <span v-if="stars" class="relative block" style="font-size: 1.05em; line-height: 1" dir="ltr" aria-hidden="true">
-          <span class="material-symbols fill block opacity-30" style="font-size: inherit; line-height: 1">star</span>
-          <span class="absolute inset-y-0 left-0 overflow-hidden text-yellow-400" :style="{ width: `${10 + mark.value * 8}%` }"><span class="material-symbols fill block" style="font-size: inherit; line-height: 1">star</span></span>
+    <!-- below: how many recordings, and under it what is being downloaded, or the ratings in a line -->
+    <div :class="inline ? '' : 'absolute inset-x-0 bottom-0'" :style="inline ? null : { padding: '0 0.35em 0.55em' }">
+      <div v-if="!inline && voices" class="flex" :style="{ fontSize: `${pillFont}px`, paddingBottom: '0.25em' }">
+        <span role="img" :aria-label="$getString('FreeLibraryVoicesCount', [card.voices])" :class="pill">
+          <span class="material-symbols fill" style="font-size: 1.1em; line-height: 1" aria-hidden="true">mic</span>{{ card.voices }}
         </span>
-        {{ $freeLibrary.number(mark.value) }}
-      </span>
+      </div>
+      <div v-if="percent !== null && !inline" class="bg-black/70 text-white text-center" style="border-radius: 0.8em; padding: 0.25em 0.7em 0.45em">
+        <p class="truncate leading-tight">{{ percent < 0 ? $strings.FreeLibraryCardQueued : $getString('FreeLibraryCardLoading', [percent]) }}</p>
+        <div class="rounded-full bg-white/30 overflow-hidden" style="height: 0.3em; margin-top: 0.25em"><div class="h-full bg-success" :style="{ width: Math.max(0, percent) + '%' }" /></div>
+      </div>
+      <div v-else-if="marks.length" class="flex" :class="inline ? '' : 'justify-between'" :style="{ gap: inline ? '0.5em' : '0.2em' }">
+        <span v-for="mark in marks" :key="mark.kind" role="img" :aria-label="`${mark.name}: ${$getString('FreeLibraryOfTen', [$freeLibrary.number(mark.value)])}`" :class="pill" class="whitespace-nowrap tabular-nums" style="gap: 0.1em">
+          <span class="material-symbols fill opacity-70" :style="{ fontSize: mark.kind === 'community' ? '1.5em' : '1.25em', lineHeight: 1 }" aria-hidden="true">{{ mark.icon }}</span>
+          <span v-if="stars" class="relative block" style="font-size: 0.9em; line-height: 1; margin-inline-start: -0.07em" dir="ltr" aria-hidden="true">
+            <span class="material-symbols fill block opacity-30" style="font-size: inherit; line-height: 1">star</span>
+            <span class="absolute inset-y-0 left-0 overflow-hidden text-yellow-400" :style="{ width: `${10 + mark.value * 8}%` }"><span class="material-symbols fill block" style="font-size: inherit; line-height: 1">star</span></span>
+          </span>
+          {{ $freeLibrary.number(mark.value) }}
+        </span>
+      </div>
     </div>
   </div>
 </template>
@@ -61,6 +68,9 @@ export default {
     },
     card() {
       return this.series ? null : this.state.cards[this.items[0]] || null
+    },
+    voices() {
+      return this.card && this.card.voices > 1
     },
     percent() {
       return this.series ? null : this.state.loading[this.items[0]] ?? null
