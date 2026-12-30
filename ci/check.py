@@ -167,8 +167,24 @@ def settled():
 settled()
 text = call('GET', f'/api/items/{item}', token=token)['media']['metadata']['description']
 ok('the average is in the description', '8.0' in text or '8,0' in text, text)
-ok('icons and ratings for the cards', page('my/cards', {'items': [item, 'none']}) == {item: {'book': 1, 'rating': [None, 8.0, None], 'audio': False, 'size': info['size'], 'narrators': [], 'genres': [[2, 'Short tales'], [1, 'Tales']]}}, page('my/cards', {'items': [item]}))
+ok('icons and ratings for the cards', page('my/cards', {'items': [item, 'none']}) == {item: {'book': 1, 'voices': 1, 'main': [False, False], 'rating': [None, 8.0, None], 'audio': False, 'size': info['size'], 'narrators': [], 'genres': [[2, 'Short tales'], [1, 'Tales']]}}, page('my/cards', {'items': [item]}))
 ok('the average of an author', page('my/authors').get('Ann Author') == [None, 8.0], page('my/authors'))
+# the lists of the web client, which go through the module to show a book once
+lists = lambda path: page('my/page', {'path': path})  # noqa: E731
+shelf = f"/api/libraries/{s['library_id']}"
+x = lists(shelf + '/items?limit=1&page=1&minified=1&sort=media.metadata.title')
+ok('a page of the shelf', x['total'] == 2 and [i['media']['metadata']['title'] for i in x['results']] == ['Second check book'], x)
+ok('a shelf by ratings', [i['id'] for i in lists(shelf + '/items?limit=0&minified=1&sort=freeLibrary.book&desc=1')['results']][0] == item)
+x = lists(shelf + '/authors?limit=5&page=0&sort=name')['results']
+ok('the authors', [(a['name'], a['numBooks']) for a in x] == [('Ann Author', 2)], x)
+ok('the page of an author', len(lists(f"/api/authors/{x[0]['id']}?include=items,series")['libraryItems']) == 2)
+x = lists(shelf + '/personalized?include=rssfeed,share')
+ok('the home page', [len(r['entities']) for r in x if r['id'] == 'recently-added'] == [2] and [r['entities'][0]['numBooks'] for r in x if r['type'] == 'authors'] == [2], [r['id'] for r in x])
+ok('search', [r['libraryItem']['id'] for r in lists(shelf + '/search?q=First')['book']] == [item])
+ok('series', lists(shelf + '/series?limit=5&page=0&sort=name')['results'] == [])
+page('my/main', {'item': item, 'mine': True, 'common': True})
+ok('the main recording', page('my/voices?item=' + item)[0]['main'] == [True, True])
+page('my/main', {'item': item, 'mine': False, 'common': False})
 note = page('my/version')
 ok('the version line', note['version'] == page('state')['module']['version'] and note['servers'], note)
 ok('what the menu may offer', [page('my/active')[k] for k in ('stops', 'can_download', 'can_remove')] == [True] * 3)

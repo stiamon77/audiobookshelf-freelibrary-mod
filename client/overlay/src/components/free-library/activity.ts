@@ -5,7 +5,7 @@ import { type Activity, getActivity } from './api'
  * One poll for all the cards on the page. It runs only while cards are shown and the tab is visible,
  * and slows down when nothing is being downloaded or the module does not answer.
  */
-export type Library = Pick<Activity, 'library_id' | 'admin' | 'ratings' | 'stops' | 'stops_common' | 'sorts' | 'can_download' | 'can_remove'>
+export type Library = Pick<Activity, 'library_id' | 'admin' | 'one_card' | 'ratings' | 'stops' | 'stops_common' | 'sorts' | 'can_download' | 'can_remove'>
 
 let activity: Activity | null = null
 let library: Library | null = null
@@ -16,8 +16,8 @@ const changeListeners = new Set<() => void>()
 
 /** The same object until something in it changes: the cards need not be drawn at every poll. */
 function keepLibrary() {
-  const { library_id, admin, ratings, stops, stops_common, sorts, can_download, can_remove } = activity ?? {}
-  const next = activity ? ({ library_id, admin, ratings, stops, stops_common, sorts, can_download, can_remove } as Library) : null
+  const { library_id, admin, one_card, ratings, stops, stops_common, sorts, can_download, can_remove } = activity ?? {}
+  const next = activity ? ({ library_id, admin, one_card, ratings, stops, stops_common, sorts, can_download, can_remove } as Library) : null
   if (JSON.stringify(next) !== JSON.stringify(library)) library = next
 }
 

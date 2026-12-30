@@ -68,7 +68,11 @@ insert(ITEM + 'LibraryItemActionButtons.tsx',
        ('            className="bg-primary mx-0.5 h-9 w-9 border border-gray-600"\n          />\n        )}\n', "\n        <FreeLibraryItemButtons itemId={libraryItem.id} libraryId={libraryItem.libraryId} title={libraryItem.media.metadata.title ?? ''} />\n"))
 insert(ITEM + 'LibraryItemDetails.tsx',
        ("'use client'\n\n", "import FreeLibraryOtherVoices from '@/components/free-library/FreeLibraryOtherVoices'\n"),
-       ('value={bookMetadata.narrators} filterKey="narrators" libraryId={libraryItem.libraryId} />\n', '          <FreeLibraryOtherVoices itemId={libraryItem.id} libraryId={libraryItem.libraryId} title={bookMetadata.title ?? \'\'} author={(bookMetadata.authors ?? []).map((author) => author.name).join(\', \')} />\n'))
+       ('value={bookMetadata.narrators} filterKey="narrators" libraryId={libraryItem.libraryId} />\n', 'value={bookMetadata.narrators} filterKey="narrators" libraryId={libraryItem.libraryId} after={<FreeLibraryMainMark itemId={libraryItem.id} libraryId={libraryItem.libraryId} />} />\n', 'instead'),
+       ("import FreeLibraryOtherVoices from '@/components/free-library/FreeLibraryOtherVoices'\n", "import FreeLibraryMainMark from '@/components/free-library/FreeLibraryMainMark'\nimport type { ReactNode } from 'react'\n"),
+       ('function DetailRow({ label, value, filterKey, libraryId }: DetailRowProps) {', 'function DetailRow({ label, value, filterKey, libraryId, after }: DetailRowProps & { after?: ReactNode }) {', 'instead'),
+       ('<div className="flex-1 text-base">{displayValue}</div>', '<div className="flex-1 text-base">\n        {displayValue}\n        {after}\n      </div>', 'instead'),
+       ('} after={<FreeLibraryMainMark itemId={libraryItem.id} libraryId={libraryItem.libraryId} />} />\n', '          <FreeLibraryOtherVoices itemId={libraryItem.id} libraryId={libraryItem.libraryId} title={bookMetadata.title ?? \'\'} author={(bookMetadata.authors ?? []).map((author) => author.name).join(\', \')} />\n'))
 # the icon "files are on the server" and the progress of a download, on the covers of single books
 BADGE = [("'use client'\n\n", "import FreeLibraryBadge from '@/components/free-library/FreeLibraryBadge'\n"),
          ('        cover={\n          <MediaCardCover\n', '        cover={\n          <>\n          <MediaCardCover\n', 'instead'),
@@ -92,11 +96,11 @@ insert('components/widgets/media-card/MediaCard.tsx',
 # the module's items in a menu are told from the stock ones; the submenu is placed by its own item, not by counting rows
 insert('components/ui/ContextMenu.tsx',
        ("            {item.subitems.length > 0 ? (\n", '''            {item.own ? (
-              // what to hide and from whom: ticks and one button for all of them
-              <FreeLibraryStopForm
-                choices={item.subitems as unknown as StopChoice[]}
+              // ticks and one button for all of them
+              <FreeLibraryMenuForm
+                choices={item.subitems}
                 focus={focusedSubIndex >= 0}
-                onApply={(pick) => onSubItemClick?.(item.subitems![0].action, packStops(pick) as unknown as Record<string, T>)}
+                onApply={(data) => onSubItemClick?.(item.subitems![0].action, data as unknown as Record<string, T>)}
                 onEscape={() => {
                   onCloseSubmenu?.()
                   document.querySelector<HTMLElement>(`[aria-controls="${menuId}"]`)?.focus()
@@ -107,7 +111,7 @@ insert('components/ui/ContextMenu.tsx',
        ('            role="menu"\n            aria-label={`${item.text} submenu`}\n', '            role={item.own ? \'dialog\' : \'menu\'}\n            aria-label={`${item.text} submenu`}\n', 'instead'),
        ('querySelector<HTMLElement>(\'[role="menu"]\')', 'querySelector<HTMLElement>(\'[role="menu"], [role="dialog"]\')', 'instead'),
        ("    pendingCloseRef.current = openSubmenuIndex\n  }, [openSubmenuIndex])\n", "    // FreeLibrary: ticks are not lost when the pointer slips off\n    if (openSubmenuIndex === null || !items[openSubmenuIndex]?.own) pendingCloseRef.current = openSubmenuIndex\n  }, [items, openSubmenuIndex])\n", 'instead'),
-       ("import { createPortal } from 'react-dom'\n", "import FreeLibraryMenuItem from '@/components/free-library/FreeLibraryMenuItem'\nimport FreeLibraryStopForm, { packStops, type StopChoice } from '@/components/free-library/FreeLibraryStopForm'\n"),
+       ("import { createPortal } from 'react-dom'\n", "import FreeLibraryMenuItem from '@/components/free-library/FreeLibraryMenuItem'\nimport FreeLibraryMenuForm from '@/components/free-library/FreeLibraryMenuForm'\n"),
        ('  tooltip?: string\n  subitems?: ContextMenuSubitem<T>[]\n', '  /** FreeLibrary: an item of the module */\n  own?: boolean\n'),
        ('    item.subitems ? (\n      <div key={index}>\n', '    item.subitems ? (\n      <div key={index} className="relative">\n', 'instead'),
        ('              top: `${index * 28}px`, // index * (text-xs line-height + py-1.5)\n', "              top: '-5px', // the padding and the border of the submenu: its first line stands level with this item\n              ...(submenuBelow !== null && { top: '100%', right: 'auto', left: `${submenuBelow}px`, width: 'max-content', maxWidth: 'calc(100vw - 8px)' }),\n", 'instead'),
@@ -179,9 +183,19 @@ insert('app/(main)/AppBarSelectionOverlay.tsx',
         "selectionKind !== 'episode' && (libraryItemContextMenuItems.length > 0 || (isMobile && freeLibrary.menuItems.length > 0)) && (\n            <ContextMenuDropdown\n              items={isMobile ? [...freeLibrary.menuItems, ...libraryItemContextMenuItems] : libraryItemContextMenuItems}\n              autoWidth={isMobile && freeLibrary.menuItems.length > 0}\n              size=\"small\"\n              disabled={controlsDisabled}\n              onAction={({ action, data }) => handleBatchAction(action as AppBarBatchActionId, data)}", 'instead'))
 # sorting by ratings, on the shelf, for series and for authors
 insert('hooks/useBookshelfData.ts',
-       ("import { useLibrary } from '@/contexts/LibraryContext'\n", "import { fetchRated } from '@/components/free-library/shelfSort'\n"),
-       ("  const data = await fetchEntityData(entityType, libraryId, buildPageQueryParams(entityType, query, page, limit))\n",
-        "  const pageQuery = buildPageQueryParams(entityType, query, page, limit)\n  const data = (await fetchRated(entityType, pageQuery)) ?? (await fetchEntityData(entityType, libraryId, pageQuery))\n", 'instead'))
+       ("import { useLibrary } from '@/contexts/LibraryContext'\n", "import { onShelvesChanged } from '@/components/free-library/mainVoice'\n"),
+       ("  /**\n   * Maps over loaded items, applying the updater", "  // FreeLibrary: another recording may stand for a book now; the shelf stays where it is\n  useEffect(() => onShelvesChanged(() => void reconcilePagesAfterUpdate([...pagesLoadedRef.current])), [reconcilePagesAfterUpdate])\n\n  /**\n   * Maps over loaded items, applying the updater", 'instead'))
+# the lists of the module's library: a book with several recordings stands in them once
+insert('lib/api.ts',
+       ("import { ApiError, NetworkError, UnauthorizedError } from './apiErrors'\n", "import { askFreeLibrary } from '@/components/free-library/serverPage'\n"),
+       ('export { getServerBaseUrl, serverFetch }\n', '\n/** FreeLibrary: its module answers for its own library, Audiobookshelf for all others */\nconst listRequest = async <T>(path: string): Promise<T> => (await askFreeLibrary<T>(path)) ?? apiRequest<T>(path)\n'),
+       *[(f'apiRequest<{kind}>(`' + path, f'listRequest<{kind}>(`' + path, 'instead') for kind, path in (
+           ('PersonalizedShelf[]', '${apiPath`/api/libraries/${libraryId}/personalized`}'),
+           ('GetLibraryItemsResponse', '${apiPath`/api/libraries/${libraryId}/items`}$'),
+           ('SearchLibraryResponse', '${apiPath`/api/libraries/${libraryId}/search`}'),
+           ('Author', '${apiPath`/api/authors/${authorId}`}$'),
+           ('GetSeriesResponse', '${apiPath`/api/libraries/${libraryId}/series`}'),
+           ('GetAuthorsResponse', '${apiPath`/api/libraries/${libraryId}/authors`}'))])
 insert('app/(main)/library/[library]/LibrarySortSelect.tsx',
        ("import Dropdown, { DropdownItem } from '@/components/ui/Dropdown'\n", "import { isRatingSort, useRatingSorts } from '@/components/free-library/shelfSort'\n"),
        ("  const { orderBy, orderDesc, seriesSortBy", "  const { library, orderBy, orderDesc, seriesSortBy", 'instead'),

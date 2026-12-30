@@ -6,7 +6,9 @@ import { mergeClasses } from '@/lib/merge-classes'
 import { useDownloadState, useFreeLibrary } from './activity'
 import { useCard } from './cards'
 
-/** On a cover: are the files on the server, or how much of them is already downloaded. */
+const PILL = 'flex h-[1.5em] items-center justify-center rounded-full bg-black/70 shadow-sm'
+
+/** On a cover: are the files on the server, or how much of them is already downloaded, and how many recordings the book has. */
 export default function FreeLibraryBadge({ itemId, libraryId }: { itemId: string; libraryId: string }) {
   const t = useTypeSafeTranslations()
   const ours = useFreeLibrary(libraryId) !== null
@@ -45,19 +47,32 @@ export default function FreeLibraryBadge({ itemId, libraryId }: { itemId: string
   }
   if (!card) return null
   const text = t(card.audio ? 'FreeLibraryCardAudio' : 'FreeLibraryCardStub')
+  const voices = t('FreeLibraryVoicesCount', { count: card.voices })
   return (
-    <Tooltip text={text} position="right" lazy className="absolute inset-s-[0.375em] bottom-[0.375em] z-20">
-      <span
-        cy-id="freeLibraryState"
-        role="img"
-        aria-label={text}
-        className="flex items-center justify-center rounded-full bg-black/70 shadow-sm"
-        style={{ width: '1.5em', height: '1.5em' }}
-      >
-        <span aria-hidden="true" className={mergeClasses('material-symbols', card.audio ? 'fill text-green-500' : 'text-gray-200')} style={{ fontSize: '1em' }}>
-          {card.audio ? 'cloud_done' : 'cloud_off'}
+    <div className="absolute inset-s-[0.375em] bottom-[0.375em] z-20 flex gap-[0.3em]">
+      <Tooltip text={text} position="right" lazy>
+        <span cy-id="freeLibraryState" role="img" aria-label={text} className={mergeClasses(PILL, 'w-[1.5em]')}>
+          <span
+            aria-hidden="true"
+            className={mergeClasses('material-symbols', card.audio ? 'fill text-green-500' : 'text-gray-200')}
+            style={{ fontSize: '1em' }}
+          >
+            {card.audio ? 'cloud_done' : 'cloud_off'}
+          </span>
         </span>
-      </span>
-    </Tooltip>
+      </Tooltip>
+      {card.voices > 1 && (
+        <Tooltip text={voices} position="right" lazy>
+          <span cy-id="freeLibraryVoices" role="img" aria-label={voices} className={mergeClasses(PILL, 'gap-[0.15em] px-[0.4em] text-gray-200')}>
+            <span aria-hidden="true" className="material-symbols fill" style={{ fontSize: '0.95em' }}>
+              mic
+            </span>
+            <span aria-hidden="true" className="leading-none" style={{ fontSize: '0.85em' }}>
+              {card.voices}
+            </span>
+          </span>
+        </Tooltip>
+      )}
+    </div>
   )
 }

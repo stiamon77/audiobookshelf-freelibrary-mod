@@ -3,7 +3,7 @@ import { useTypeSafeTranslations } from '@/hooks/useTypeSafeTranslations'
 import type { EntityType } from '@/types/api'
 import { useMemo } from 'react'
 import { useFreeLibrary } from './activity'
-import { getShelf, type RatingSort } from './api'
+import type { RatingSort } from './api'
 
 const PREFIX = 'freeLibrary.'
 const LABELS = { community: 'FreeLibrarySortCommunity', book: 'FreeLibrarySortBook', voice: 'FreeLibrarySortVoice' } as const
@@ -22,15 +22,4 @@ export function useRatingSorts(libraryId: string, entityType: EntityType, curren
       .filter((sort) => LABELS[sort] && !(entityType === 'authors' && sort === 'voice'))
       .map((sort) => ({ text: t(LABELS[sort]), value: PREFIX + sort }))
   }, [current, entityType, sorts, t])
-}
-
-/** Audiobookshelf cannot sort by ratings, the module can; null: not such a sorting, or the module is not answering. */
-export async function fetchRated(entityType: EntityType, query: string) {
-  if (!isRatingSort(new URLSearchParams(query).get('sort'))) return null
-  try {
-    return await getShelf(entityType, query)
-  } catch (error) {
-    console.error('Free Library: sorting by ratings', error)
-    return null
-  }
 }

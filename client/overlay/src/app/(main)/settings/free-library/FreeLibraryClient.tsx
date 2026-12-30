@@ -40,6 +40,8 @@ const FIXED = [1, 2, 3, 4] as const
 /** Step 7 as two separate lines of the settings */
 const RATINGS = 71
 const STOP_LISTS = 72
+/** Has no step: it works as it is */
+const VOICES = 73
 
 /** Everything is set up: the steps give way to the settings. They come back when the library is deleted. */
 const isSettled = (state: FreeLibraryState) => state.has_key && !!state.library_id && !state.library_missing && state.done.includes(5)
@@ -114,6 +116,7 @@ export default function FreeLibraryClient() {
   const [library, setLibrary] = useState<FreeLibraryState['library'] | null>(null)
   const [download, setDownload] = useState<FreeLibraryState['download'] | null>(null)
   const [extras, setExtras] = useState<FreeLibraryState['extras'] | null>(null)
+  const [oneCard, setOneCard] = useState(true)
   const [catalog, setCatalog] = useState<FreeLibraryCatalog | null>(null)
   const [choice, setChoice] = useState<Choice | null>(null)
   const started = useRef(false)
@@ -152,6 +155,7 @@ export default function FreeLibraryClient() {
       setLibrary(next.library)
       setDownload(next.download)
       setExtras(next.extras)
+      setOneCard(next.one_card)
       setOpen(STEPS.find((n) => !next.done.includes(n)) ?? null)
     }
   }, [])
@@ -874,6 +878,16 @@ export default function FreeLibraryClient() {
         <>
           {ratingFields}
           <Next label={t('ButtonSave')} busy={busy} waits={running} onClick={() => saveExtras('ratings', 'community', 'own')} />
+        </>
+      )}
+      {row(
+        VOICES,
+        'mic',
+        t('FreeLibraryCardVoices'),
+        t(state.one_card ? 'FreeLibraryOneCard' : 'FreeLibraryCardForEach'),
+        <>
+          <SwitchRow label={t('FreeLibraryOneCard')} help={t('FreeLibraryOneCardHelp')} value={oneCard} onChange={setOneCard} />
+          <Next label={t('ButtonSave')} busy={busy} onClick={() => goOn(VOICES, () => send('voices', { one_card: oneCard }))} />
         </>
       )}
       {row(

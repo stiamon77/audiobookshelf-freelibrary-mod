@@ -6,6 +6,7 @@ import { useCallback, useMemo } from 'react'
 import { useCanCancel, useDownloadState, useFreeLibrary } from './activity'
 import { useCard } from './cards'
 import { unpackStops, useStopChoices } from './FreeLibraryStopForm'
+import { useMainVoice } from './mainVoice'
 import { useBookCommands } from './useBookCommands'
 
 /** Stock items the module's own come after. */
@@ -32,10 +33,20 @@ export function useFreeLibraryMenu({ itemId, libraryId, title, author, items, on
   const canCancel = useCanCancel(itemId)
   const { load, cancel, remove, hide, question } = useBookCommands(libraryId)
   const stopChoices = useStopChoices()
+  const { change: changeMain } = useMainVoice(libraryId)
 
   const moreMenuItems = useMemo(() => {
     if (!library || !card) return items
     const own: MediaCardMoreMenuItem[] = []
+    if (library.one_card && card.voices > 1) {
+      const [mine, common] = card.main
+      const lists = [
+        { text: t('FreeLibraryFromMe'), data: { kind: 'main', common: '', on: mine ? '1' : '' } },
+        { text: t('FreeLibraryFromAll'), data: { kind: 'main', common: '1', on: common ? '1' : '' } }
+      ]
+      if (library.admin) own.push({ text: t('FreeLibraryMakeMain'), subitems: lists.map((list) => ({ ...list, func: 'freeLibraryMain' })) })
+      else own.push({ text: t(mine ? 'FreeLibraryNotMain' : 'FreeLibraryMakeMain'), func: 'freeLibraryMainOwn' })
+    }
     if (library.stops || library.stops_common) {
       const choices = stopChoices({
         own: library.stops,
@@ -65,6 +76,11 @@ export function useFreeLibraryMenu({ itemId, libraryId, title, author, items, on
         void load([itemId])
       } else if (action === 'freeLibraryCancel') {
         void cancel([itemId])
+      } else if (action === 'freeLibraryMainOwn') {
+        void changeMain(itemId, { mine: !card?.main[0] })
+      } else if (action === 'freeLibraryMain') {
+        const on = (value?: string) => (value ? value === '1' : undefined)
+        void changeMain(itemId, { mine: on(data?.mine), common: on(data?.common) })
       } else if (action === 'freeLibraryHide') {
         const pick = unpackStops(data)
         void hide([itemId], pick).then((done) => {
@@ -82,7 +98,7 @@ export function useFreeLibraryMenu({ itemId, libraryId, title, author, items, on
         onAction(action, data)
       }
     },
-    [cancel, card, hide, itemId, libraryId, load, onAction, pathname, question, remove, router, setConfirmState, title]
+    [cancel, card, changeMain, hide, itemId, libraryId, load, onAction, pathname, question, remove, router, setConfirmState, title]
   )
   return { moreMenuItems, handleMoreAction }
 }

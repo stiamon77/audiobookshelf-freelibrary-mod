@@ -5,7 +5,9 @@ import { useTypeSafeTranslations } from '@/hooks/useTypeSafeTranslations'
 import { autoUpdate, flip, offset, shift, useFloating } from '@floating-ui/react-dom'
 import { type RefObject, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useFreeLibrary } from './activity'
 import NarratorRating from './NarratorRating'
+import PinButton from './PinButton'
 import { usePlayVoice, useVoices, useVoiceText, type VoiceBook } from './voices'
 
 const OPEN_MS = 250
@@ -66,6 +68,7 @@ function VoiceList({ itemId, anchor, onOver, onClose, ...book }: VoiceListProps)
   const t = useTypeSafeTranslations()
   const text = useVoiceText()
   const voices = useVoices(itemId, true)
+  const pins = !!useFreeLibrary(book.libraryId)?.one_card
   const { play, starting, isPlaying } = usePlayVoice(book)
   // right under the cover, over the title: the cover is the first part of the card
   const { refs, floatingStyles } = useFloating({
@@ -87,29 +90,34 @@ function VoiceList({ itemId, anchor, onOver, onClose, ...book }: VoiceListProps)
       aria-label={t('FreeLibraryChooseVoice')}
       onMouseEnter={() => onOver(true)}
       onMouseLeave={() => onOver(false)}
-      className="bg-primary/75 border-border z-50 w-80 max-w-[calc(100vw-1rem)] rounded-md border py-1 shadow-lg backdrop-blur-md"
+      className="bg-primary/75 border-border z-50 w-88 max-w-[calc(100vw-1rem)] rounded-md border py-1 shadow-lg backdrop-blur-md"
     >
       <p className="px-3 py-1 text-sm font-semibold">{t('FreeLibraryChooseVoice')}</p>
       <ul data-voice-list className="max-h-64 overflow-y-auto overscroll-contain">
         {voices.map((voice) => {
           const { name, details } = text(voice)
           return (
-            <li key={voice.item}>
+            <li key={voice.item} className="hover:bg-primary-hover flex items-center pe-1.5">
               <button
                 type="button"
                 disabled={starting !== null}
                 onClick={() => play(voice).then(onClose)}
-                className="hover:bg-primary-hover flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-start disabled:cursor-wait"
+                className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-1.5 ps-3 pe-1.5 text-start disabled:cursor-wait"
               >
                 <span className="material-symbols fill text-success text-2xl" aria-hidden="true">
                   {isPlaying(voice) ? 'pause' : 'play_arrow'}
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate">{name}</span>
-                  {details && <span className="block text-sm opacity-90">{details}</span>}
+                  <span className="block truncate text-sm opacity-90">
+                    {details}
+                    {pins && voice.main[0] && <span className="text-yellow-400">{`${details && ', '}${t('FreeLibraryIsMain')}`}</span>}
+                    {pins && !voice.main[0] && voice.main[1] && `${details && ', '}${t('FreeLibraryMainByAdmin')}`}
+                  </span>
                 </span>
                 {voice.rated && <NarratorRating rating={voice.rating} />}
               </button>
+              {pins && <PinButton item={voice.item} libraryId={book.libraryId} main={voice.main} />}
             </li>
           )
         })}

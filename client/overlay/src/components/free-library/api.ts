@@ -32,6 +32,8 @@ export interface ItemInfo {
 
 export interface Voice {
   item: string
+  /** the main recording of its book: for this person, for all listeners */
+  main: [boolean, boolean]
   /** all votes for all recordings of these narrators on this server */
   rating: { average: number; votes: number } | null
   /** ratings are switched on */
@@ -45,6 +47,10 @@ export interface Voice {
 export interface CardInfo {
   /** the same for all recordings of a book */
   book: number
+  /** how many recordings of this book the person may see */
+  voices: number
+  /** the main one of them: for this person, for all listeners */
+  main: [boolean, boolean]
   /** community; the book and the recording on this server */
   rating: [number | null, number | null, number | null]
   /** the files are on the server */
@@ -82,6 +88,8 @@ export interface StopLists {
 export interface Activity {
   library_id: string | null
   admin: boolean
+  /** a book with several recordings stands on the shelves once */
+  one_card: boolean
   /** books of the queue that this person may take out of it */
   can_cancel: string[]
   ratings: boolean
@@ -127,8 +135,9 @@ export const rate = (item: string, kind: 'book' | 'voice', value: number, lang: 
 export const download = (items: string[]) => send<FilesResult>('my/download', { items })
 export const cancelDownload = (items: string[]) => send<FilesResult>('my/cancel', { items })
 export const removeFiles = (items: string[]) => send<FilesResult>('my/remove', { items })
-/** A page of the shelf in the order of a rating; answers like the list of Audiobookshelf itself. */
-export const getShelf = (type: string, query: string) => send<{ results: unknown[]; total: number }>('my/shelf', { type, query })
+export type MainChange = { mine?: boolean; common?: boolean }
+/** Make a recording the main one of its book or take that back; what is not named stays as it is. */
+export const setMain = (item: string, lists: MainChange) => send<{ main: [boolean, boolean] }>('my/main', { item, ...lists })
 /** `common`: on which lists, false is the person's own, true the one for all listeners. Answers what this has hidden. */
 export const hideBooks = (items: string[], kinds: HideKind[], common: boolean[]) =>
   send<{ mine: string[]; common: number }>('my/hide', { items, kinds, common })

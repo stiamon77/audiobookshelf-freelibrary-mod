@@ -73,6 +73,8 @@ export interface FreeLibraryState {
   library_id: string | null
   library_missing: boolean
   download: { all: boolean; fresh: boolean; listen: boolean; space: boolean; min_free_gb: number }
+  /** a book with several recordings stands on the shelves once */
+  one_card: boolean
   extras: { ratings: boolean; community: boolean; own: boolean; stops: boolean; stops_own: boolean; stops_common: boolean }
   done: number[]
   counts: { n: number; audio: number; failed: number; evicted: number; gone: number; waiting: number }

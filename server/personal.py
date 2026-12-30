@@ -6,6 +6,7 @@ keep a common list, which hides books from everybody who is not an administrator
 """
 import json
 import logging
+import re
 import secrets
 import time
 import urllib.error
@@ -16,9 +17,11 @@ log = logging.getLogger('freelib')
 ALL = '*'  # owner of the common stop list
 KINDS = ('genre', 'author', 'narrator', 'book')
 WORKER = 'free-library'
+PAGES = re.compile(r'/api/(?:libraries/([\w-]+)/(items|series|authors|personalized|search)|authors/[\w-]+)')
 TABLES = '''
     create table if not exists ratings (user text, kind text, id integer, value integer, at integer, primary key (user, kind, id));
     create table if not exists stops (owner text, kind text, id integer, name text, primary key (owner, kind, id));
+    create table if not exists mains (owner text, book integer, item integer, primary key (owner, book));
 '''
 
 
@@ -133,9 +136,8 @@ class Personal:
             return []
         ids = {r['id']: r['abs_id'] for r in self.st.q('select id,abs_id from items where gone=0 and abs_id is not null')}
         out = [x for x, y in self.cat.editions.items() if y['book']['id'] == e['book']['id'] and x in ids]
-        if self.st.get('extras')['stops']:
-            hidden = self.hidden(me['id']) | (set() if me['type'] in ('root', 'admin') else self.hidden(ALL))
-            out = [x for x in out if x not in hidden]
+        hidden = self.hidden_for(me)
+        out = [x for x in out if x not in hidden]
         p = me.get('permissions') or {}
         if len(out) > 1 and not p.get('accessAllTags'):  # restrictions set by an administrator
             chosen = set(me.get('itemTagsSelected') or p.get('itemTagsSelected') or [])
@@ -144,8 +146,8 @@ class Personal:
             out = [x for x in out if bool(tags.get(ids[x], set()) & chosen) != bool(deny)]
         E = self.cat.editions
         out.sort(key=lambda x: (x != i, E[x]['code'] != e['code'], ', '.join(E[x]['readers'])))
-        langs, rating = self.tr().get('langs', {}), self.narrator_ratings()
-        return [dict(item=ids[x], rating=rating and rating(x), rated=bool(rating), narrators=E[x]['readers'], seconds=E[x]['seconds'], lang=langs.get(E[x]['code'], E[x]['lang']) if E[x]['code'] != e['code'] or x == i else None)
+        langs, rating, main = self.tr().get('langs', {}), self.narrator_ratings(), self.main_of(me)
+        return [dict(item=ids[x], main=main(x), rating=rating and rating(x), rated=bool(rating), narrators=E[x]['readers'], seconds=E[x]['seconds'], lang=langs.get(E[x]['code'], E[x]['lang']) if E[x]['code'] != e['code'] or x == i else None)
                 for x in out]
 
     def genres_of(self, b, tr):
@@ -166,12 +168,15 @@ class Personal:
     def cards(self, me, x):
         """{abs item: ratings (community, the book and the recording on this server), is the audio here, its size, whom and what a stop list can take} for the cards on the screen"""
         out, tr = {}, self.tr()
-        marks_of = self.marks()
+        marks_of, main, hidden, voices = self.marks(), self.main_of(me), self.hidden_for(me), {}
+        for r in self.st.q('select id from items where gone=0 and abs_id is not null'):
+            if (e := self.cat and self.cat.editions.get(r['id'])) and r['id'] not in hidden:
+                voices[e['book']['id']] = voices.get(e['book']['id'], 0) + 1
         rows = self.known(me, x['items'])
         disk = {r['item']: r['s'] for r in self.st.q(f"select item,sum(size) s from files where item in ({','.join(str(i) for i, _, state in rows if state == 'audio') or 'null'}) group by item")}
         for i, abs_id, state in rows:
             e, marks = self.cat.editions[i], marks_of(i)
-            out[abs_id] = dict(book=e['book']['id'], rating=[round(x, 1) if x else None for x in marks], audio=state == 'audio', size=round(disk.get(i) or self.cat.size(e)),
+            out[abs_id] = dict(book=e['book']['id'], voices=voices.get(e['book']['id'], 1), main=main(i), rating=[round(x, 1) if x else None for x in marks], audio=state == 'audio', size=round(disk.get(i) or self.cat.size(e)),
                                narrators=[self.cat.readers[n] for n in e['reader_ids'][:5]], genres=self.genres_of(e['book'], tr))
         return out
 
@@ -191,30 +196,196 @@ class Personal:
         x = self.st.get('extras')
         return ['community'] * bool(x['ratings'] and x['community']) + ['book', 'voice'] * bool(x['ratings'] and x['own'])
 
-    def shelf(self, me, x, token):
-        """A page of the shelf in the order of a rating. Audiobookshelf itself cannot sort by it, so the whole shelf is asked for
-        on behalf of the listener, with his filters and rights, and put in order here. Without a rating - at the end, by the name."""
-        kind, q = x['type'], dict(urllib.parse.parse_qsl(x['query']))
-        by, down = q.pop('sort').partition('.')[2], q.pop('desc', '1') == '1'
-        if kind not in ('items', 'series', 'authors') or by not in ('community', 'book', 'voice') or not self.cat or not self.st.get('library_id'):
-            raise self.Fail('internal')
-        limit, page = max(0, int(q.pop('limit', 0))), max(0, int(q.pop('page', 0)))
-        q['sort'] = 'media.metadata.title' if kind == 'items' else 'name'
+    # ---------- one card for a book ----------
+    def hidden_for(self, me):
+        """Recordings that stop lists hide from this person."""
+        if not self.st.get('extras')['stops']:
+            return set()
+        return self.hidden(me['id']) | (set() if me['type'] in ('root', 'admin') else self.hidden(ALL))
+
+    def chooser(self, me):
+        """function(recording) -> sort key: of the recordings of a book the first one stands on the shelves.
+
+        What this person did himself goes first: chose it, rated its voice, listened to it. Then what the administrator
+        chose for everybody, the ratings, the language, what is on the server already, and at last the alphabet."""
+        x, E = self.st.get('extras'), self.cat.editions
+        rated = x['ratings'] and x['own']
+        mains = {(r['owner'] == ALL, r['item']) for r in self.st.q('select owner,item from mains where owner in (?,?)', me['id'], ALL)}
+        mine = {r['id']: r['value'] for r in self.st.q("select id,value from ratings where kind='voice' and user=?", me['id'])} if rated else {}
+        votes = {r['id']: r['a'] for r in self.st.q("select id,avg(value) a from ratings where kind='voice' group by id")} if rated else {}
+        general = self.narrator_ratings()
+        heard, rows = me.get('heard') or {}, self.st.q('select id,abs_id,state from items')
+        at = {r['id']: heard.get(r['abs_id'], 0) for r in rows}
+        here = {r['id'] for r in rows if r['state'] == 'audio'}
+        lang = self.language()
+
+        def of(i):
+            own, vote = mine.get(i, 0), votes.get(i)
+            if vote is None and general and (g := general(i)):
+                vote = g['average']
+            return ((False, i) not in mains, 0 < own < 5, -own, -at.get(i, 0), (True, i) not in mains,
+                    -(5 if vote is None else vote),  # without ratings it is neither good nor bad
+                    E[i]['code'].split('-')[0].lower() != lang, i not in here, ', '.join(E[i]['readers']).casefold(), i)
+        return of
+
+    def language(self):
+        try:
+            return (self.abs.status().get('language') or 'en').split('-')[0].lower()
+        except OSError:
+            return 'en'
+
+    def main(self, me, x):
+        """Make a recording the main one of its book, or take that back: for oneself (`mine`), for all listeners (`common`)."""
+        i, e = self.item(me, x['item'])
+        if x.get('common') is not None and me['type'] not in ('root', 'admin'):
+            raise self.Fail('forbidden')
+        for owner, on in ((me['id'], x.get('mine')), (ALL, x.get('common'))):
+            if on:
+                self.st.q('insert or replace into mains values (?,?,?)', owner, e['book']['id'], i)
+            elif on is not None:
+                self.st.q('delete from mains where owner=? and item=?', owner, i)
+        return dict(main=self.main_of(me)(i))
+
+    def main_of(self, me):
+        """function(recording) -> is it the main one [for this person, for everybody]"""
+        mains = {(r['owner'] == ALL, r['item']) for r in self.st.q('select owner,item from mains where owner in (?,?)', me['id'], ALL)}
+        return lambda i: [(False, i) in mains, (True, i) in mains]
+
+    def page(self, me, x, token):
+        """A list of Audiobookshelf, asked for on behalf of the listener, with his filters and rights: a shelf, the home page, search, an author.
+        Books with several recordings stand in it once, and it may be sorted by a rating, which Audiobookshelf itself cannot do.
+        Whatever is not for the module it refuses, then the web client asks Audiobookshelf itself."""
+        url = urllib.parse.urlsplit(x['path'])
+        q = dict(urllib.parse.parse_qsl(url.query))
+        m = PAGES.fullmatch(url.path)
+        lib, one = self.st.get('library_id'), self.st.get('one_card')
+        by = q.get('sort', '').partition('freeLibrary.')[2]
+        if not m or not self.cat or not lib or m[1] and m[1] != lib or me['type'] == 'guest' or not (one or by):
+            raise self.Fail('not_found')
+        kind = m[2] or 'author'
+        ids = {r['abs_id']: r['id'] for r in self.st.q('select id,abs_id from items where abs_id is not null') if r['id'] in self.cat.editions}
+        E, place = self.cat.editions, self.chooser(me) if one else None
+
+        def ask(q):
+            return self.abs.call('GET', url.path + ('?' + urllib.parse.urlencode(q) if q else ''), token, timeout=120)
+
+        def once(rows, key=lambda r: r['id'], prefer=None):
+            """The rows without the other recordings of the same books; what is left stands where the first of them stood."""
+            if not one:
+                return rows
+            best = {}
+            for r in rows:
+                if (i := ids.get(key(r))) is not None:
+                    b = E[i]['book']['id']
+                    if b not in best or place(i) < place(ids[key(best[b])]):
+                        best[b] = r
+            out, seen = [], set()
+            for r in rows:
+                i = ids.get(key(r))
+                b = i is not None and E[i]['book']['id']
+                if i is None:
+                    out.append(r)
+                elif b not in seen:
+                    seen.add(b)
+                    out.append(best[b])
+            return out
+
+        def series(row):
+            if one and row.get('books'):
+                row = dict(row, books=once(row['books']))
+                if 'numBooks' in row:
+                    row['numBooks'] = len(row['books'])
+            return row
+
+        def folded(row):
+            """A series folded into one card."""
+            c = row.get('collapsedSeries')
+            if one and c and c.get('libraryItemIds'):
+                left = once(c['libraryItemIds'], key=str)
+                row = dict(row, collapsedSeries=dict(c, libraryItemIds=left, numBooks=len(left)))
+            return row
+
+        def shelf(rows):
+            """Folded series are not books: they stay, and the books between them are thinned out."""
+            left = {id(r) for r in once([r for r in rows if not r.get('collapsedSeries')])}
+            return [folded(r) for r in rows if r.get('collapsedSeries') or id(r) in left] if one else rows
+
+        def authors(rows):
+            if not one:
+                return rows
+            hidden, books = self.hidden_for(me), {}
+            for i in ids.values():
+                if i not in hidden:
+                    for a in E[i]['book']['authors']:
+                        books.setdefault(self.cat.people[a], set()).add(E[i]['book']['id'])
+            return [dict(a, numBooks=len(books[a['name']])) if a.get('name') in books and 'numBooks' in a else a for a in rows]
+
+        if kind == 'author':
+            got = ask(q)
+            if got.get('libraryId') != lib:
+                return got
+            return dict(got, **({'libraryItems': once(got['libraryItems'])} if got.get('libraryItems') else {}),
+                        **({'series': [dict(s, items=once(s['items'])) if s.get('items') else s for s in got['series']]} if got.get('series') else {}))
+        if kind == 'search':
+            limit = int(q.get('limit') or 12)
+            got = ask(dict(q, limit=limit * 4))
+            for name, rows in got.items():
+                if isinstance(rows, list):
+                    rows = once(rows, lambda r: r['libraryItem']['id']) if name == 'book' else authors(rows) if name == 'authors' \
+                        else [dict(r, books=once(r['books'])) if r.get('books') else r for r in rows] if name == 'series' else rows
+                    got[name] = rows[:limit]
+            return got
+        if kind == 'personalized':
+            limit = int(q.get('limit') or 10)
+            got = ask(dict(q, limit=limit * 4))
+            for s in got:
+                rows = s['entities']
+                if s['type'] == 'book' and s['id'] not in ('continue-listening', 'continue-reading', 'listen-again', 'read-again'):
+                    rows = once(rows)
+                s['entities'] = ([series(r) for r in rows] if s['type'] == 'series' else authors(rows) if s['type'] == 'authors' else rows)[:limit]
+            return got
+        if not by and kind != 'items':
+            got = ask(q)
+            for name in ('results', 'authors'):
+                if isinstance(got.get(name), list):
+                    got[name] = [series(r) for r in got[name]] if kind == 'series' else authors(got[name])
+            return got
+        if not by and q.get('filter') == 'issues':  # here every recording matters
+            raise self.Fail('not_found')
+        # Audiobookshelf gives pages of recordings, so the whole shelf is asked for and the pages are made here
+        limit, number, down = max(0, int(q.pop('limit', 0))), max(0, int(q.pop('page', 0))), q.get('desc', '1' if by else '0') == '1'
+        if by:
+            if by not in ('community', 'book', 'voice'):
+                raise self.Fail('internal')
+            q.pop('desc', None)
+            q['sort'] = 'media.metadata.title' if kind == 'items' else 'name'
         if kind == 'series':
             q['limit'] = 1000000  # for series no limit means none of them
         key, now = (me['id'], kind, json.dumps(q, sort_keys=True)), time.time()
         kept = self.shelves.get(key)
         if not kept or kept[0] < now - 10:  # the next pages of the same shelf come within seconds
-            got = self.abs.call('GET', f"/api/libraries/{self.st.get('library_id')}/{kind}?{urllib.parse.urlencode(q)}", token, timeout=120)
+            got = ask(q)
             for k in [k for k, v in self.shelves.items() if v[0] < now - 10]:
                 self.shelves.pop(k, None)
-            kept = self.shelves[key] = (now, got.get('results') or got.get('authors') or [])
-        rows, place = kept[1], ('community', 'book', 'voice').index(by)
+            kept = self.shelves[key] = (now, got)
+        got = kept[1]
+        rows = got.get('results') or got.get('authors') or []
+        if kind == 'items' and (hidden := self.hidden_for(me)):  # just hidden, and the kept shelf does not know it yet
+            rows = [r for r in rows if r.get('collapsedSeries') or ids.get(r['id']) not in hidden]
+        rows = [series(r) for r in rows] if kind == 'series' else authors(rows) if kind == 'authors' else shelf(rows)
+        if by:
+            rows = self.sorted_by(me, kind, by, down, rows, ids)
+        return dict({k: v for k, v in got.items() if k not in ('results', 'authors')}, total=len(rows), limit=limit, page=number,
+                    results=rows[number * limit:(number + 1) * limit] if limit else rows)
+
+    def sorted_by(self, me, kind, by, down, rows, ids):
+        """In the order of a rating; without one - at the end, by the name."""
+        place = ('community', 'book', 'voice').index(by)
         if kind == 'authors':
             marks = self.authors(me)
             value = lambda a: (marks.get(a['name']) or (None, None))[min(place, 1)]  # noqa: E731
         else:
-            ids, marks_of = {r['abs_id']: r['id'] for r in self.st.q('select id,abs_id from items where abs_id is not null') if r['id'] in self.cat.editions}, self.marks()
+            marks_of = self.marks()
 
             def value(row):
                 books = [b['id'] for b in row.get('books') or []] if kind == 'series' else (row.get('collapsedSeries') or {}).get('libraryItemIds') or [row['id']]
@@ -224,8 +395,7 @@ class Personal:
                         votes[i if by == 'voice' else self.cat.editions[i]['book']['id']] = round(m, 1)
                 return round(sum(votes.values()) / len(votes) + 1e-9, 1) if votes else None  # the number on the card
         order = sorted(((value(r), r) for r in rows), key=lambda p: (p[0] is None, (-p[0] if down else p[0]) if p[0] is not None else 0))
-        out = [r for _, r in order]
-        return dict(results=out[page * limit:(page + 1) * limit] if limit else out, total=len(out))
+        return [r for _, r in order]
 
     def active(self, me):
         """For the labels on the cards: what is being downloaded now, and what this person may do."""
@@ -234,7 +404,7 @@ class Personal:
         rows = self.st.q(f"select id,abs_id,asked_by from items where id in ({','.join(map(str, [*now, *waiting])) or 'null'})")
         ids = {r['id']: r['abs_id'] for r in rows}
         x, here = self.st.get('extras'), self.st.q("select group_concat(id) i from (select id from items where state='audio' order by id)")[0]['i'] or ''
-        return dict(library_id=self.st.get('library_id'), admin=me['type'] in ('root', 'admin'), can_cancel=[r['abs_id'] for r in rows if self.may_cancel(me, r['asked_by'])], ratings=bool(x['ratings'] and (x['community'] or x['own'])),
+        return dict(library_id=self.st.get('library_id'), admin=me['type'] in ('root', 'admin'), one_card=self.st.get('one_card') and me['type'] != 'guest', can_cancel=[r['abs_id'] for r in rows if self.may_cancel(me, r['asked_by'])], ratings=bool(x['ratings'] and (x['community'] or x['own'])),
                     stops=self.may_list(me)[0] and me['id'] not in self.blocked, stops_common=self.may_list(me)[1], sorts=self.sorts(), can_download=self.may_download(me), can_remove=self.may_remove(me),
                     version=zlib.crc32(here.encode()),  # changes together with the set of downloaded books
                     queue=[ids[i] for i in waiting if i in ids],

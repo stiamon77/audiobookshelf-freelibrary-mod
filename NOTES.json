@@ -1,6 +1,6 @@
 {
-  "0.8.3": {
-    "en": "The narrator and the genres are back in the stop list form, next to the author and the book. The form stays inside a low screen.",
-    "ru": "В форму стоп-листа вернулись чтец и жанры, рядом с автором и книгой. На невысоком экране форма целиком остаётся на виду. Список чтецов на карточке называется «Другая озвучка»."
+  "0.9.0": {
+    "en": "One card for a book: its other recordings are in the list that opens when you point at the card. Which recording stands on the shelf depends on what you listened to and how you rated it, or choose it yourself with a pin. The cover shows how many recordings there are.",
+    "ru": "Одна карточка на книгу: остальные озвучки в списке, который открывается при наведении. Какая озвучка стоит на полке, зависит от того, что вы слушали и как оценили; выбрать самому можно булавкой. На обложке видно, сколько озвучек у книги."
   }
 }

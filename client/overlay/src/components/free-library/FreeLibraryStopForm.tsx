@@ -7,6 +7,7 @@ import { autoUpdate, flip, offset, shift, useFloating } from '@floating-ui/react
 import { type RefObject, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { HideKind } from './api'
+import Tick from './Tick'
 
 /** One thing to tick. The lists of a menu carry it as the data of their items, so all the values are text. */
 export interface StopChoice {
@@ -118,19 +119,7 @@ export default function FreeLibraryStopForm({ choices, busy = false, focus = fal
                 {t(common ? 'FreeLibraryFromAll' : 'FreeLibraryFromMe')}
               </p>
               {group.map((choice) => (
-                <label
-                  key={key(choice)}
-                  className="hover:bg-foreground/5 text-foreground flex cursor-pointer items-center gap-2 px-2 py-1.5 pointer-coarse:py-2.5"
-                >
-                  <input type="checkbox" checked={ticked.has(key(choice))} onChange={() => toggle(choice)} className="peer sr-only" />
-                  <span
-                    aria-hidden="true"
-                    className="border-foreground-muted peer-checked:border-success peer-focus-visible:outline-foreground flex h-4 w-4 shrink-0 items-center justify-center rounded-full border peer-focus-visible:outline-1 peer-focus-visible:outline-offset-2 peer-checked:[&>span]:scale-100"
-                  >
-                    <span className="bg-success h-2 w-2 scale-0 rounded-full" />
-                  </span>
-                  {choice.text}
-                </label>
+                <Tick key={key(choice)} text={choice.text} checked={ticked.has(key(choice))} onChange={() => toggle(choice)} />
               ))}
             </div>
           )
