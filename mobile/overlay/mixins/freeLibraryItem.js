@@ -57,13 +57,14 @@ export default {
       this.flLibrary = await this.$freeLibrary.library()
       if (!this.flLibrary) return
       await this.flRefresh()
-      if (!this.fl) return
+      if (!this.fl || this._isDestroyed) return // the page may be closed already: nobody would stop the timer
       this.flLoadVoices()
       if (!this.flTimer) this.flTimer = setInterval(() => !document.hidden && this.flStub && !this.flBusy && this.flRefresh(), POLL_MS)
     },
     async flRefresh() {
       const wasAway = this.flStub
       this.fl = await this.$freeLibrary.item(this.serverLibraryItemId).catch(() => this.fl)
+      if (this._isDestroyed) return
       if (wasAway && this.fl?.state === 'audio' && !this.isLocal) this.loadServerLibraryItem() // real tracks instead of silence
     },
     async flLoadVoices() {

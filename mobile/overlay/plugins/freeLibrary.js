@@ -80,8 +80,9 @@ export default function ({ app, store }) {
         asked[id] = Date.now()
       })
       asking = null
-      const cards = (await freeLibrary.library()) ? await ask('POST', 'cards', { items }).catch(() => ({})) : {}
-      if (Object.keys(cards).length) state.cards = { ...state.cards, ...cards }
+      const cards = (await freeLibrary.library()) ? await ask('POST', 'cards', { items }).catch(() => null) : null
+      if (cards) state.cards = { ...state.cards, ...cards }
+      else items.forEach((id) => delete asked[id]) // no answer: the next card that shows the book asks again
       want([])
     }, 40)
   }
@@ -181,7 +182,11 @@ export default function ({ app, store }) {
     },
     item: (id) => ask('GET', `item?id=${encodeURIComponent(id)}&lang=${lang()}`),
     voices: (id) => ask('GET', `voices?item=${encodeURIComponent(id)}`),
-    cards: (items) => ask('POST', 'cards', { items }),
+    async cards(items) {
+      const cards = {}
+      for (let i = 0; i < items.length; i += 200) Object.assign(cards, await ask('POST', 'cards', { items: items.slice(i, i + 200) }))
+      return cards
+    },
     async rate(item, kind, value) {
       const info = await ask('POST', 'rate', { item, kind, value, lang: Vue.prototype.$languageCodes.current })
       forget()

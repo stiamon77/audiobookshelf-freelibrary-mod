@@ -1,4 +1,4 @@
-**New:** the app tells you about a new version. A window opens with what is new and "Install"; a notification comes when the app is closed; the menu button has a yellow dot. If installing is not allowed yet, the window asks for it and goes on by itself.
+**Fixed:** the page of a book left quickly went on asking the server in the background; marks on covers come back sooner after a lost connection.
 
 ## About the app
 
@@ -8,7 +8,7 @@ Install: download the `.apk` on the phone and open it. Android asks once for the
 
 ---
 
-**Новое:** приложение сообщает о новых версиях. При открытии появляется окно: что нового и кнопка «Установить». Если приложение закрыто, приходит уведомление, а на кнопке меню горит жёлтая точка. Разрешение на установку окно спросит само и продолжит.
+**Исправлено:** быстро закрытая страница книги продолжала в фоне опрашивать сервер; после обрыва связи значки на обложках возвращаются быстрее.
 
 ## О приложении
 

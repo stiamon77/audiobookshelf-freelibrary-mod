@@ -1,4 +1,8 @@
 {
+  "0.11.5": {
+    "en": "Fixed: after a download the stand-in could stay in the book as one more track, and the book looked twice as long. Books that have it are put right by themselves within a few minutes after the update. The module also copes with files deleted by hand and with a power cut in the middle of a download.",
+    "ru": "Исправлено: после загрузки в книге могла остаться лишняя дорожка-заглушка, и книга казалась вдвое длиннее. Такие книги исправятся сами в первые минуты после обновления. Ещё модуль теперь сам разбирается с файлами, удалёнными вручную, и с обрывом загрузки при отключении питания."
+  },
   "0.11.4": {
     "en": "The icon of the module also stands in the heading of its page.",
     "ru": "Значок модуля теперь и в заголовке его страницы."

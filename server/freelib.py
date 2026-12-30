@@ -134,6 +134,7 @@ DEFAULTS = {
     'own_seen': '',  # books that people have put into the folder themselves, as of the last scan
     'nested_series': True,  # a series that is part of another one stands inside it
     'key_id': None, 'work_key': None, 'made_keys': None, 'stop_tags': {},
+    'unfinished': None,  # the book whose files are being changed right now, see settle()
     'stub_voice': None, 'module_auto': True, 'done': [], 'uploaded': 0,
 }
 
@@ -229,6 +230,7 @@ class Module(Personal, Own):
         self.wake, self.due = threading.Event(), threading.Event()
         self.texts_due, self.blocked, self.applying = set(), set(), False
         self.p2p, self.p2p_error, self.counted, self.next_byte = None, None, {}, 0
+        self.counting, self.settle_at, self.settler = threading.Lock(), 0, None
         self.write_auto()
         x = self.st.get('extras')
         if not x['stops'] and (x['stops_own'] or x['stops_common']):  # switched off in an earlier version, which had one switch for both
@@ -260,6 +262,7 @@ class Module(Personal, Own):
         return self.locales.get(lang.lower()) or self.locales.get(lang.split('-')[0].lower()) or self.locales['en']
 
     def start(self):
+        self.clear_aside()
         self.start_p2p()
         for f in (self.job_loop, self.download_loop, self.tick_loop, self.share_loop, self.personal_loop):
             threading.Thread(target=f, daemon=True, name=f.__name__).start()
@@ -930,6 +933,8 @@ class Module(Personal, Own):
             if self.st.get('path'):
                 shutil.rmtree(os.path.join(self.st.get('path'), MARK, str(i)), ignore_errors=True)
             self.loading.pop(i, None)
+            if self.st.get('unfinished') == i:
+                self.settle_at = 0
             self.wake.set()
 
     def obtain(self, i, e):
@@ -951,18 +956,21 @@ class Module(Personal, Own):
             row = self.st.q('select abs_id from items where id=?', i)
             if self.quit() or not row or not os.path.isdir(d):  # cancelled, or removed from the choice meanwhile
                 raise InterruptedError
+            self.st.set('unfinished', i)
             for f in files:
                 os.replace(f.pop('path'), os.path.join(d, f['name']))
             self.st.q('delete from files where item=?', i)
             for n, f in enumerate(files):
                 self.st.q('insert into files values (?,?,?,?,?,?)', i, n, f['name'], f['title'], f['sec'], f['size'])
             if os.path.exists(os.path.join(d, STUB)):
-                os.remove(os.path.join(d, STUB))
+                os.replace(os.path.join(d, STUB), os.path.join(tmp, STUB))  # deleted after the scan, see aside()
             for torrent, numbers, edges in shares:  # what came from archive.org is picked up by share_loop
                 self.p2p.library = self.st.get('path')
                 self.p2p.add(i, torrent, numbers, edges)
             self.write_meta(i, self.tr())
             self.api('POST', f"/api/items/{row[0]['abs_id']}/scan", timeout=600)
+            self.st.q("update items set state='audio' where id=?", i)
+            self.st.set('unfinished', None)
         return how
 
     # ---------- p2p ----------
@@ -1004,7 +1012,11 @@ class Module(Personal, Own):
                         if self.stopping:
                             return
                         if r['id'] not in known:
-                            self.share(r['id'])
+                            try:
+                                self.share(r['id'])
+                            except OSError as x:  # the others are shared all the same
+                                log.warning('%s: not shared: %s', r['id'], x)
+                                self.settle_at = min(self.settle_at, time.time() + 300)
                     self.count_uploads()
             except Exception:
                 log.exception('share')
@@ -1033,13 +1045,14 @@ class Module(Personal, Own):
 
     def count_uploads(self):
         """libtorrent counts from its own start; the total over all time is kept here."""
-        rows, total = self.p2p.view()
-        for i, r in rows.items():
-            new = r['uploaded'] - self.counted.get(i, 0)
-            if new > 0:
-                self.st.q('update items set uploaded=uploaded+? where id=?', new, i)
-                self.st.set('uploaded', self.st.get('uploaded') + new)
-            self.counted[i] = r['uploaded']
+        with self.counting:  # the page and the sharing ask at the same time
+            rows, total = self.p2p.view()
+            for i, r in rows.items():
+                new = r['uploaded'] - self.counted.get(i, 0)
+                if new > 0:
+                    self.st.q('update items set uploaded=uploaded+? where id=?', new, i)
+                    self.st.set('uploaded', self.st.get('uploaded') + new)
+                self.counted[i] = r['uploaded']
         return rows, total
 
     def set_p2p(self, x):
@@ -1285,16 +1298,146 @@ class Module(Personal, Own):
         if not self.cat or i not in self.cat.editions:
             return
         with self.busy:
-            self.unshare(i)
-            self.put_stub(i)
-            for f in self.st.q('select name from files where item=?', i):
-                try:
-                    os.remove(os.path.join(self.dir(i), f['name']))
-                except FileNotFoundError:
-                    pass
-            self.st.q("update items set state='stub',evicted=1,asked=null where id=?", i)
-            self.api('POST', f"/api/items/{r['abs_id']}/scan", timeout=600)
+            self.to_stub(i, r['abs_id'])
         log.info('%s: audio removed', i)
+
+    def to_stub(self, i, abs_id):
+        """The stand-in instead of the audio. Call it with `busy` held."""
+        self.st.set('unfinished', i)
+        self.unshare(i)
+        self.put_stub(i)
+        try:
+            self.aside(i, [f['name'] for f in self.st.q('select name from files where item=?', i)])
+            self.st.q("update items set state='stub',evicted=1,asked=null where id=?", i)
+            self.api('POST', f'/api/items/{abs_id}/scan', timeout=600)
+        finally:
+            shutil.rmtree(self.aside(i), ignore_errors=True)
+        self.st.set('unfinished', None)
+
+    # ---------- files and what Audiobookshelf knows of them ----------
+    def aside(self, i, names=()):
+        """Move files of a book out of its folder; they are deleted only after the scan. Audiobookshelf recognizes a file by its path
+        and then by its inode number, and a disk gives the number of a deleted file to the next new one: metadata.json, written
+        right after the stand-in was deleted, was taken for it, and the stand-in stayed in the book as one more track."""
+        folder = os.path.join(self.st.get('path'), MARK, str(i))
+        if names:
+            os.makedirs(folder, exist_ok=True)
+        for name in names:
+            try:
+                os.replace(os.path.join(self.dir(i), name), os.path.join(folder, name))
+            except FileNotFoundError:
+                pass
+        return folder
+
+    def clear_aside(self):
+        """Parts of downloads that were interrupted by a restart"""
+        mark = os.path.join(self.st.get('path'), MARK)
+        if self.st.get('path') and os.path.isdir(mark):
+            for name in os.listdir(mark):
+                if name.isdigit():
+                    shutil.rmtree(os.path.join(mark, name), ignore_errors=True)
+
+    def settle(self):
+        """Do the notes of the module, the disk and Audiobookshelf agree? They may not after a power cut in the middle of a change,
+        when files were deleted by hand, and after the versions before 0.11.5, which could leave the stand-in among the tracks."""
+        if not self.cat or not os.path.isdir(os.path.join(self.st.get('path') or '/nowhere', MARK)):
+            return
+        lib = self.st.get('library_id')
+        known = {x['id']: x['media'].get('numAudioFiles') for x in self.api('GET', f'/api/libraries/{lib}/items?limit=0&minified=1', timeout=600)['results']}
+        for r in self.st.q('select id,abs_id from items where abs_id is not null order by id'):
+            if self.stopping:
+                return
+            i = r['id']
+            if r['abs_id'] in known and i in self.cat.editions and i not in self.loading:
+                try:
+                    self.settle_one(i, r['abs_id'], known[r['abs_id']])
+                except (OSError, Fail) as x:
+                    log.warning('%s: files could not be put in order: %s', i, x)
+        if self.st.get('unfinished') and not self.st.q('select 1 from items where id=?', self.st.get('unfinished')):
+            self.st.set('unfinished', None)
+
+    def settle_one(self, i, abs_id, count):
+        with self.busy:
+            row, d = self.st.q('select state from items where id=?', i), self.dir(i)
+            if not row or i in self.loading or not os.path.isdir(d):
+                return
+            files = self.st.q('select name,size from files where item=? order by n', i)
+
+            def there(name, size=None):
+                path = os.path.join(d, name)
+                return os.path.isfile(path) and (size is None or os.path.getsize(path) == size)
+            whole, stub = bool(files) and all(there(f['name'], f['size']) for f in files), there(STUB)
+            state, open_ = row[0]['state'], self.st.get('unfinished') == i
+            if whole and (state == 'audio' or open_ or not stub):
+                now = 'audio'
+            else:
+                now = 'stub'
+            names = [f['name'] for f in files] if now == 'audio' else [STUB]
+            if now == state and stub == (now == 'stub') and count in (len(names), None) and not open_:
+                return
+            # an audio file that somebody has put beside ours stays; what an interrupted download has left does not
+            ours = {STUB, *(f['name'] for f in files)} | {n for n in os.listdir(d) if open_ and re.fullmatch(r'\d{3,}\.\w+', n)}
+            log.info('%s: putting in order (%s, files: %s, stand-in: %s, tracks in Audiobookshelf: %s)', i, state, whole, stub, count)
+            if now == 'stub' and (state != 'stub' or not stub):
+                self.to_stub(i, abs_id)
+            else:
+                self.st.set('unfinished', i)
+                try:
+                    if now == 'audio' and stub:
+                        self.aside(i, [STUB])
+                    self.api('POST', f'/api/items/{abs_id}/scan', timeout=600)
+                finally:
+                    shutil.rmtree(self.aside(i), ignore_errors=True)
+                self.st.q('update items set state=?,asked=null,error=null where id=?', now, i)
+            self.settle_tracks(i, abs_id, names, ours)
+            self.st.set('unfinished', None)
+
+    def settle_tracks(self, i, abs_id, names, ours):
+        """Audiobookshelf forgets a track only when its file disappears, so the ones too many get a file and lose it again."""
+        def scan():
+            self.api('POST', f'/api/items/{abs_id}/scan', timeout=600)
+
+        def tracks():
+            return [a['metadata']['filename'] for a in self.api('GET', f'/api/items/{abs_id}?expanded=1')['media']['audioFiles']]
+        have, d = tracks(), self.dir(i)
+        names = names + [n for n in dict.fromkeys(have) if n not in names and n not in ours and os.path.exists(os.path.join(d, n))]
+        if sorted(have) == sorted(names):
+            return
+        extra, twice = set(have) - set(names), {n for n in names if have.count(n) > 1}
+        try:
+            for n in extra:
+                if os.path.basename(n) == n and not os.path.exists(os.path.join(d, n)):
+                    write_stub(os.path.join(d, n), 60)
+            if extra:
+                scan()
+            self.aside(i, [*extra, *twice])
+            scan()
+            for n in twice:
+                os.replace(os.path.join(self.aside(i), n), os.path.join(d, n))
+            if twice or set(names) - set(have):
+                scan()
+        finally:
+            for n in twice:  # whatever happens, the audio goes back
+                if not os.path.exists(os.path.join(d, n)) and os.path.exists(os.path.join(self.aside(i), n)):
+                    os.replace(os.path.join(self.aside(i), n), os.path.join(d, n))
+            shutil.rmtree(self.aside(i), ignore_errors=True)
+        if sorted(tracks()) != sorted(names):
+            log.warning('%s: Audiobookshelf still has other tracks: %s', i, tracks())
+
+    def watch_files(self):
+        """After the start, then every six hours; sooner when a change of files has failed."""
+        if time.time() < self.settle_at or self.settler and self.settler.is_alive():
+            return
+        self.settle_at = time.time() + 6 * 3600
+
+        def work():
+            try:
+                self.settle()
+            except Exception as x:
+                log.warning('files: %s', x, exc_info=not isinstance(x, (Fail, OSError)))
+                self.settle_at = time.time() + 600
+        self.settler = threading.Thread(target=work, daemon=True, name='settle')
+        self.settler.start()
 
     # ---------- watch ----------
     def tick_loop(self):
@@ -1317,6 +1460,7 @@ class Module(Personal, Own):
                 if time.time() - last_space > 60:
                     last_space = time.time()
                     self.watch_own()
+                    self.watch_files()
                     if dl['space'] and self.free() < self.floor():
                         self.make_room(self.floor())
                     if (voice := self.stub_voice()) != self.st.get('stub_voice'):
@@ -1509,8 +1653,11 @@ def handler(mod):
             if until < time.time():
                 try:
                     me = mod.abs.call('GET', '/api/me', token, timeout=15)
-                except urllib.error.HTTPError:
-                    self.reply(401, {'error': 'unauthorized'})
+                except urllib.error.HTTPError as x:
+                    if x.code in (401, 403, 404):
+                        self.reply(401, {'error': 'unauthorized'})
+                    else:  # it is starting, or has an error of its own: nobody has to sign in again
+                        self.reply(503, {'error': 'abs_down'})
                     return None
                 except OSError:
                     self.reply(503, {'error': 'abs_down'})

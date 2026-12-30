@@ -159,7 +159,7 @@ class Personal:
         names = tr.get('genres', {})
         return [(g, names.get(self.whole.genre_names[g], self.whole.genre_names[g])) for g in dict.fromkeys(g for link in b['links'] for g in reversed(link) if g)]
 
-    def known(self, me, abs_ids, limit=200):
+    def known(self, me, abs_ids, limit=5000):
         """[(recording, abs item, state)] of the asked items that belong to the module"""
         p = me.get('permissions') or {}
         mine = p.get('accessAllLibraries') or self.st.get('library_id') in (me.get('librariesAccessible') or p.get('librariesAccessible') or [])
@@ -930,6 +930,7 @@ class Personal:
                 if not self.st.get('key') or not self.st.get('library_id') or not self.cat or not self.supported():
                     time.sleep(5)
                     continue
+                due = due or self.due.is_set()
                 self.applying = due
                 self.due.clear()
                 books, self.texts_due = self.texts_due, set()
