@@ -167,7 +167,7 @@ def settled():
 settled()
 text = call('GET', f'/api/items/{item}', token=token)['media']['metadata']['description']
 ok('the average is in the description', '8.0' in text or '8,0' in text, text)
-ok('icons and ratings for the cards', page('my/cards', {'items': [item, 'none']}) == {item: {'book': 1, 'rating': [None, 8.0, None], 'audio': False, 'size': info['size']}}, page('my/cards', {'items': [item]}))
+ok('icons and ratings for the cards', page('my/cards', {'items': [item, 'none']}) == {item: {'book': 1, 'rating': [None, 8.0, None], 'audio': False, 'size': info['size'], 'narrators': [], 'genres': [[2, 'Short tales'], [1, 'Tales']]}}, page('my/cards', {'items': [item]}))
 ok('the average of an author', page('my/authors').get('Ann Author') == [None, 8.0], page('my/authors'))
 note = page('my/version')
 ok('the version line', note['version'] == page('state')['module']['version'] and note['servers'], note)
@@ -180,6 +180,11 @@ ok('the common list hides from listeners, the own one from the owner', (visible(
 ok('the module still sees everything', page('state')['counts']['n'] == 2)
 page('my/stop', {'kind': 'book', 'id': 1, 'on': False, 'common': True})
 page('my/stop', {'kind': 'genre', 'id': 3, 'on': False, 'common': False})
+settled()
+page('my/hide', {'items': [item], 'kinds': ['genre:2'], 'common': [False]})
+settled()
+ok('the form puts a genre on the list', [(x['kind'], x['id']) for x in page('my/stops')['mine']] == [('genre', 2)] and visible(token) == 1, page('my/stops')['mine'])
+page('my/stop', {'kind': 'genre', 'id': 2, 'on': False, 'common': False})
 settled()
 ok('and everything comes back', (visible(listener), visible(token)) == (2, 2))
 page('my/stop', {'kind': 'author', 'id': 1, 'on': True, 'common': True})  # left on: removing the module must undo it
