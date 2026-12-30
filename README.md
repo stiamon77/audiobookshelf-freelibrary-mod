@@ -1,88 +1,151 @@
-# Free Library for Audiobookshelf / Свободная библиотека для Audiobookshelf
+# Free Library for Audiobookshelf
 
-[English](#english) · [Русский](#русский)
+[Русская версия](README.ru.md) · [Releases](../../releases/latest) · [Report a problem](../../issues)
 
-## English
+A module for [Audiobookshelf](https://github.com/advplyr/audiobookshelf). You connect a catalog of freely available audiobooks, choose what you like, and get an ordinary library with cards, series, narrators and ratings. The audio is downloaded when you need it: everything at once, or a book at a time when you press Play.
 
-Adds a **Free Library** section to the Audiobookshelf settings. You connect a catalog of freely available audiobooks, choose genres, subgenres, authors and books, and get a library with cards. The audio is downloaded when you want it: all at once, or when you press Play.
+![Home page: the list of recordings opens on a card](docs/home-en.jpg)
 
-Requirements: Audiobookshelf installed from the deb package (systemd), the version listed in `manifest.json`; Python 3.9+. Docker is not supported yet.
+> **The module contains no books and no catalog.** You give it a link to a catalog or upload a file ([format](#the-catalog)). It is meant for works that may be shared freely. This is an independent project, not a part of Audiobookshelf.
 
-    curl -fsSLO https://github.com/stiamon77/audiobookshelf-freelibrary-mod/releases/latest/download/install.sh
-    sudo bash install.sh                   # install or repair
-    sudo abs-free-library status           # what is installed
-    sudo abs-free-library update           # update now
-    sudo abs-free-library uninstall        # remove; the library and books stay
-    sudo abs-free-library uninstall --everything   # delete also the library, the downloaded books and the settings
+## Contents
 
-From Windows over SSH: `windows/install.cmd root@server`.
+[Features](#features) · [Requirements](#requirements) · [Installation](#installation) · [Commands](#commands) · [Browser and phone](#what-works-in-the-browser-and-in-the-phone-app) · [How it works](#how-it-works) · [The catalog](#the-catalog) · [Development](#development)
 
-How it works:
+## Features
 
-- `server/` is a small service on 127.0.0.1:13379. It runs as the `audiobookshelf` user, talks to the server through its API and never opens `absdatabase.sqlite`.
-- `client/` is the settings page. Audiobookshelf has no plugins, so the page is built into a copy of the official web client of exactly the same release. The stock client stays in place: if the versions do not match, the server starts with it.
-- `system/` holds the systemd units and the updater. It checks for a new build every 6 hours, after every Audiobookshelf update and when you press the button. Builds are signed; a build that does not start is rolled back.
-- Books taken by a magnet link get names like 001.mp3 on the disk and are shared further under the same hash; other files of the torrent are left out.
-- A book without audio is a file of the right length that says in a voice (Russian or English, as Audiobookshelf is set) that the book is on its way, so Audiobookshelf shows it and keeps the listening position when the real audio arrives.
+### A library from a catalog
 
-Downloads and sharing: books come from peers (libtorrent) or from archive.org. A downloaded book is shared for as long as it stays on the disk. The page shows what is being downloaded, how much is left, who is connected, and has speed limits.
+- Setup in seven steps in the Audiobookshelf settings: key, catalog, folder, choice of books, downloads, and so on. Each step can be changed later.
+- Choose by recording language, genre, subgenre, author or single book. You see how many books it makes and how much space they take.
+- With a link, the catalog is checked every 6 hours, and new books of the chosen genres are added by themselves. With a file, upload a newer one.
+- Your own corrections in the cards are not overwritten by catalog updates.
 
-Ratings and stop lists: everyone rates a book and a recording on the book page; the server average goes into the description, so every app shows it. A stop list hides genres, authors, narrators and books from its owner; administrators also have a common list for all listeners. It works through Audiobookshelf's own permissions: hidden books carry a tag that the listener may not see, so it holds in the mobile app too. When the owner of the API key hides something, the module creates a service user `free-library` to keep seeing all books. Removing the module makes everything visible again and deletes the API key it created.
+### Downloads on demand
 
-Several recordings of a book: on the shelves the book has one card, with the number of its recordings on the cover; point at the card to see them all. Which one stands on the shelf: the one the listener pinned; the one whose voice he rated best; the one he listened to last; the one the administrator pinned for everybody; then by ratings, language, downloaded files and the alphabet. This works in the web client; the mobile app shows every recording. It can be switched off in the settings.
+- Three ways: all chosen books, only when somebody starts listening, or by hand with the **Download book** button.
+- A book that is not downloaded yet already has a card with the right length. Press Play, and a voice asks to wait (in English or Russian). The listening position is kept when the real files arrive.
+- Everybody except guests may download. Files are deleted only by administrators, and never while somebody is listening.
+- The module watches the free space: when it runs low, it removes the files of finished books first. The card, ratings and position stay.
+- Covers show whether the files are on the server and how far a download is. Several books can be selected and handled together.
 
-Series inside series: Audiobookshelf keeps all series in one flat list. The module puts them back into each other as in the catalog: the shelf shows the outermost series with the number of the series inside, the page of a series shows them as a folding tree, and the book page shows the whole path. This works in the web client and can be switched off in the settings.
+### Several recordings of a book
 
-Privacy: connections are always encrypted, plain ones are refused; only TCP; trackers over https only; local discovery is off; DHT works only inside a VPN or when you switch it on; the program does not name itself. An observer can still see that the server talks to many addresses. Only a VPN hides that: choose its interface on the page and sharing never goes around it. If the VPN disconnects, sharing stops.
+- A book has one card, and the cover shows how many recordings there are. Point at the card to see all of them with narrator, length and rating, and play any at once.
+- Pin the recording you want on the shelf. The administrator can choose one for everybody; your own choice goes first.
+- Without a pin, the module decides by itself: what you rated well, what you listened to, the choice of the administrator, ratings, language, downloaded files.
 
-`sudo abs-free-library export` prints SQL with the files and magnet links of shared books for the keeper of the catalog.
+![Page of a book: other recordings, ratings, the path through the series](docs/book-en.jpg)
 
-Catalog: an SQLite file, optionally gzipped. The tables the module reads are listed in `server/catalog.py` (`NEEDED`). The `meta` table must have `format` = 1, `source_id` and `version`. Never change ids after publishing.
+### Series inside series
 
-Translations: `client/locales/*.json` (page) and `server/locales/*.json` (texts written into books). The language follows Audiobookshelf; missing languages fall back to English.
+- Audiobookshelf keeps all series in one flat list. The module puts them into each other as in the catalog.
+- The shelf shows only the outermost series, with the number of the series inside. A series opens as a folding tree, and the pages of authors look the same.
+- The page of a book shows the whole path down to its number.
 
-Releases are built by GitHub (`.github/workflows/release.yml`): every 6 hours it looks for a new Audiobookshelf, builds the client, installs the official package and the module on a clean machine and walks through the whole setup (`ci/check.py`). Only if everything passes is the release signed and published. If Audiobookshelf changed too much, nothing is published and an issue is opened; servers keep running with the stock client. For a new module version change `VERSION` and add a line to `NOTES.json`.
+![A series with others inside](docs/series-en.jpg)
 
-License: GPL-3.0, like Audiobookshelf.
+### Ratings
 
-## Русский
+- Community ratings come from the catalog. Every listener also rates books and recordings separately, from 1 to 10.
+- Narrators get a general rating from all their recordings; series and authors get the average of their books.
+- Shelves, series and authors can be sorted by rating.
+- Ratings are also written into the description, and tags such as "Rating 8+" work as a filter, so other apps see them too.
 
-Добавляет в настройки Audiobookshelf раздел **Free Library**. Вы подключаете базу свободных аудиокниг, выбираете жанры, поджанры, авторов и произведения и получаете библиотеку с карточками. Файлы книг скачиваются, когда нужно: сразу все или когда нажали «Слушать».
+### Stop lists
 
-Нужно: Audiobookshelf из пакета deb (systemd) той версии, что указана в `manifest.json`; Python 3.9 или новее. Docker пока не поддерживается.
+- Hide a book, an author, a narrator or a genre. Every listener has a list of his own, and administrators also have a common one for all listeners.
+- Hidden books disappear from shelves, search and lists. It works through Audiobookshelf's own permissions, not only on the page.
+- Add from the menu of a card, from the page of a book or for several selected books. Bring back on the **Stop list** page of your account.
 
-    curl -fsSLO https://github.com/stiamon77/audiobookshelf-freelibrary-mod/releases/latest/download/install.sh
-    sudo bash install.sh                   # установить или починить
-    sudo abs-free-library status           # что установлено
-    sudo abs-free-library update           # обновить сейчас
-    sudo abs-free-library uninstall        # удалить; библиотека и книги останутся
-    sudo abs-free-library uninstall --everything   # удалить и библиотеку, и скачанные книги, и настройки
+![Adding to a stop list](docs/stoplist-en.jpg)
 
-С Windows по SSH: `windows/install.cmd root@сервер`.
+### Sharing and privacy
 
-Как устроено:
+- Books come from other servers (BitTorrent, magnet links) or from archive.org. Downloaded books are shared while they stay on the disk.
+- On the disk files get plain names such as `001.mp3`, but they are still shared under the original torrent, without its extra files.
+- The monitor shows what is downloading, queued and shared, with speed and peers. You can limit the speed and the number of books at once.
+- Connections are always encrypted, trackers are asked over https only, and the program does not name itself. DHT is on only inside a VPN or when you switch it on.
+- Choose a VPN interface, and sharing uses nothing else. If the VPN goes down, sharing stops. A SOCKS5 proxy is supported too.
 
-- `server/` — небольшая служба на 127.0.0.1:13379. Работает от пользователя `audiobookshelf`, общается с сервером через его API и не открывает `absdatabase.sqlite`.
-- `client/` — страница настроек. Плагинов в Audiobookshelf нет, поэтому страница встроена в копию официального веб-клиента той же версии. Штатный клиент остаётся на месте: если версии не совпали, сервер запускается с ним.
-- `system/` — службы systemd и сторож обновлений. Он ищет новую сборку раз в 6 часов, после каждого обновления Audiobookshelf и по кнопке. Сборки подписаны; если новая не запустилась, возвращается прежняя.
-- Пока файлы книги не скачаны, на их месте лежит файл нужной длины, который голосом (по-русски или по-английски, как настроен Audiobookshelf) просит подождать. Так Audiobookshelf показывает книгу и сохраняет место прослушивания, когда приходят настоящие файлы.
+An observer without a VPN still sees that your server talks to many addresses.
 
-Скачивание и раздача: книги приходят от участников (libtorrent) или из archive.org. Скачанная книга раздаётся, пока лежит на диске. На странице видно, что качается, сколько осталось, кто подключён; там же пределы скорости.
+### Updates and removal
 
-Рейтинги и стоп-листы: на странице книги каждый ставит оценку книге и озвучке; средняя по серверу попадает в описание, поэтому видна в любом приложении. Стоп-лист скрывает жанры, авторов, чтецов и книги от своего хозяина; у администратора есть ещё общий, для всех слушателей. Работает через права самого Audiobookshelf: на скрытой книге стоит метка, которую слушателю видеть нельзя, поэтому действует и в мобильном приложении. Если что-то скрывает владелец ключа API, модуль создаёт служебного пользователя `free-library`, чтобы самому видеть все книги. После удаления модуля всё снова видно, созданный им ключ API удаляется.
+- The module checks for new versions every 6 hours and updates itself when nobody is listening. This can be switched off.
+- After an Audiobookshelf update, the matching build is installed. Until there is one, the server runs with its stock web client.
+- Builds are signed. One that does not start is rolled back.
+- The side menu shows the version of the module and whether it is ready for a new Audiobookshelf.
+- The library or the whole module can be deleted from the settings page. The books stay unless you ask to delete them too.
 
-Несколько озвучек у книги: на полках у книги одна карточка, на обложке число озвучек; наведите на карточку, и откроется список. На полке стоит та, что слушатель отметил булавкой; затем та, чей голос он оценил выше; та, которую слушал последней; та, что администратор отметил для всех; дальше решают оценки, язык, скачанные файлы и алфавит. Это работает в браузере; приложение на телефоне показывает все озвучки. В настройках можно выключить.
+![Settings](docs/settings-en.jpg)
 
-Серии внутри серий: Audiobookshelf держит все серии одним плоским списком. Модуль складывает их друг в друга, как в каталоге: на полке видны только внешние серии с числом подсерий, на странице серии подсерии идут сворачиваемым деревом, а на странице книги виден весь путь. Это работает в браузере, в настройках можно выключить.
+## Requirements
 
-Конфиденциальность: соединения только с шифрованием, незашифрованные отклоняются; только TCP; трекеры только по https; поиск в локальной сети выключен; DHT работает только внутри VPN или если включить его вручную; программа себя не называет. Со стороны всё равно видно, что сервер общается со многими адресами. Это скрывает только VPN: выберите его интерфейс на странице, и раздача не пойдёт в обход. Если VPN отключится, раздача остановится.
+- Audiobookshelf installed from the **deb package** (Debian, Ubuntu) with systemd. Docker is not supported yet.
+- A version of Audiobookshelf that has a build: see the notes of the [latest release](../../releases/latest).
+- Python 3.9 or newer, 500 MB of free disk space and 200 MB of free memory for the installation, plus space for the books.
 
-`sudo abs-free-library export` печатает SQL с файлами и magnet-ссылками раздаваемых книг — для того, кто ведёт базу.
+## Installation
 
-База: файл SQLite, можно сжатый gzip. Какие таблицы читает модуль — `server/catalog.py` (`NEEDED`). В таблице `meta` обязательны `format` = 1, `source_id` и `version`. Номера после публикации не менять.
+On the server:
 
-Переводы: `client/locales/*.json` (страница) и `server/locales/*.json` (тексты, которые пишутся в книги). Язык берётся из Audiobookshelf; если перевода нет, показывается английский.
+```sh
+curl -fsSLO https://github.com/stiamon77/audiobookshelf-freelibrary-mod/releases/latest/download/install.sh
+sudo bash install.sh
+```
 
-Выпуски собирает GitHub (`.github/workflows/release.yml`): раз в 6 часов ищет новый Audiobookshelf, собирает клиент, ставит на чистую машину официальный пакет и модуль и проходит всю настройку (`ci/check.py`). Выпуск подписывается и публикуется, только если всё прошло. Если Audiobookshelf изменился слишком сильно, ничего не выходит и создаётся задача (issue); серверы работают со штатным клиентом. Для новой версии модуля поменяйте `VERSION` и добавьте строку в `NOTES.json`.
+From Windows over SSH, with the files of the [`windows`](windows) folder:
 
-Лицензия: GPL-3.0, как у Audiobookshelf.
+```bat
+install.cmd root@server
+```
+
+Audiobookshelf restarts. The installer first makes a copy of its database in `/var/backups/abs-free-library`. Then open **Settings → Free Library** and follow the steps.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `sudo abs-free-library status` | shows what is installed |
+| `sudo abs-free-library update` | updates now |
+| `sudo abs-free-library uninstall` | removes the module; the library, books and settings stay |
+| `sudo abs-free-library uninstall --purge` | the same, and forgets the settings |
+| `sudo abs-free-library uninstall --everything` | removes also the library, the downloaded books and the settings |
+| `sudo abs-free-library export` | prints SQL with the files and magnet links of shared books, for the keeper of a catalog |
+
+After the removal hidden books are visible again, and the API key made by the module is deleted.
+
+## What works in the browser and in the phone app
+
+The phone app asks Audiobookshelf directly, so it does not get the new pages.
+
+| | Browser | Phone app |
+|---|---|---|
+| Library, cards, listening, download when you press Play | yes | yes |
+| Stop lists | yes | hides books; edit in the browser |
+| Ratings | yes | shown in the description |
+| One card for a book | yes | every recording has a card |
+| Series inside series | yes | a flat list |
+| Download and file buttons, progress on covers | yes | no |
+
+## How it works
+
+- `server/` is a small service on 127.0.0.1:13379. It runs as the `audiobookshelf` user, talks to the server through its API and never opens `absdatabase.sqlite`. Its own data is in `/var/lib/abs-free-library`.
+- `client/` holds the pages. Audiobookshelf has no plugins, so they are built into a copy of the official web client of exactly the same release. The stock client stays in place.
+- `system/` holds the systemd units and the updater.
+- A stop list is a tag on the hidden books which the listener is not allowed to see. If the owner of the API key hides something, the module creates a service user `free-library`, so that it still sees all books itself.
+
+## The catalog
+
+An SQLite file, optionally gzipped. The tables and columns the module reads are listed in [`server/catalog.py`](server/catalog.py) (`NEEDED`). The `meta` table must have `format` = 1, `source_id` and `version`. Never change ids after publishing: ratings, stop lists and downloaded files are tied to them. [`ci/make_catalog.py`](ci/make_catalog.py) makes the smallest working example.
+
+## Development
+
+- **Translations:** `client/locales/*.json` (pages) and `server/locales/*.json` (texts written into books). The language follows Audiobookshelf. English and Russian are ready; anything missing falls back to English.
+- **Releases** are built by [GitHub Actions](.github/workflows/release.yml). Every 6 hours it looks for a new Audiobookshelf, builds the client, installs the official package and the module on a clean machine and walks through the setup ([`ci/check.py`](ci/check.py)). Only what passes is signed and published; otherwise an issue is opened.
+- **A new version:** change `VERSION` and describe it in `NOTES.json`.
+
+## License
+
+[GPL-3.0](LICENSE), like Audiobookshelf.
