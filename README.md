@@ -23,7 +23,7 @@ How it works:
 - `client/` is the settings page. Audiobookshelf has no plugins, so the page is built into a copy of the official web client of exactly the same release. The stock client stays in place: if the versions do not match, the server starts with it.
 - `system/` holds the systemd units and the updater. It checks for a new build every 6 hours, after every Audiobookshelf update and when you press the button. Builds are signed; a build that does not start is rolled back.
 - Books taken by a magnet link get names like 001.mp3 on the disk and are shared further under the same hash; other files of the torrent are left out.
-- A book without audio is a silent file of the right length, so Audiobookshelf shows it and keeps the listening position when the real audio arrives.
+- A book without audio is a file of the right length that says in a voice (Russian or English, as Audiobookshelf is set) that the book is on its way, so Audiobookshelf shows it and keeps the listening position when the real audio arrives.
 
 Downloads and sharing: books come from peers (libtorrent) or from archive.org. A downloaded book is shared for as long as it stays on the disk. The page shows what is being downloaded, how much is left, who is connected, and has speed limits.
 

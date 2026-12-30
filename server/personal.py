@@ -89,7 +89,7 @@ class Personal:
             can_cancel=state in ('loading', 'queued') and self.may_cancel(me, row['asked_by']), can_download=self.may_download(me), can_remove=self.may_remove(me),
             community=dict(rating=round(rated[0], 1), votes=rated[1]) if (rated := x['ratings'] and x['community'] and self.cat.rating(e)) else None,
             book=mark('book', b['id']) if x['ratings'] and x['own'] else None, voice=mark('voice', i) if x['ratings'] and x['own'] else None,
-            hide=hide if x['stops'] else [])
+            hide=hide if any(self.may_list(me)) else [])
 
     def authors(self, me):
         """{author: average of his books in the library, by the community and by this server}. A book counts once, whoever reads it."""
@@ -180,7 +180,7 @@ class Personal:
         ids = {r['id']: r['abs_id'] for r in rows}
         x, here = self.st.get('extras'), self.st.q("select group_concat(id) i from (select id from items where state='audio' order by id)")[0]['i'] or ''
         return dict(library_id=self.st.get('library_id'), admin=me['type'] in ('root', 'admin'), can_cancel=[r['abs_id'] for r in rows if self.may_cancel(me, r['asked_by'])], ratings=bool(x['ratings'] and (x['community'] or x['own'])),
-                    stops=bool(x['stops'] and me['type'] != 'guest' and me['id'] not in self.blocked), can_download=self.may_download(me), can_remove=self.may_remove(me),
+                    stops=self.may_list(me)[0] and me['id'] not in self.blocked, stops_common=self.may_list(me)[1], can_download=self.may_download(me), can_remove=self.may_remove(me),
                     version=zlib.crc32(here.encode()),  # changes together with the set of downloaded books
                     queue=[ids[i] for i in waiting if i in ids],
                     loading=[dict(item=ids[i], percent=min(99, int(100 * c['done'] / c['total'])) if c['total'] else 0) for i, c in now.items() if i in ids])
@@ -248,11 +248,20 @@ class Personal:
         return dict(done=done, playing=0)
 
     # ---------- stop lists ----------
+    def list_on(self, owner):
+        """The common list and the lists of the listeners are switched on and off separately."""
+        return self.st.get('extras')['stops_common' if owner == ALL else 'stops_own']
+
+    def may_list(self, me):
+        """(his own list, the common one): what this person may use"""
+        return me['type'] != 'guest' and self.list_on(me['id']), me['type'] in ('root', 'admin') and self.list_on(ALL)
+
     def stops(self, me, lang=None):
         admin = me['type'] in ('root', 'admin')
         rows = {o: [dict(kind=r['kind'], id=r['id'], name=r['name']) for r in self.st.q('select * from stops where owner=? order by kind,name', o)] for o in (me['id'], ALL)}
         have = {r['id'] for r in self.st.q('select id from items where gone=0')}
-        return dict(enabled=self.st.get('extras')['stops'], admin=admin, mine=rows[me['id']], common=rows[ALL] if admin else None,
+        own, common = self.may_list(me)
+        return dict(enabled=own or common, own=own, common_on=common, admin=admin, mine=rows[me['id']], common=rows[ALL] if admin else None,
                     hidden=len(self.hidden(me['id']) & have), hidden_common=len(self.hidden(ALL) & have) if admin else None,
                     blocked=me['id'] in self.blocked, busy=self.due.is_set() or self.applying)
 
@@ -270,7 +279,7 @@ class Personal:
         return out
 
     def stop(self, me, x):
-        if not self.st.get('extras')['stops'] or me['type'] == 'guest' or x.get('common') and me['type'] not in ('root', 'admin'):
+        if not self.may_list(me)[bool(x.get('common'))]:
             raise self.Fail('forbidden')
         owner, kind, i = ALL if x.get('common') else me['id'], x['kind'], int(x['id'])
         if kind not in KINDS:
@@ -296,7 +305,7 @@ class Personal:
         """Put the books themselves, their authors or both on the listener's own list, the common one or both.
         Answers which items this hides from him, and how many from the listeners."""
         kinds, owners = set(x['kinds']), [ALL if common else me['id'] for common in sorted({bool(c) for c in x.get('common', [False])})]
-        if not self.st.get('extras')['stops'] or me['type'] == 'guest' or me['id'] in self.blocked and me['id'] in owners or ALL in owners and me['type'] not in ('root', 'admin'):
+        if me['id'] in self.blocked and me['id'] in owners or not all(self.may_list(me)[o == ALL] for o in owners):
             raise self.Fail('forbidden')
         if not owners or not kinds or kinds - {'book', 'author'}:
             raise self.Fail('internal')
@@ -316,7 +325,7 @@ class Personal:
     def hidden(self, owner):
         """Recordings that a stop list hides. Someone is hidden with a book only when nobody else made it."""
         s = {k: set() for k in KINDS}
-        for r in self.st.q('select kind,id from stops where owner=?', owner):
+        for r in self.st.q('select kind,id from stops where owner=?', owner) if self.list_on(owner) else []:
             s[r['kind']].add(r['id'])
         if not self.cat or not any(s.values()):
             return set()
@@ -338,7 +347,7 @@ class Personal:
         return tags[owner]['tag']
 
     def stop_owners(self):
-        return [r['owner'] for r in self.st.q('select distinct owner from stops')] if self.st.get('extras')['stops'] and not self.released else []
+        return [r['owner'] for r in self.st.q('select distinct owner from stops') if self.list_on(r['owner'])] if not self.released else []
 
     def stop_map(self):
         """{recording: its hidden tags}"""

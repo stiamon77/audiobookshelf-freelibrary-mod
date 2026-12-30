@@ -17,7 +17,9 @@ import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 
 import LibraryFolderChooser from '../libraries/LibraryFolderChooser'
 import SettingsContent from '../SettingsContent'
 import { SHOW_UPDATE, UPDATE_HASH } from '@/components/free-library/events'
+import { withBasePath } from '@/lib/basePath'
 import ChoiceStep from './ChoiceStep'
+import FoldButton from './FoldButton'
 import TransfersSection from './TransfersSection'
 import {
   type Choice,
@@ -36,6 +38,8 @@ import {
 const STEPS = [1, 2, 3, 4, 6, 7, 5] as const
 const FIXED = [1, 2, 3, 4] as const
 
+/** Everything is set up: the steps give way to the settings. They come back when the library is deleted. */
+const isSettled = (state: FreeLibraryState) => state.has_key && !!state.library_id && !state.library_missing && state.done.includes(5)
 const isRunning = (job: FreeLibraryJob | null) => !!job?.stage
 
 interface SwitchRowProps {
@@ -67,6 +71,22 @@ function Note({ icon, children, tone = 'text-success' }: { icon: string; childre
   )
 }
 
+/** One of the settings after the installation: always open, the same as a card of the stock settings. */
+function Card({ icon, title, children }: { icon: string; title: string; children: ReactNode }) {
+  const id = useId()
+  return (
+    <section aria-labelledby={id} className="border-border bg-primary/40 flex min-w-0 flex-col gap-4 rounded-md border p-3 sm:p-4">
+      <h2 id={id} className="flex items-center gap-2 text-lg font-semibold">
+        <span className="material-symbols text-foreground-muted text-xl leading-none" aria-hidden="true">
+          {icon}
+        </span>
+        {title}
+      </h2>
+      {children}
+    </section>
+  )
+}
+
 function ProgressBar({ value, label }: { value: number; label: string }) {
   return (
     <div
@@ -95,6 +115,8 @@ export default function FreeLibraryClient() {
   const [confirm, setConfirm] = useState<ConfirmState | null>(null)
   const [choosingFolder, setChoosingFolder] = useState(false)
   const [more, setMore] = useState(false)
+  /** the module is being deleted: this page lives until Audiobookshelf restarts without it */
+  const [leaving, setLeaving] = useState(false)
   const moduleRef = useRef<HTMLElement>(null)
   const statusRef = useRef<HTMLDivElement>(null)
   /** is the folder on the page good: null while it is being asked */
@@ -108,6 +130,7 @@ export default function FreeLibraryClient() {
   const [catalog, setCatalog] = useState<FreeLibraryCatalog | null>(null)
   const [choice, setChoice] = useState<Choice | null>(null)
   const started = useRef(false)
+  const wasSettled = useRef(false)
   const loadedVersion = useRef('')
 
   const number = useCallback((value: number, digits = 0) => new Intl.NumberFormat(locale, { maximumFractionDigits: digits }).format(value), [locale])
@@ -133,7 +156,10 @@ export default function FreeLibraryClient() {
     loadedVersion.current = next.module.version
     setState(next)
     setFailure(null)
-    if (!started.current) {
+    const settled = isSettled(next)
+    const again = wasSettled.current && !settled // the library was deleted: the steps start over
+    wasSettled.current = settled
+    if (!started.current || again) {
       started.current = true
       setSource({ kind: next.source.kind, url: next.source.url, auto: next.source.auto_new, path: next.path })
       setLibrary(next.library)
@@ -207,14 +233,26 @@ export default function FreeLibraryClient() {
   const ready = !!state
   useEffect(() => {
     if (!ready) return
-    const show = () => {
-      setMore(true)
-      setTimeout(() => moduleRef.current?.scrollIntoView({ block: 'center' }), 100)
-    }
+    const show = () => setTimeout(() => moduleRef.current?.scrollIntoView({ block: 'center' }), 100)
     if (window.location.hash === UPDATE_HASH) show()
     window.addEventListener(SHOW_UPDATE, show)
     return () => window.removeEventListener(SHOW_UPDATE, show)
   }, [ready])
+
+  // the module is gone when its address is not known any more; a restarting server or a proxy before it answers 5xx or nothing
+  useEffect(() => {
+    if (!leaving) return
+    const timer = setInterval(async () => {
+      try {
+        const response = await fetch(withBasePath('/internal-api/free-library/state'), { cache: 'no-store' })
+        if (response.status === 404) window.location.href = withBasePath('/')
+      } catch {
+        // restarting
+      }
+    }, 2000)
+    return () => clearInterval(timer)
+  }, [leaving])
+  const leaveFailed = state?.job?.kind === 'leave' && !!state.job.error
 
   /** Runs a command; returns false when it was refused. */
   const run = async (action: () => Promise<FreeLibraryState>): Promise<boolean> => {
@@ -230,8 +268,11 @@ export default function FreeLibraryClient() {
       setBusy(false)
     }
   }
+  const settled = !!state && isSettled(state)
   const goOn = async (step: number, action: () => Promise<FreeLibraryState>) => {
-    if (await run(action)) setOpen(STEPS[STEPS.indexOf(step as (typeof STEPS)[number]) + 1] ?? null)
+    if (!(await run(action))) return
+    if (settled) showToast(t('FreeLibrarySaved'), { type: 'success' })
+    else setOpen(STEPS[STEPS.indexOf(step as (typeof STEPS)[number]) + 1] ?? null)
   }
 
   if (!state || !source || !library || !download || !extras) {
@@ -244,6 +285,16 @@ export default function FreeLibraryClient() {
         ) : (
           <p role="status">{t('MessageLoading')}</p>
         )}
+      </SettingsContent>
+    )
+  }
+
+  if (leaving && !leaveFailed) {
+    return (
+      <SettingsContent title={t('HeaderFreeLibrary')}>
+        <Note icon="hourglass_top" tone="text-foreground-muted">
+          {t('FreeLibraryLeaving')}
+        </Note>
       </SettingsContent>
     )
   }
@@ -313,6 +364,106 @@ export default function FreeLibraryClient() {
     7: t('FreeLibraryStep7Help')
   }
 
+  const askRemoveLibrary = () =>
+    setConfirm({
+      isOpen: true,
+      message: (
+        <>
+          <p>{t('FreeLibraryRemoveLibraryConfirm', { name: state.library.name, n: state.counts.n, audio: state.counts.audio })}</p>
+          <p className="text-foreground-muted mt-2 text-base">{t('FreeLibraryRemoveLibraryKeeps')}</p>
+        </>
+      ),
+      yesButtonText: t('FreeLibraryRemoveLibrary'),
+      yesButtonClassName: 'bg-error text-error-foreground',
+      onConfirm: () => {
+        setConfirm(null)
+        void run(() => send('remove-library'))
+      }
+    })
+
+  const askLeave = () =>
+    setConfirm({
+      isOpen: true,
+      message: (
+        <>
+          <p>{t('FreeLibraryLeaveConfirm')}</p>
+          <p className="text-foreground-muted mt-2 text-base">{t('FreeLibraryLeaveKeeps')}</p>
+        </>
+      ),
+      checkboxLabel: t('FreeLibraryLeaveEverything'),
+      yesButtonText: t('FreeLibraryLeave'),
+      yesButtonClassName: 'bg-error text-error-foreground',
+      onConfirm: (everything) => {
+        setConfirm(null)
+        void run(() => send('leave', { everything: !!everything })).then((done) => done && setLeaving(true))
+      }
+    })
+
+  const libraryFields = (
+    <>
+      <TextInput label={t('LabelName')} value={library.name} onChange={(name) => setLibrary({ ...library, name })} />
+      <MediaIconPicker value={library.icon} onChange={(icon) => setLibrary({ ...library, icon })} />
+      <ToggleSwitch label={t('FreeLibrarySquareCovers')} value={library.square} onChange={(square) => setLibrary({ ...library, square })} />
+      <ToggleSwitch label={t('FreeLibraryHideSingle')} value={library.hide_single} onChange={(hide_single) => setLibrary({ ...library, hide_single })} />
+      <ToggleSwitch label={t('FreeLibraryLaterOnly')} value={library.later_only} onChange={(later_only) => setLibrary({ ...library, later_only })} />
+      <TextInput
+        label={t('FreeLibraryPercent')}
+        type="number"
+        min={50}
+        max={100}
+        value={library.percent}
+        onChange={(percent) => setLibrary({ ...library, percent: Number(percent) })}
+        wrapperClassName="max-w-32"
+      />
+    </>
+  )
+  const libraryProblems = library.name.trim() ? [] : [t('FreeLibraryNeedName')]
+
+  const ratingFields = (
+    <>
+      <SwitchRow
+        label={t('FreeLibraryRatings')}
+        help={t('FreeLibraryRatingsHelp')}
+        value={extras.ratings}
+        onChange={(ratings) => setExtras({ ...extras, ratings, community: ratings, own: ratings })}
+      />
+      <SwitchRow
+        nested
+        label={t('FreeLibraryCommunity')}
+        help={t('FreeLibraryCommunityHelp')}
+        value={extras.community}
+        disabled={!extras.ratings}
+        onChange={(community) => setExtras({ ...extras, community })}
+      />
+      <SwitchRow
+        nested
+        label={t('FreeLibraryOwnRatings')}
+        help={t('FreeLibraryOwnRatingsHelp')}
+        value={extras.own}
+        disabled={!extras.ratings}
+        onChange={(own) => setExtras({ ...extras, own })}
+      />
+    </>
+  )
+  const stopFields = (['stops_common', 'stops_own'] as const).map((list) => (
+    <div key={list}>
+      <SwitchRow
+        label={t(`FreeLibrary_${list}`)}
+        help={t(`FreeLibrary_${list}_help`)}
+        value={extras[list]}
+        onChange={(on) => setExtras({ ...extras, [list]: on })}
+      />
+      {settled && state.extras[list] && (
+        <Link href={`/account/free-library${list === 'stops_common' ? '?list=common' : ''}`} className="link-underline ms-11 mt-1 inline-block text-sm">
+          {t(`FreeLibrary_${list}_open`)}
+        </Link>
+      )}
+    </div>
+  ))
+  /** Ratings and stop lists are saved together on the server, but each card saves only its own part. */
+  const saveExtras = (...names: (keyof FreeLibraryState['extras'])[]) =>
+    goOn(7, () => send('extras', { ...state.extras, ...Object.fromEntries(names.map((name) => [name, extras[name]])) }))
+
   const content: Record<number, ReactNode> = {
     1: (
       <>
@@ -335,6 +486,8 @@ export default function FreeLibraryClient() {
           </Note>
         )}
         <Next
+          label={settled ? t('ButtonSave') : undefined}
+          disabled={settled && !key.trim()}
           problems={!key.trim() && !state.has_key ? [t('FreeLibraryNeedKey')] : []}
           busy={busy}
           onClick={() => (key.trim() ? goOn(1, () => send('key', { key })) : setOpen(2))}
@@ -430,7 +583,14 @@ export default function FreeLibraryClient() {
             </div>
           </div>
         )}
-        <Next problems={sourceProblems} waits={running} disabled={askFolder && folder?.path !== folderPath} busy={busy} onClick={saveSource} />
+        <Next
+          label={settled ? t('ButtonSave') : undefined}
+          problems={sourceProblems}
+          waits={running}
+          disabled={askFolder && folder?.path !== folderPath}
+          busy={busy}
+          onClick={saveSource}
+        />
       </>
     ),
     3: (
@@ -438,20 +598,7 @@ export default function FreeLibraryClient() {
         <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
           <div className="flex flex-col gap-3">
             <h3 className="font-semibold">{t('FreeLibraryYouDecide')}</h3>
-            <TextInput label={t('LabelName')} value={library.name} onChange={(name) => setLibrary({ ...library, name })} />
-            <MediaIconPicker value={library.icon} onChange={(icon) => setLibrary({ ...library, icon })} />
-            <ToggleSwitch label={t('FreeLibrarySquareCovers')} value={library.square} onChange={(square) => setLibrary({ ...library, square })} />
-            <ToggleSwitch label={t('FreeLibraryHideSingle')} value={library.hide_single} onChange={(hide_single) => setLibrary({ ...library, hide_single })} />
-            <ToggleSwitch label={t('FreeLibraryLaterOnly')} value={library.later_only} onChange={(later_only) => setLibrary({ ...library, later_only })} />
-            <TextInput
-              label={t('FreeLibraryPercent')}
-              type="number"
-              min={50}
-              max={100}
-              value={library.percent}
-              onChange={(percent) => setLibrary({ ...library, percent: Number(percent) })}
-              wrapperClassName="max-w-32"
-            />
+            {libraryFields}
           </div>
           <div className="flex flex-col gap-3">
             <h3 className="font-semibold">{t('FreeLibraryWeSet')}</h3>
@@ -463,7 +610,7 @@ export default function FreeLibraryClient() {
             ))}
           </div>
         </div>
-        <Next problems={library.name.trim() ? [] : [t('FreeLibraryNeedName')]} busy={busy} onClick={() => goOn(3, () => send('library', library))} />
+        <Next problems={libraryProblems} busy={busy} onClick={() => goOn(3, () => send('library', library))} />
       </>
     ),
     4:
@@ -564,41 +711,8 @@ export default function FreeLibraryClient() {
     ),
     7: (
       <>
-        <SwitchRow
-          label={t('FreeLibraryRatings')}
-          help={t('FreeLibraryRatingsHelp')}
-          value={extras.ratings}
-          onChange={(ratings) => setExtras({ ...extras, ratings, community: ratings, own: ratings })}
-        />
-        <SwitchRow
-          nested
-          label={t('FreeLibraryCommunity')}
-          help={t('FreeLibraryCommunityHelp')}
-          value={extras.community}
-          disabled={!extras.ratings}
-          onChange={(community) => setExtras({ ...extras, community })}
-        />
-        <SwitchRow
-          nested
-          label={t('FreeLibraryOwnRatings')}
-          help={t('FreeLibraryOwnRatingsHelp')}
-          value={extras.own}
-          disabled={!extras.ratings}
-          onChange={(own) => setExtras({ ...extras, own })}
-        />
-        <div>
-          <SwitchRow
-            label={t('FreeLibraryStopLists')}
-            help={t('FreeLibraryStopListsHelp')}
-            value={extras.stops}
-            onChange={(stops) => setExtras({ ...extras, stops })}
-          />
-          {state.extras.stops && (
-            <Link href="/account/free-library" className="link-underline ms-11 mt-1 inline-block text-sm">
-              {t('FreeLibraryStopsOpen')}
-            </Link>
-          )}
-        </div>
+        {ratingFields}
+        {stopFields}
         <Next label={state.library_id ? t('ButtonSave') : undefined} busy={busy} waits={running} onClick={() => goOn(7, () => send('extras', extras))} />
       </>
     )
@@ -606,122 +720,204 @@ export default function FreeLibraryClient() {
 
   const jobPercent = job?.total ? Math.min(100, Math.round((100 * (job.done ?? 0)) / job.total)) : 0
 
-  return (
-    <SettingsContent title={t('HeaderFreeLibrary')} description={t('FreeLibraryDescription')} className="max-w-6xl">
-      <ol>
-        {STEPS.map((n, index) => {
-          const done = state.done.includes(n)
-          const isOpen = open === n
-          return (
-            <li key={n} className="flex gap-3">
-              <div aria-hidden="true" className="flex w-8 shrink-0 flex-col items-center">
-                <div
-                  className={mergeClasses(
-                    'flex h-8 w-8 items-center justify-center rounded-full border-2 font-semibold',
-                    done ? 'border-success bg-darkgreen text-white' : isOpen ? 'border-success bg-primary' : 'border-foreground-subdued bg-primary'
-                  )}
-                >
-                  {done ? <span className="material-symbols text-xl">check</span> : index + 1}
-                </div>
-                {index < STEPS.length - 1 && <div className={mergeClasses('w-0.5 grow', done ? 'bg-success' : 'bg-border')} />}
-              </div>
-              <section className="min-w-0 grow pb-4">
-                <h2>
-                  <button
-                    type="button"
-                    aria-expanded={isOpen}
-                    aria-controls={`${fieldId}-${n}`}
-                    onClick={() => setOpen(isOpen ? null : n)}
-                    className="hover:bg-table-row-bg-hover -mt-1 flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-md px-2 py-1 text-start"
-                  >
-                    <span className="min-w-0 grow">
-                      <span className="block text-lg font-semibold">
-                        {t(`FreeLibraryStep${n}`)}
-                        {done && <span className="sr-only"> ({t('FreeLibraryDone')})</span>}
-                      </span>
-                      <span className="text-foreground-muted block text-sm break-words">{summaries[n]}</span>
-                    </span>
-                    <span className="material-symbols text-2xl" aria-hidden="true">
-                      {isOpen ? 'expand_less' : 'expand_more'}
-                    </span>
-                  </button>
-                </h2>
-                {isOpen && (
-                  <div id={`${fieldId}-${n}`} className="border-border bg-primary/40 mt-2 flex flex-col gap-4 rounded-md border p-3 sm:p-4">
-                    {content[n]}
-                  </div>
-                )}
-              </section>
-            </li>
-          )
-        })}
-      </ol>
-
-      {/* below the steps: whoever has pressed the button of the last one looks here */}
-      {(failure || running || job?.error || state.module.available || !state.supported || state.low_space || state.counts.failed > 0 || state.library_id) && (
-        <div ref={statusRef} cy-id="freeLibraryStatus" className="border-border bg-primary/40 mb-5 flex flex-col gap-3 rounded-md border p-3">
-          {failure && (
-            <Note icon="error" tone="text-error">
-              {errorText(failure)}
-            </Note>
-          )}
-          {running && job && (
-            <div className="flex flex-col gap-1.5">
-              <p role="status">{t(`FreeLibraryStage_${job.stage}` as TranslationKey, { done: job.done ?? 0, total: job.total ?? 0 })}</p>
-              <ProgressBar value={jobPercent} label={t('FreeLibraryProgress')} />
-            </div>
-          )}
-          {job?.error && (
-            <Note icon="error" tone="text-error">
-              {errorText(job.error, job.params)}
-            </Note>
-          )}
-          {state.library_id && (
-            <p>
-              {t('FreeLibraryDownloaded', { audio: state.counts.audio, n: state.counts.n })}
-              {state.disk && (
-                <span className="text-foreground-muted"> {t('FreeLibraryDisk', { free: number(state.disk.free, 1), total: number(state.disk.total) })}</span>
-              )}
-            </p>
-          )}
-          {state.module.available && state.module.latest && (
-            <Note icon="new_releases" tone="text-warning">
-              {t('FreeLibraryModuleNew', { version: state.module.latest })}{' '}
-              <button type="button" onClick={() => window.dispatchEvent(new Event(SHOW_UPDATE))} className="cursor-pointer underline">
-                {t('FreeLibraryOpenUpdate')}
-              </button>
-            </Note>
-          )}
-          {!state.supported && (
-            <Note icon="error" tone="text-error">
-              {errorText('unsupported')}
-            </Note>
-          )}
-          {state.low_space && (
-            <Note icon="hard_drive" tone="text-warning">
-              {t('FreeLibraryLowSpace', {
-                need: formatSize(state.low_space.need),
-                free: formatSize(state.low_space.free),
-                reserve: formatSize(state.low_space.reserve)
-              })}
-            </Note>
-          )}
-          {state.counts.failed > 0 && (
-            <div className="flex flex-wrap items-center gap-3">
-              <Note icon="warning" tone="text-warning">
-                {t('FreeLibraryFailed', { n: state.counts.failed })}
-              </Note>
-              <Btn size="small" onClick={() => run(() => send('retry'))} disabled={busy}>
-                {t('FreeLibraryRetry')}
-              </Btn>
-            </div>
-          )}
+  const status = (failure ||
+    running ||
+    job?.error ||
+    state.module.available ||
+    !state.supported ||
+    state.low_space ||
+    state.counts.failed > 0 ||
+    state.library_id) && (
+    <div ref={statusRef} cy-id="freeLibraryStatus" className="border-border bg-primary/40 mb-5 flex flex-col gap-3 rounded-md border p-3">
+      {failure && (
+        <Note icon="error" tone="text-error">
+          {errorText(failure)}
+        </Note>
+      )}
+      {running && job && (
+        <div className="flex flex-col gap-1.5">
+          <p role="status">{t(`FreeLibraryStage_${job.stage}` as TranslationKey, { done: job.done ?? 0, total: job.total ?? 0 })}</p>
+          <ProgressBar value={jobPercent} label={t('FreeLibraryProgress')} />
         </div>
       )}
+      {job?.error && (
+        <Note icon="error" tone="text-error">
+          {errorText(job.error, job.params)}
+        </Note>
+      )}
+      {state.library_id && (
+        <p>
+          {t('FreeLibraryDownloaded', { audio: state.counts.audio, n: state.counts.n })}
+          {state.disk && (
+            <span className="text-foreground-muted"> {t('FreeLibraryDisk', { free: number(state.disk.free, 1), total: number(state.disk.total) })}</span>
+          )}
+        </p>
+      )}
+      {state.module.available && state.module.latest && (
+        <Note icon="new_releases" tone="text-warning">
+          {t('FreeLibraryModuleNew', { version: state.module.latest })}{' '}
+          <button type="button" onClick={() => window.dispatchEvent(new Event(SHOW_UPDATE))} className="cursor-pointer underline">
+            {t('FreeLibraryOpenUpdate')}
+          </button>
+        </Note>
+      )}
+      {!state.supported && (
+        <Note icon="error" tone="text-error">
+          {errorText('unsupported')}
+        </Note>
+      )}
+      {state.low_space && (
+        <Note icon="hard_drive" tone="text-warning">
+          {t('FreeLibraryLowSpace', {
+            need: formatSize(state.low_space.need),
+            free: formatSize(state.low_space.free),
+            reserve: formatSize(state.low_space.reserve)
+          })}
+        </Note>
+      )}
+      {state.counts.failed > 0 && (
+        <div className="flex flex-wrap items-center gap-3">
+          <Note icon="warning" tone="text-warning">
+            {t('FreeLibraryFailed', { n: state.counts.failed })}
+          </Note>
+          <Btn size="small" onClick={() => run(() => send('retry'))} disabled={busy}>
+            {t('FreeLibraryRetry')}
+          </Btn>
+        </div>
+      )}
+    </div>
+  )
 
-      <TransfersSection run={run} busy={busy} formatSize={formatSize} formatTime={formatTime} errorText={errorText} open={more} onToggle={() => setMore(!more)}>
-        <section ref={moduleRef} aria-labelledby={`${fieldId}-module`} className="border-border flex flex-col gap-3 border-t pt-4">
-          <h2 id={`${fieldId}-module`} className="text-lg font-semibold">
+  /** Settings that are seldom changed. */
+  const fold = (n: 1 | 2 | 4, icon: string) => (
+    <section key={n} className="border-border border-t py-2">
+      <FoldButton
+        icon={icon}
+        title={t(`FreeLibraryStep${n}`)}
+        summary={summaries[n]}
+        open={open === n}
+        controls={`${fieldId}-${n}`}
+        onClick={() => setOpen(open === n ? null : n)}
+      />
+      {open === n && (
+        <div id={`${fieldId}-${n}`} className="border-border bg-primary/40 my-2 flex flex-col gap-4 rounded-md border p-3 sm:p-4">
+          {content[n]}
+        </div>
+      )}
+    </section>
+  )
+
+  const steps = (
+    <ol>
+      {STEPS.map((n, index) => {
+        const done = state.done.includes(n)
+        const isOpen = open === n
+        return (
+          <li key={n} className="flex gap-3">
+            <div aria-hidden="true" className="flex w-8 shrink-0 flex-col items-center">
+              <div
+                className={mergeClasses(
+                  'flex h-8 w-8 items-center justify-center rounded-full border-2 font-semibold',
+                  done ? 'border-success bg-darkgreen text-white' : isOpen ? 'border-success bg-primary' : 'border-foreground-subdued bg-primary'
+                )}
+              >
+                {done ? <span className="material-symbols text-xl">check</span> : index + 1}
+              </div>
+              {index < STEPS.length - 1 && <div className={mergeClasses('w-0.5 grow', done ? 'bg-success' : 'bg-border')} />}
+            </div>
+            <section className="min-w-0 grow pb-4">
+              <h2>
+                <button
+                  type="button"
+                  aria-expanded={isOpen}
+                  aria-controls={`${fieldId}-${n}`}
+                  onClick={() => setOpen(isOpen ? null : n)}
+                  className="hover:bg-table-row-bg-hover -mt-1 flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-md px-2 py-1 text-start"
+                >
+                  <span className="min-w-0 grow">
+                    <span className="block text-lg font-semibold">
+                      {t(`FreeLibraryStep${n}`)}
+                      {done && <span className="sr-only"> ({t('FreeLibraryDone')})</span>}
+                    </span>
+                    <span className="text-foreground-muted block text-sm break-words">{summaries[n]}</span>
+                  </span>
+                  <span className="material-symbols text-2xl" aria-hidden="true">
+                    {isOpen ? 'expand_less' : 'expand_more'}
+                  </span>
+                </button>
+              </h2>
+              {isOpen && (
+                <div id={`${fieldId}-${n}`} className="border-border bg-primary/40 mt-2 flex flex-col gap-4 rounded-md border p-3 sm:p-4">
+                  {content[n]}
+                </div>
+              )}
+            </section>
+          </li>
+        )
+      })}
+    </ol>
+  )
+
+  const settings = (
+    <>
+      <div className="mb-5 grid items-start gap-4 lg:grid-cols-2">
+        <Card icon="library_music" title={t('FreeLibraryStep3')}>
+          {libraryFields}
+          <Next label={t('ButtonSave')} problems={libraryProblems} busy={busy} onClick={() => goOn(3, () => send('library', library))} />
+        </Card>
+        <Card icon="download" title={t('FreeLibraryStep6')}>
+          {content[6]}
+        </Card>
+        <Card icon="star" title={t('FreeLibraryCardRatings')}>
+          {ratingFields}
+          <Next label={t('ButtonSave')} busy={busy} waits={running} onClick={() => saveExtras('ratings', 'community', 'own')} />
+        </Card>
+        <Card icon="visibility_off" title={t('FreeLibraryCardStops')}>
+          <p className="text-foreground-muted text-sm">{t('FreeLibraryStopListsHelp')}</p>
+          {stopFields}
+          <Next label={t('ButtonSave')} busy={busy} waits={running} onClick={() => saveExtras('stops_common', 'stops_own')} />
+        </Card>
+      </div>
+      {fold(4, 'checklist')}
+      {fold(2, 'database')}
+      {fold(1, 'key')}
+    </>
+  )
+
+  return (
+    <SettingsContent title={t('HeaderFreeLibrary')} description={t(settled ? 'FreeLibraryDescriptionReady' : 'FreeLibraryDescription')} className="max-w-6xl">
+      {settled ? (
+        <>
+          {status}
+          {settings}
+        </>
+      ) : (
+        <>
+          {/* the status is below the steps: whoever has pressed the button of the last one looks there */}
+          {steps}
+          {status}
+        </>
+      )}
+
+      <TransfersSection
+        run={run}
+        busy={busy}
+        formatSize={formatSize}
+        formatTime={formatTime}
+        errorText={errorText}
+        plain={settled}
+        open={more}
+        onToggle={() => setMore(!more)}
+      >
+        <section
+          ref={moduleRef}
+          aria-labelledby={`${fieldId}-module`}
+          className="border-border bg-primary/40 my-4 flex flex-col gap-3 rounded-md border p-3 sm:p-4"
+        >
+          <h2 id={`${fieldId}-module`} className="flex items-center gap-2 text-lg font-semibold">
+            <span className="material-symbols text-foreground-muted text-xl leading-none" aria-hidden="true">
+              extension
+            </span>
             {t('FreeLibraryModule')}
           </h2>
           <p>
@@ -757,20 +953,25 @@ export default function FreeLibraryClient() {
                 {t('FreeLibraryModuleCheck')}
               </Btn>
             )}
+            {settled && (
+              <Btn disabled={busy || running} onClick={askRemoveLibrary} className="text-error! gap-2 px-4">
+                <span className="material-symbols text-xl" aria-hidden="true">
+                  delete
+                </span>
+                {t('FreeLibraryRemoveLibrary')}
+              </Btn>
+            )}
+            <Btn disabled={busy || running} onClick={askLeave} className="text-error! gap-2 px-4">
+              <span className="material-symbols text-xl" aria-hidden="true">
+                extension_off
+              </span>
+              {t('FreeLibraryLeave')}
+            </Btn>
           </div>
         </section>
       </TransfersSection>
 
-      {confirm && (
-        <ConfirmDialog
-          isOpen={confirm.isOpen}
-          message={confirm.message}
-          yesButtonText={confirm.yesButtonText}
-          yesButtonClassName={confirm.yesButtonClassName}
-          onClose={() => setConfirm(null)}
-          onConfirm={confirm.onConfirm}
-        />
-      )}
+      {confirm && <ConfirmDialog {...confirm} onClose={() => setConfirm(null)} />}
       <Modal isOpen={choosingFolder} onClose={() => setChoosingFolder(false)}>
         {/* the chooser fills the window it is in, the same as in the settings of a library */}
         <p className="bg-bg text-warning rounded-t-lg px-4 py-3 text-sm font-semibold">{t('FreeLibraryFolderEmpty')}</p>

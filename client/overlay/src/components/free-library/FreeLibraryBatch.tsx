@@ -120,14 +120,17 @@ type Batch = ReturnType<typeof useFreeLibraryBatch>
 function StopListForm({
   count,
   busy,
-  admin,
+  own,
+  forAll,
   anchor,
   onHide,
   onClose
 }: {
   count: number
   busy: boolean
-  admin: boolean
+  /** which of the two lists this person may use */
+  own: boolean
+  forAll: boolean
   anchor: RefObject<HTMLButtonElement | null>
   onHide: Batch['hide']
   onClose: () => void
@@ -135,8 +138,8 @@ function StopListForm({
   const t = useTypeSafeTranslations()
   const [author, setAuthor] = useState(false)
   const [book, setBook] = useState(false)
-  const [mine, setMine] = useState(true)
-  const [common, setCommon] = useState(false)
+  const [mine, setMine] = useState(own)
+  const [common, setCommon] = useState(!own)
   const lists = [...(mine ? [false] : []), ...(common ? [true] : [])]
   const ref = useRef<HTMLFormElement>(null)
   const { refs, floatingStyles } = useFloating({
@@ -177,7 +180,7 @@ function StopListForm({
       <p className="font-semibold">{t('FreeLibraryAddToStopList')}</p>
       <Checkbox label={t('FreeLibraryAuthor', { count })} value={author} onChange={setAuthor} />
       <Checkbox label={t('FreeLibraryBook', { count })} value={book} onChange={setBook} />
-      {admin && (
+      {own && forAll && (
         <fieldset className="border-border flex flex-col gap-3 border-t pt-3">
           <legend className="sr-only">{t('FreeLibraryHideFrom')}</legend>
           <Checkbox label={t('FreeLibraryFromMe')} value={mine} onChange={setMine} />
@@ -214,7 +217,7 @@ export function FreeLibraryBatchButtons({ batch, disabled }: { batch: Batch; dis
   const off = disabled || busy
   return (
     <>
-      {library.stops && (
+      {(library.stops || library.stops_common) && (
         <Tooltip text={t('FreeLibraryAddToStopList')} position="bottom" className="hidden md:inline-flex">
           <IconBtn
             ref={button}
@@ -229,7 +232,17 @@ export function FreeLibraryBatchButtons({ batch, disabled }: { batch: Batch; dis
           </IconBtn>
         </Tooltip>
       )}
-      {asking && <StopListForm count={batch.count} busy={busy} admin={library.admin} anchor={button} onHide={batch.hide} onClose={() => setAsking(false)} />}
+      {asking && (
+        <StopListForm
+          count={batch.count}
+          busy={busy}
+          own={library.stops}
+          forAll={library.stops_common}
+          anchor={button}
+          onHide={batch.hide}
+          onClose={() => setAsking(false)}
+        />
+      )}
       {library.can_download && (
         <Tooltip text={batch.loadText} position="bottom" className="hidden md:inline-flex">
           <IconBtn size="small" ariaLabel={batch.loadText} disabled={off || !batch.canLoad} onClick={() => void batch.load()}>

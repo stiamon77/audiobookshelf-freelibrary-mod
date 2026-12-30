@@ -1,6 +1,6 @@
 {
-  "0.7.9": {
-    "en": "The page of a book is simpler: ratings only under the cover, the stop list and the files are in the row of buttons.",
-    "ru": "Страница книги проще: оценки только под обложкой, стоп-лист и файлы — в ряду кнопок."
+  "0.8.0": {
+    "en": "After the setup the steps give way to settings, with buttons to delete the library or the module. The common stop list and personal ones are switched on separately. A book that is not downloaded yet says so in a voice, in Russian or English.",
+    "ru": "После установки вместо шагов настройки и кнопки «Удалить библиотеку» и «Удалить модуль». Общий стоп-лист и личные включаются отдельно. Книга, которая ещё не скачана, говорит об этом голосом, по-русски или по-английски."
   }
 }

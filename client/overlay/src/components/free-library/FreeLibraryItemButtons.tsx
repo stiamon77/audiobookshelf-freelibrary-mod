@@ -28,7 +28,7 @@ export default function FreeLibraryItemButtons({ itemId, libraryId, title }: Fre
   const router = useRouter()
   const { showToast } = useGlobalToast()
   const { info, run } = useItemInfo(itemId)
-  const admin = useFreeLibrary(libraryId)?.admin ?? false
+  const library = useFreeLibrary(libraryId)
   const [busy, setBusy] = useState(false)
   const [confirmState, setConfirmState] = useState<ConfirmState | null>(null)
   const { load, cancel, remove, question } = useBookCommands(libraryId)
@@ -84,8 +84,8 @@ export default function FreeLibraryItemButtons({ itemId, libraryId, title }: Fre
 
   const entries = info.hide.map((entry, index) => ({ text: t(`FreeLibraryHide_${entry.kind}`, { name: entry.name }), index }))
   const stops: ContextMenuDropdownItem[] = [
-    ...entries.map(({ text, index }) => ({ text, action: `mine-${index}` })),
-    ...(admin
+    ...(library?.stops ? entries.map(({ text, index }) => ({ text, action: `mine-${index}` })) : []),
+    ...(library?.stops_common
       ? [{ text: t('FreeLibraryAllListeners'), action: 'all', subitems: entries.map(({ text, index }) => ({ text, action: `common-${index}` })) }]
       : []),
     { text: t('FreeLibraryStopsOpen'), action: 'open' }

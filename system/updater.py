@@ -23,6 +23,7 @@ import urllib.request
 ROOT = os.environ.get('FL_ROOT', '/opt/abs-free-library')
 STATE = '/var/lib/abs-free-library-update'
 REQUEST = '/var/lib/abs-free-library/update-request'
+CLI = '/usr/local/bin/abs-free-library'
 AUTO = '/var/lib/abs-free-library/update-auto'
 KEY = f'{ROOT}/publisher.pem'
 PORT = os.environ.get('FL_PORT', '13379')
@@ -245,8 +246,23 @@ def read(path):
         return ''
 
 
+def leave(purge):
+    """The button "Delete the module": the same as the command, in a unit of its own, because it removes this one."""
+    os.remove(REQUEST)
+    r = sh('systemd-run', '--collect', '--unit=abs-free-library-remove', '/bin/bash', CLI, 'uninstall', *['--purge'] * purge, check=False)
+    if r.returncode:
+        print('removal:', r.stderr.strip())
+        try:
+            old = json.load(open(f'{STATE}/status.json'))
+        except (OSError, ValueError):
+            old = {}
+        status(**{**old, 'error': 'internal'})
+
+
 def check():
     asked = read(REQUEST)
+    if asked in ('uninstall', 'purge'):
+        return leave(asked == 'purge')
     auto = read(AUTO) != '0'
     version, now = abs_version(), int(time.time())
     m, error = None, None

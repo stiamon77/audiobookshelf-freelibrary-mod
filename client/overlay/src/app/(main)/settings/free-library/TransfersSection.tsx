@@ -7,6 +7,7 @@ import ToggleSwitch from '@/components/ui/ToggleSwitch'
 import { useTypeSafeTranslations } from '@/hooks/useTypeSafeTranslations'
 import { type ReactNode, useCallback, useEffect, useId, useState } from 'react'
 import { type FreeLibraryState, type FreeLibraryTransfers, getTransfers, type P2PSettings, send } from './freeLibraryApi'
+import FoldButton from './FoldButton'
 import TransfersMonitor from './TransfersMonitor'
 
 interface TransfersSectionProps {
@@ -19,11 +20,13 @@ interface TransfersSectionProps {
   /** the settings that are rarely needed */
   open: boolean
   onToggle: () => void
-  /** the end of these settings */
+  /** after the installation: no circle, there are no steps above */
+  plain: boolean
+  /** what stands between these settings and the monitor */
   children: ReactNode
 }
 
-export default function TransfersSection({ run, busy, formatSize, formatTime, errorText, open: more, onToggle, children }: TransfersSectionProps) {
+export default function TransfersSection({ run, busy, formatSize, formatTime, errorText, open: more, onToggle, plain, children }: TransfersSectionProps) {
   const t = useTypeSafeTranslations()
   const titleId = useId()
   const [data, setData] = useState<FreeLibraryTransfers | null>(null)
@@ -68,32 +71,25 @@ export default function TransfersSection({ run, busy, formatSize, formatTime, er
 
   return (
     <>
-      <section className="border-border flex gap-3 border-t pt-4 pb-3">
+      <section className={plain ? 'border-border border-t py-2' : 'border-border flex gap-3 border-t pt-4 pb-3'}>
         {/* the same place as the circles of the steps, but this is not a step: no number and never green */}
-        <div
-          aria-hidden="true"
-          className="border-foreground-subdued bg-primary text-foreground-muted flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2"
-        >
-          <span className="material-symbols text-xl">check</span>
-        </div>
+        {!plain && (
+          <div
+            aria-hidden="true"
+            className="border-foreground-subdued bg-primary text-foreground-muted flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2"
+          >
+            <span className="material-symbols text-xl">check</span>
+          </div>
+        )}
         <div className="min-w-0 grow">
-          <h2>
-            <button
-              type="button"
-              aria-expanded={more}
-              aria-controls={`${titleId}-more`}
-              onClick={onToggle}
-              className="hover:bg-table-row-bg-hover -mt-1 flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-md px-2 py-1 text-start"
-            >
-              <span className="min-w-0 grow">
-                <span className="block text-lg font-semibold">{t('FreeLibraryMore')}</span>
-                <span className="text-foreground-muted block text-sm">{t('FreeLibraryMoreHelp')}</span>
-              </span>
-              <span className="material-symbols text-2xl" aria-hidden="true">
-                {more ? 'expand_less' : 'expand_more'}
-              </span>
-            </button>
-          </h2>
+          <FoldButton
+            icon={plain ? 'tune' : undefined}
+            title={t('FreeLibraryMore')}
+            summary={t('FreeLibraryMoreHelp')}
+            open={more}
+            controls={`${titleId}-more`}
+            onClick={onToggle}
+          />
           {more && (
             <div id={`${titleId}-more`} className="border-border bg-primary/40 mt-2 flex flex-col gap-4 rounded-md border p-3 sm:p-4">
               <h3 className="text-lg font-semibold">{t('FreeLibrarySpeedAndQueue')}</h3>
@@ -241,11 +237,11 @@ export default function TransfersSection({ run, busy, formatSize, formatTime, er
                   {t('ButtonSave')}
                 </Btn>
               </div>
-              {children}
             </div>
           )}
         </div>
       </section>
+      {children}
       <TransfersMonitor data={data} formatSize={formatSize} errorText={errorText} onCancel={stop} />
     </>
   )

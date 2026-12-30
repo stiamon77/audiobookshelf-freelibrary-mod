@@ -62,6 +62,9 @@ export interface FilesResult {
 
 export interface StopLists {
   enabled: boolean
+  /** which of the lists this person may use */
+  own: boolean
+  common_on: boolean
   admin: boolean
   mine: StopEntry[]
   common: StopEntry[] | null
@@ -77,7 +80,10 @@ export interface Activity {
   /** books of the queue that this person may take out of it */
   can_cancel: string[]
   ratings: boolean
+  /** this person may use a stop list of his own */
   stops: boolean
+  /** and the common one */
+  stops_common: boolean
   can_download: boolean
   can_remove: boolean
   /** another number when a book was downloaded or its files deleted */

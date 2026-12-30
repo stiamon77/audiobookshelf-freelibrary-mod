@@ -29,7 +29,7 @@ import urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from catalog import BadCatalog, Catalog  # noqa: E402
 from personal import TABLES, WORKER, Personal  # noqa: E402
-from stub import write_stub  # noqa: E402
+from stub import voices, write_stub  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 VERSION = open(os.path.join(HERE, 'VERSION')).read().strip() if os.path.exists(os.path.join(HERE, 'VERSION')) else 'dev'
@@ -127,9 +127,9 @@ DEFAULTS = {
     'library_id': None, 'sel': None,
     'download': {'all': False, 'fresh': False, 'listen': True, 'space': True, 'min_free_gb': 20},
     'p2p': {'port': 0, 'up_mb': 0, 'down_mb': 0, 'dht': False, 'interface': '', 'proxy_host': '', 'proxy_port': 1080, 'proxy_user': '', 'proxy_password': '', 'at_once': 50},
-    'extras': {'ratings': True, 'community': True, 'own': True, 'stops': True},
+    'extras': {'ratings': True, 'community': True, 'own': True, 'stops': True, 'stops_own': True, 'stops_common': True},  # stops: at least one of the two
     'key_id': None, 'work_key': None, 'made_keys': None, 'stop_tags': {},
-    'module_auto': True, 'done': [], 'uploaded': 0,
+    'stub_voice': None, 'module_auto': True, 'done': [], 'uploaded': 0,
 }
 
 
@@ -225,6 +225,9 @@ class Module(Personal):
         self.texts_due, self.blocked, self.applying = set(), set(), False
         self.p2p, self.p2p_error, self.counted, self.next_byte = None, None, {}, 0
         self.write_auto()
+        x = self.st.get('extras')
+        if not x['stops'] and (x['stops_own'] or x['stops_common']):  # switched off in an earlier version, which had one switch for both
+            self.st.merge('extras', stops_own=False, stops_common=False)
         try:
             if os.path.exists(self.file('catalog.sqlite')):
                 self.cat = Catalog(self.file('catalog.sqlite'))
@@ -317,10 +320,31 @@ class Module(Personal):
                 with open(path, 'w', encoding='utf-8') as f:
                     json.dump(out, f, ensure_ascii=False, indent=1)
 
-    def put_stub(self, i):
+    def stub_voice(self):
+        """What the stand-ins say: in the language of Audiobookshelf, and whether the book comes by itself"""
+        try:
+            lang = (self.abs.status().get('language') or 'en').split('-')[0].lower()
+        except OSError:
+            lang = 'en'
+        dl = self.st.get('download')
+        return f"{lang if lang in voices() else 'en'}-{'wait' if dl['all'] or dl['listen'] else 'ask'}"
+
+    def refresh_stubs(self, voice):
+        """Another language or another way of downloading, or stand-ins of a version that had no words"""
+        rows = self.st.q("select id from items where state='stub' and gone=0")
+        for n, r in enumerate(rows):
+            self.step('voices', n, len(rows))
+            with self.busy:
+                if r['id'] not in self.loading and os.path.isdir(self.dir(r['id'])) and self.st.q('select state from items where id=?', r['id']) == [{'state': 'stub'}]:
+                    self.put_stub(r['id'], voice)
+        with self.busy:
+            self.scan(len(self.st.q('select id from items')))
+        self.st.set('stub_voice', voice)
+
+    def put_stub(self, i, voice=None):
         known = self.st.q('select sum(sec) s from files where item=?', i)[0]['s']
         path = os.path.join(self.dir(i), STUB)
-        write_stub(path + '.tmp', known or self.cat.editions[i]['seconds'] or 60)
+        write_stub(path + '.tmp', known or self.cat.editions[i]['seconds'] or 60, voice or self.stub_voice())
         os.replace(path + '.tmp', path)
 
     # ---------- step 1: key ----------
@@ -442,6 +466,53 @@ class Module(Personal):
         except OSError:  # the folder above belongs to somebody else
             pass
         return 'ok'
+
+    def remove_library(self, again=True):
+        """Back to the steps: the library, its cards and the files of the books go. The key, the catalog, the choice,
+        the settings, ratings and stop lists stay, so it can be made again. again: keep an empty folder for that"""
+        self.step('erase')
+        self.hold = time.time() + 3600  # no new downloads
+        try:
+            for c in list(self.loading.values()):
+                c['cancel'] = True
+            for _ in range(300):
+                if not self.loading:
+                    break
+                time.sleep(.2)
+            else:
+                raise Fail('busy')
+            self.released = True  # nobody must be left with rights that hide the books of a library that is gone
+            if self.st.get('key'):
+                self.sync_users()
+            with self.busy:
+                for r in self.st.q('select id from items'):
+                    self.unshare(r['id'])
+                path = self.st.get('path')
+                self.wipe()
+                self.st.q('delete from items')
+                self.st.q('delete from files')
+                for k in ('library_id', 'work_key'):
+                    self.st.set(k, None)
+                self.st.set('path', DEFAULTS['path'])
+                self.library_missing, self.low_space, self.refused = False, None, {}
+                done = set(self.st.get('done')) - {5}
+                try:
+                    if again:
+                        self.set_folder(path)
+                except Fail:  # it holds files of somebody else now: another one is needed
+                    done.discard(2)
+                self.st.set('done', sorted(done))
+        finally:
+            self.hold, self.released = 0, False
+            self.wake.set()
+            self.due.set()
+
+    def leave(self, everything):
+        """The button "Delete the module". The rest is done by root, the same way as an update."""
+        if everything and self.st.get('library_id'):
+            self.remove_library(again=False)
+        self.step('leave')
+        self.ask_update('purge' if everything else 'uninstall')
 
     @staticmethod
     def key_uuid(key):
@@ -693,7 +764,9 @@ class Module(Personal):
         return False
 
     def sync(self, add, remove, auto, scan=False):
-        tr, path = self.tr(), self.st.get('path')
+        tr, path, voice = self.tr(), self.st.get('path'), self.stub_voice()
+        if not self.st.q('select id from items limit 1'):
+            self.st.set('stub_voice', voice)
         if not self.st.get('library').get('name'):
             self.st.merge('library', name=tr['library_name'])
         rows, stop = {r['id']: r for r in self.st.q('select * from items')}, self.stop_map()
@@ -717,7 +790,7 @@ class Module(Personal):
             os.makedirs(self.dir(i), exist_ok=True)
             self.st.q('insert or replace into items (id,auto,stop) values (?,?,?)', i, int(bool(auto)), stop.get(i, '[]'))
             self.write_meta(i, tr)
-            self.put_stub(i)
+            self.put_stub(i, voice)
         if not self.st.get('library_id'):
             self.step('library')
             self.st.set('library_id', self.api('POST', '/api/libraries', {**self.library_body(), 'mediaType': 'book', 'folders': [{'fullPath': path}]})['id'])
@@ -1238,6 +1311,8 @@ class Module(Personal):
                     last_space = time.time()
                     if dl['space'] and self.free() < self.floor():
                         self.make_room(self.floor())
+                    if (voice := self.stub_voice()) != self.st.get('stub_voice'):
+                        self.put('voices', self.refresh_stubs, voice)
                     src = self.st.get('source')
                     if src['kind'] == 'url' and src['auto_new'] and src['url'] and (src['checked'] or 0) < time.time() - 6 * 3600:
                         self.put('check', self.check_source, True)
@@ -1266,7 +1341,7 @@ class Module(Personal):
             f.write('1' if self.st.get('module_auto') else '0')
 
     def ask_update(self, action):
-        if action not in ('check', 'install'):
+        if action not in ('check', 'install', 'uninstall', 'purge'):
             raise Fail('internal')
         path = self.file('update-request')
         with open(path + '.tmp', 'w') as f:
@@ -1369,11 +1444,16 @@ class Module(Personal):
             self.set_p2p(x)
         elif name == 'extras':
             before = s.get('extras')
-            s.set('extras', dict(ratings=bool(x['ratings']), **{k: bool(x['ratings']) and bool(x[k]) for k in ('community', 'own')}, stops=bool(x['stops'])))
+            lists = {k: bool(x.get(k, x['stops'])) for k in ('stops_own', 'stops_common')}
+            s.set('extras', dict(ratings=bool(x['ratings']), **{k: bool(x['ratings']) and bool(x[k]) for k in ('community', 'own')}, stops=any(lists.values()), **lists))
             self.did(7)
             self.due.set()
             if any(before[k] != s.get('extras')[k] for k in ('ratings', 'community', 'own')) and s.get('library_id'):
                 self.put('texts', self.refresh_texts)
+        elif name == 'remove-library':
+            self.put('erase', self.remove_library)
+        elif name == 'leave':
+            self.put('leave', self.leave, bool(x.get('everything')))
         elif name == 'retry':
             s.q('update items set error=null where error is not null')
             self.wake.set()

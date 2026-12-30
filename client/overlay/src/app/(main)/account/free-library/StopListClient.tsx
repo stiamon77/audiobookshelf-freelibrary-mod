@@ -7,7 +7,7 @@ import ToggleButtonGroup from '@/components/ui/ToggleButtonGroup'
 import { useTypeSafeTranslations } from '@/hooks/useTypeSafeTranslations'
 import { useLocale } from 'next-intl'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { useEffect, useState } from 'react'
 
 const KINDS = ['genre', 'author', 'narrator', 'book'] as const
@@ -19,7 +19,7 @@ export default function StopListClient() {
   const router = useRouter()
   const [lists, setLists] = useState<StopLists | null>(null)
   const [failed, setFailed] = useState(false)
-  const [common, setCommon] = useState(false)
+  const [chosen, setChosen] = useState(useSearchParams().get('list') === 'common')
   const [query, setQuery] = useState('')
   const [found, setFound] = useState<{ query: string; entries: StopEntry[] } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -29,6 +29,9 @@ export default function StopListClient() {
       .then(setLists)
       .catch(() => setFailed(true))
   }, [])
+
+  // only one of the two may be switched on
+  const common = !!lists?.common_on && (chosen || !lists.own)
 
   const wanted = query.trim()
   useEffect(() => {
@@ -97,7 +100,7 @@ export default function StopListClient() {
       {lists && !lists.enabled && <p>{t('FreeLibraryStopsOff')}</p>}
       {lists?.enabled && (
         <>
-          {lists.admin && (
+          {lists.own && lists.common_on && (
             <ToggleButtonGroup
               ariaLabel={t('HeaderFreeLibraryStops')}
               items={[
@@ -105,7 +108,7 @@ export default function StopListClient() {
                 { text: t('FreeLibraryStopsCommon'), value: 'common' }
               ]}
               value={common ? 'common' : 'mine'}
-              onChange={(value) => setCommon(value === 'common')}
+              onChange={(value) => setChosen(value === 'common')}
             />
           )}
           <p className="text-foreground-muted text-sm">{common ? t('FreeLibraryStopsCommonHelp') : t('FreeLibraryStopsMineHelp')}</p>

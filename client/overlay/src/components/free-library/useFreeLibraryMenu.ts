@@ -35,7 +35,7 @@ export function useFreeLibraryMenu({ itemId, libraryId, title, author, items, on
   const moreMenuItems = useMemo(() => {
     if (!library || !card) return items
     const own: MediaCardMoreMenuItem[] = []
-    if (library.stops) {
+    if (library.stops || library.stops_common) {
       const subitems = [{ text: t('FreeLibraryBook', { count: 1 }), func: 'freeLibraryHide', data: { kind: 'book', common: '' } }]
       if (author) {
         const name = author.length > 40 ? `${author.slice(0, 39)}…` : author
@@ -46,10 +46,10 @@ export function useFreeLibraryMenu({ itemId, libraryId, title, author, items, on
         })
       }
       // an administrator is a listener too: first his own list, then the one for everybody
-      const forAll = library.admin
+      const forAll = library.stops_common
         ? subitems.map((item) => ({ ...item, text: t('FreeLibraryForAll', { what: item.text }), data: { ...item.data, common: '1' } }))
         : []
-      own.push({ text: t('FreeLibraryAddToStopList'), subitems: [...subitems, ...forAll] })
+      own.push({ text: t('FreeLibraryAddToStopList'), subitems: [...(library.stops ? subitems : []), ...forAll] })
     }
     if (!card.audio && !loading && library.can_download) own.push({ text: t('FreeLibraryLoadToServer'), func: 'freeLibraryLoad' })
     if (loading && canCancel) own.push({ text: t('FreeLibraryCancel'), func: 'freeLibraryCancel' })
