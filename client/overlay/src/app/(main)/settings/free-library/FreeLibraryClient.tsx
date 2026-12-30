@@ -34,6 +34,9 @@ import {
   upload
 } from './freeLibraryApi'
 
+/** A small catalog to try the module with; people make catalogs of their own */
+const DEMO_CATALOG = 'https://raw.githubusercontent.com/stiamon77/audiobookshelf-freelibrary-mod/main/catalog/library_free.sqlite.gz'
+
 /** The numbers the module knows the steps by, in the order of the page: the library is created when everything is decided. */
 const STEPS = [1, 2, 3, 4, 6, 7, 5] as const
 const FIXED = [1, 2, 3, 4] as const
@@ -323,6 +326,7 @@ export default function FreeLibraryClient() {
     })
   }
 
+  const isDemo = source.kind === 'url' && source.url === DEMO_CATALOG
   const saveSource = () =>
     goOn(2, () => send('source', { kind: source.kind, url: source.url, auto_new: source.auto, path: source.path, again: state.source.error !== null }))
 
@@ -490,49 +494,73 @@ export default function FreeLibraryClient() {
     ),
     2: (
       <>
-        <div role="group" aria-label={t('FreeLibraryStep2')} className="flex flex-wrap gap-2">
-          {(['url', 'file'] as const).map((kind) => (
+        <div className="flex flex-col gap-4 md:flex-row md:gap-6">
+          <div className="flex min-w-0 flex-1 flex-col gap-3">
+            <div role="group" aria-label={t('FreeLibraryStep2')} className="flex flex-wrap gap-2">
+              {(['url', 'file'] as const).map((kind) => (
+                <button
+                  key={kind}
+                  type="button"
+                  aria-pressed={source.kind === kind}
+                  onClick={() => setSource({ ...source, kind })}
+                  className={mergeClasses(
+                    'border-border flex h-10 cursor-pointer items-center gap-2 rounded-md border px-4',
+                    source.kind === kind ? 'bg-button-selected-bg' : 'bg-primary'
+                  )}
+                >
+                  <span className="material-symbols text-xl" aria-hidden="true">
+                    {kind === 'url' ? 'link' : 'upload_file'}
+                  </span>
+                  {kind === 'url' ? t('FreeLibraryByLink') : t('FreeLibraryByFile')}
+                </button>
+              ))}
+            </div>
+            {source.kind === 'url' ? (
+              <>
+                <TextInput
+                  label={t('FreeLibraryLink')}
+                  value={source.url}
+                  onChange={(url) => setSource({ ...source, url })}
+                  placeholder="https://…/library_free.sqlite.gz"
+                  trimWhitespace
+                />
+                <SwitchRow
+                  label={t('FreeLibraryAutoNew')}
+                  help={t('FreeLibraryAutoNewHelp')}
+                  value={source.auto}
+                  onChange={(auto) => setSource({ ...source, auto })}
+                />
+              </>
+            ) : (
+              <div className="flex flex-wrap items-center gap-3">
+                <FileInput accept=".sqlite,.gz" onChange={(file) => run(() => upload(file))}>
+                  {t('FreeLibraryPickFile')}
+                </FileInput>
+                <span className="text-foreground-muted min-w-0 break-words">{state.source.file ?? t('FreeLibraryFileHelp')}</span>
+              </div>
+            )}
+          </div>
+          <div className="border-border flex flex-col items-start gap-2 border-t pt-4 md:w-80 md:shrink-0 md:border-s md:border-t-0 md:ps-6 md:pt-0">
             <button
-              key={kind}
               type="button"
-              aria-pressed={source.kind === kind}
-              onClick={() => setSource({ ...source, kind })}
+              aria-pressed={isDemo}
+              aria-describedby="free-library-demo"
+              onClick={() => setSource({ ...source, kind: 'url', url: DEMO_CATALOG })}
               className={mergeClasses(
-                'border-border flex h-10 cursor-pointer items-center gap-2 rounded-md border px-4',
-                source.kind === kind ? 'bg-button-selected-bg' : 'bg-primary'
+                'border-border flex min-h-10 cursor-pointer items-center gap-2 rounded-md border px-4 text-start',
+                isDemo ? 'bg-button-selected-bg' : 'bg-primary'
               )}
             >
               <span className="material-symbols text-xl" aria-hidden="true">
-                {kind === 'url' ? 'link' : 'upload_file'}
+                science
               </span>
-              {kind === 'url' ? t('FreeLibraryByLink') : t('FreeLibraryByFile')}
+              {t('FreeLibraryDemo')}
             </button>
-          ))}
-        </div>
-        {source.kind === 'url' ? (
-          <>
-            <TextInput
-              label={t('FreeLibraryLink')}
-              value={source.url}
-              onChange={(url) => setSource({ ...source, url })}
-              placeholder="https://…/library_free.sqlite.gz"
-              trimWhitespace
-            />
-            <SwitchRow
-              label={t('FreeLibraryAutoNew')}
-              help={t('FreeLibraryAutoNewHelp')}
-              value={source.auto}
-              onChange={(auto) => setSource({ ...source, auto })}
-            />
-          </>
-        ) : (
-          <div className="flex flex-wrap items-center gap-3">
-            <FileInput accept=".sqlite,.gz" onChange={(file) => run(() => upload(file))}>
-              {t('FreeLibraryPickFile')}
-            </FileInput>
-            <span className="text-foreground-muted min-w-0 break-words">{state.source.file ?? t('FreeLibraryFileHelp')}</span>
+            <p id="free-library-demo" className="text-foreground-muted text-sm">
+              {t('FreeLibraryDemoHelp')}
+            </p>
           </div>
-        )}
+        </div>
         <div className="flex flex-wrap items-end gap-3">
           <div className="min-w-64 grow">
             <TextInput

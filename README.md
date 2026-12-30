@@ -6,7 +6,7 @@ A module for [Audiobookshelf](https://github.com/advplyr/audiobookshelf). You co
 
 ![Home page: the list of recordings opens on a card](docs/home-en.jpg)
 
-> **The module itself contains no books.** It works from a catalog: take the [ready one](#the-catalog) to start with, or connect your own. It is meant for works that may be shared freely. This is an independent project, not a part of Audiobookshelf.
+> **The module itself contains no books.** It works from a catalog, and people make catalogs of their own. To look around first, there is a small [test catalog](#the-catalog). It is meant for works that may be shared freely. This is an independent project, not a part of Audiobookshelf.
 
 ## Contents
 
@@ -101,7 +101,7 @@ From Windows over SSH, with the files of the [`windows`](windows) folder:
 install.cmd root@server
 ```
 
-Audiobookshelf restarts. The installer first makes a copy of its database in `/var/backups/abs-free-library`. Then open **Settings → Free Library** and follow the steps. On the second one paste the link to a catalog, for example the [ready one](#the-catalog).
+Audiobookshelf restarts. The installer first makes a copy of its database in `/var/backups/abs-free-library`. Then open **Settings → Free Library** and follow the steps. On the second one give your catalog, or press **Use the test catalog**.
 
 ## Commands
 
@@ -138,9 +138,9 @@ The phone app asks Audiobookshelf directly, so it does not get the new pages.
 
 ## The catalog
 
-### A ready one
+### The test one
 
-A small catalog of free audiobooks. Paste this link on the second step of the setup:
+A small catalog for a demonstration. The button **Use the test catalog** on the second step of the setup fills in its link:
 
 ```text
 https://raw.githubusercontent.com/stiamon77/audiobookshelf-freelibrary-mod/main/catalog/library_free.sqlite.gz
@@ -149,11 +149,11 @@ https://raw.githubusercontent.com/stiamon77/audiobookshelf-freelibrary-mod/main/
 - 59 books in 81 recordings, 550 hours. Downloading everything takes about 27 GB.
 - Works in the public domain: Balzac, Verne, Doyle, Dickens, Burroughs, Lovecraft, Pushkin, Turgenev, Chekhov and others. The recordings are made by the volunteers of [LibriVox](https://librivox.org) and come from [archive.org](https://archive.org).
 - Recordings in English (44), Russian (32), French (3) and German (2). Titles, authors and genres are in Russian.
-- New versions appear at the same link, and the module finds them by itself.
+- It has every case the module can show: nested series, several recordings of a book, one recording with several books, radio plays.
 
 ### Your own
 
-An SQLite file, optionally gzipped. The tables and columns the module reads are listed in [`server/catalog.py`](server/catalog.py) (`NEEDED`). The `meta` table must have `format` = 1, `source_id` and `version`. Never change ids after publishing: ratings, stop lists and downloaded files are tied to them. [`ci/make_catalog.py`](ci/make_catalog.py) makes the smallest working example.
+Make a catalog of what you like and share the link or the file with others. It is an SQLite file, optionally gzipped. The tables and columns the module reads are listed in [`server/catalog.py`](server/catalog.py) (`NEEDED`). The `meta` table must have `format` = 1, `source_id` and `version`. Never change ids after publishing: ratings, stop lists and downloaded files are tied to them. [`ci/make_catalog.py`](ci/make_catalog.py) makes the smallest working example.
 
 ## Development
 

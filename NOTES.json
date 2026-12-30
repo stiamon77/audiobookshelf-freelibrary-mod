@@ -1,6 +1,6 @@
 {
-  "0.10.1": {
-    "en": "Fixes: books put into a series by hand are back on its page; \"Finished\" and other filters no longer lose series; numbers and sorting count books, not recordings; \"Continue series\" offers the next book, not the same one in another voice.",
-    "ru": "Исправления: книги, добавленные в серию вручную, снова видны на её странице; фильтры «Прослушано» и другие больше не теряют серии; числа и сортировка считают книги, а не озвучки; «Продолжить серию» предлагает следующую книгу, а не ту же в другой озвучке."
+  "0.10.2": {
+    "en": "A button that fills in the test catalog, for a demonstration, with a short description of what is in it.",
+    "ru": "Кнопка, которая подставляет тестовую базу для демонстрации, с коротким описанием, что в ней."
   }
 }

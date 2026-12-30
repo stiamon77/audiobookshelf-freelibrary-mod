@@ -24,6 +24,8 @@
   "FreeLibraryKeyReady": "Key accepted, user {user}",
   "FreeLibraryByLink": "Link",
   "FreeLibraryByFile": "Upload a file",
+  "FreeLibraryDemo": "Use the test catalog",
+  "FreeLibraryDemoHelp": "For a demonstration: 59 free books, 81 LibriVox recordings in four languages, with nested series and books read by several narrators. Downloading everything takes 27 GB.",
   "FreeLibraryLink": "Link to the catalog file",
   "FreeLibraryAutoNew": "Add new books to the library automatically",
   "FreeLibraryAutoNewHelp": "The link is checked every 6 hours, and new books of the chosen genres and subgenres are added.",
