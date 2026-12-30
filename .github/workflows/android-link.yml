@@ -1,0 +1,21 @@
+# The newest Android app in the newest release of the module. The two release workflows do this themselves;
+# this one is for a change of the text or by hand.
+name: Android app in the latest release
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [ci/android.sh]
+
+permissions:
+  contents: write
+
+jobs:
+  link:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash ci/android.sh
+        env:
+          GH_TOKEN: ${{ github.token }}

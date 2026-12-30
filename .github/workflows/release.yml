@@ -130,6 +130,7 @@ jobs:
           rm /tmp/publisher.key
           gh release create "$TAG" dist/* --target "$GITHUB_SHA" --latest \
             --title "Free Library ${{ needs.plan.outputs.module }}" --notes-file <(python3 release.py notes dist/manifest.json)
+          bash ci/android.sh
 
   failed:
     needs: [plan, client, publish]

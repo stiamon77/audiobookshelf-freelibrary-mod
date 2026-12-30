@@ -119,3 +119,4 @@ jobs:
           # never the latest release: that one is the module, and servers update from it
           gh release create "app-v$v" "$apk" --target "$GITHUB_SHA" --prerelease --latest=false \
             --title "Free Library for Audiobookshelf $v (Android)" --notes-file mobile/NOTES.md
+          bash ci/android.sh

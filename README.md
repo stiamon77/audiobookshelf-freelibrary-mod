@@ -1,6 +1,6 @@
 # Free Library for Audiobookshelf
 
-[Русская версия](README.ru.md) · [Releases](../../releases/latest) · [Report a problem](../../issues)
+[Русская версия](README.ru.md) · [**Android app**](#android-app) · [Releases](../../releases/latest) · [Report a problem](../../issues)
 
 A module for [Audiobookshelf](https://github.com/advplyr/audiobookshelf). You connect a catalog of freely available audiobooks, choose what you like, and get an ordinary library with cards, series, narrators and ratings. The audio is downloaded when you need it: everything at once, or a book at a time when you press Play.
 
@@ -8,9 +8,19 @@ A module for [Audiobookshelf](https://github.com/advplyr/audiobookshelf). You co
 
 > **The module itself contains no books.** It works from a catalog, and people make catalogs of their own. To look around first, there is a small [test catalog](#the-catalog). It is meant for works that may be shared freely. This is an independent project, not a part of Audiobookshelf.
 
+## Android app
+
+**[Download the newest version (.apk)](https://github.com/stiamon77/audiobookshelf-freelibrary-mod/releases/latest/download/free-library-android.apk)** · [what is new](https://github.com/stiamon77/audiobookshelf-freelibrary-mod/releases?q=app-v&expanded=true)
+
+**Free Library for Audiobookshelf** is the official Audiobookshelf app with what this module does: ratings on covers, one card for a book, other recordings, series inside series, your stop list, download to the server. It stands next to the official app and is for Android 7 and newer. The server needs the module 0.11.2 or newer; without it this is the ordinary app.
+
+Open the downloaded file on the phone and allow the installation. Later the app tells you about new versions and installs them itself.
+
+![The app: shelves with ratings and the page of a book](docs/app-en.jpg)
+
 ## Contents
 
-[Features](#features) · [Requirements](#requirements) · [Installation](#installation) · [Commands](#commands) · [Browser and phone](#what-works-in-the-browser-and-in-the-phone-app) · [How it works](#how-it-works) · [The catalog](#the-catalog) · [Development](#development)
+[Android app](#android-app) · [Features](#features) · [Requirements](#requirements) · [Installation](#installation) · [Commands](#commands) · [Browser and phone](#what-works-in-the-browser-and-in-the-phone-app) · [How it works](#how-it-works) · [The catalog](#the-catalog) · [Development](#development)
 
 ## Features
 
@@ -119,7 +129,7 @@ After the removal hidden books are visible again, and the API key made by the mo
 
 ## What works in the browser and in the phone app
 
-The official phone app asks Audiobookshelf directly, so it does not get the new pages. A separate Android app does, **Free Library for Audiobookshelf**: the official app with our changes from `mobile/`. The `.apk` is among the [releases](https://github.com/stiamon77/audiobookshelf-freelibrary-mod/releases) tagged `app-v…`. It updates itself, or with "Check for an update" in its settings. The settings of the module stay in the browser.
+The official phone app asks Audiobookshelf directly, so it does not get the new pages. A separate Android app does, **Free Library for Audiobookshelf**: the official app with our changes from `mobile/`. [Download it here](#android-app). It updates itself, or with "Check for an update" in its settings. The settings of the module stay in the browser.
 
 | | Browser | Free Library for Android | Official phone app |
 |---|---|---|---|
