@@ -1,6 +1,6 @@
 {
-  "0.9.0": {
-    "en": "One card for a book: its other recordings are in the list that opens when you point at the card. Which recording stands on the shelf depends on what you listened to and how you rated it, or choose it yourself with a pin. The cover shows how many recordings there are.",
-    "ru": "Одна карточка на книгу: остальные озвучки в списке, который открывается при наведении. Какая озвучка стоит на полке, зависит от того, что вы слушали и как оценили; выбрать самому можно булавкой. На обложке видно, сколько озвучек у книги."
+  "0.10.0": {
+    "en": "Series inside series: the shelf shows the outermost ones, the others open inside them, each with its books. The page of a book and of an author show where a series belongs.",
+    "ru": "Серии внутри серий: на полке только верхние, подсерии открываются внутри них, каждая со своими книгами. На странице книги и автора видно, что во что входит."
   }
 }

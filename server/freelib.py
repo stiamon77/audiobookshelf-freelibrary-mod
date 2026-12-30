@@ -129,6 +129,7 @@ DEFAULTS = {
     'p2p': {'port': 0, 'up_mb': 0, 'down_mb': 0, 'dht': False, 'interface': '', 'proxy_host': '', 'proxy_port': 1080, 'proxy_user': '', 'proxy_password': '', 'at_once': 50},
     'extras': {'ratings': True, 'community': True, 'own': True, 'stops': True, 'stops_own': True, 'stops_common': True},  # stops: at least one of the two
     'one_card': True,  # a book with several recordings stands on the shelves once
+    'nested_series': True,  # a series that is part of another one stands inside it
     'key_id': None, 'work_key': None, 'made_keys': None, 'stop_tags': {},
     'stub_voice': None, 'module_auto': True, 'done': [], 'uploaded': 0,
 }
@@ -1379,7 +1380,7 @@ class Module(Personal):
             catalog=dict(name=self.cat.meta.get('name'), version=self.cat.meta['version'], voices=len(self.cat.editions)) if self.cat else None,
             pending=dict(version=p['version'], fresh=len(p['fresh']), take=len(p['take']), changed=len(p['changed']), gone=len(p['gone'])) if p else None,
             path=s.get('path'), library=dict(lib, name=lib['name'] or self.tr()['library_name']), library_id=s.get('library_id'), library_missing=self.library_missing,
-            download=s.get('download'), extras=s.get('extras'), one_card=s.get('one_card'), done=s.get('done'),
+            download=s.get('download'), extras=s.get('extras'), one_card=s.get('one_card'), nested_series=s.get('nested_series'), done=s.get('done'),
             counts={k: v or 0 for k, v in c.items()}, loading=len(self.loading), supported=self.supported(), disk=disk, low_space=self.low_space, job=self.job, module=self.update_state())
 
     def choice(self, lang):
@@ -1453,6 +1454,8 @@ class Module(Personal):
                 self.put('texts', self.refresh_texts)
         elif name == 'voices':
             s.set('one_card', bool(x['one_card']))
+        elif name == 'series':
+            s.set('nested_series', bool(x['nested_series']))
         elif name == 'remove-library':
             self.put('erase', self.remove_library)
         elif name == 'leave':
@@ -1574,7 +1577,7 @@ def handler(mod):
                 return self.reply(413, {'error': 'too_big'})
             raw = self.rfile.read(int(n))
             mine = {'/my/rate': mod.rate, '/my/stop': mod.stop, '/my/download': mod.want, '/my/cancel': mod.cancel, '/my/cards': mod.cards, '/my/remove': mod.remove_files, '/my/hide': mod.hide,
-                    '/my/main': mod.main, '/my/page': lambda me, x: mod.page(me, x, token)}.get(self.path)
+                    '/my/main': mod.main, '/my/page': lambda me, x: mod.page(me, x, token), '/my/series': lambda me, x: mod.series_page(me, x, token)}.get(self.path)
             token = self.token
             self.run(lambda: mine(me, json.loads(raw or b'{}')) if mine else mod.command(self.path.strip('/'), json.loads(raw or b'{}'), token))
 

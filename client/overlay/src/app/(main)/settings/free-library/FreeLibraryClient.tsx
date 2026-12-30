@@ -40,8 +40,9 @@ const FIXED = [1, 2, 3, 4] as const
 /** Step 7 as two separate lines of the settings */
 const RATINGS = 71
 const STOP_LISTS = 72
-/** Has no step: it works as it is */
+/** These have no step: they work as they are */
 const VOICES = 73
+const SERIES = 74
 
 /** Everything is set up: the steps give way to the settings. They come back when the library is deleted. */
 const isSettled = (state: FreeLibraryState) => state.has_key && !!state.library_id && !state.library_missing && state.done.includes(5)
@@ -117,6 +118,7 @@ export default function FreeLibraryClient() {
   const [download, setDownload] = useState<FreeLibraryState['download'] | null>(null)
   const [extras, setExtras] = useState<FreeLibraryState['extras'] | null>(null)
   const [oneCard, setOneCard] = useState(true)
+  const [nestedSeries, setNestedSeries] = useState(true)
   const [catalog, setCatalog] = useState<FreeLibraryCatalog | null>(null)
   const [choice, setChoice] = useState<Choice | null>(null)
   const started = useRef(false)
@@ -156,6 +158,7 @@ export default function FreeLibraryClient() {
       setDownload(next.download)
       setExtras(next.extras)
       setOneCard(next.one_card)
+      setNestedSeries(next.nested_series)
       setOpen(STEPS.find((n) => !next.done.includes(n)) ?? null)
     }
   }, [])
@@ -888,6 +891,16 @@ export default function FreeLibraryClient() {
         <>
           <SwitchRow label={t('FreeLibraryOneCard')} help={t('FreeLibraryOneCardHelp')} value={oneCard} onChange={setOneCard} />
           <Next label={t('ButtonSave')} busy={busy} onClick={() => goOn(VOICES, () => send('voices', { one_card: oneCard }))} />
+        </>
+      )}
+      {row(
+        SERIES,
+        'account_tree',
+        t('FreeLibraryCardSeries'),
+        t(state.nested_series ? 'FreeLibraryNested' : 'FreeLibraryFlat'),
+        <>
+          <SwitchRow label={t('FreeLibraryNested')} help={t('FreeLibraryNestedHelp')} value={nestedSeries} onChange={setNestedSeries} />
+          <Next label={t('ButtonSave')} busy={busy} onClick={() => goOn(SERIES, () => send('series', { nested_series: nestedSeries }))} />
         </>
       )}
       {row(

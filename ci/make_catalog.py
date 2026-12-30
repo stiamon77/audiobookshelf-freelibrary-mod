@@ -21,4 +21,6 @@ for i, (title, genre) in enumerate([('First check book', 2), ('Second check book
     db.execute("insert into editions values (?,?,'audio',?,64,1)", (i, i, 600 * i))
     db.execute('insert into book_people (book_id,person_id,role_id) values (?,1,1)', (i,))
     db.execute('insert into book_genres (book_id,genre_id) values (?,?)', (i, genre))
+db.executemany('insert into series values (?,?)', [(1, 'Outer check series'), (2, 'Inner check series')])
+db.executemany('insert into series_items values (?,?,?,?,?,?)', [(1, 1, None, 2, 1, None), (2, 2, 2, None, 1, '1')])
 db.commit()

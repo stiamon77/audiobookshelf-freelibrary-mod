@@ -181,7 +181,10 @@ ok('the page of an author', len(lists(f"/api/authors/{x[0]['id']}?include=items,
 x = lists(shelf + '/personalized?include=rssfeed,share')
 ok('the home page', [len(r['entities']) for r in x if r['id'] == 'recently-added'] == [2] and [r['entities'][0]['numBooks'] for r in x if r['type'] == 'authors'] == [2], [r['id'] for r in x])
 ok('search', [r['libraryItem']['id'] for r in lists(shelf + '/search?q=First')['book']] == [item])
-ok('series', lists(shelf + '/series?limit=5&page=0&sort=name')['results'] == [])
+x = lists(shelf + '/series?limit=5&page=0&sort=name')['results']
+ok('a series inside another one', [(a['name'], len(a['books']), a['subseries']) for a in x] == [('Outer check series', 1, 1)], x)
+x = page('my/series', {'library': s['library_id'], 'id': x[0]['id']})['tree']
+ok('the page of a series', x['count'] == 1 and [(a['name'], len(a['items'])) for a in x['series']] == [('Inner check series', 1)], x)
 page('my/main', {'item': item, 'mine': True, 'common': True})
 ok('the main recording', page('my/voices?item=' + item)[0]['main'] == [True, True])
 page('my/main', {'item': item, 'mine': False, 'common': False})

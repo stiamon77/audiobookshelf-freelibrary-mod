@@ -57,7 +57,10 @@ ITEM = 'app/(main)/library/[library]/item/[item]/'
 insert(ITEM + 'LibraryItemClient.tsx',
        ("import { clearPodcastDownloadQueueAction } from '@/app/actions/mediaActions'\n",
         "import { withoutRatings } from '@/components/free-library/description'\n"
-        "import FreeLibraryBookStars from '@/components/free-library/FreeLibraryBookStars'\n"),
+        "import FreeLibraryBookStars from '@/components/free-library/FreeLibraryBookStars'\n"
+        "import FreeLibrarySeriesLine from '@/components/free-library/FreeLibrarySeriesLine'\n"),
+       ('                {bookSeries.length > 0 && (\n                  <div>\n', '                {bookSeries.length > 0 && (\n                  <FreeLibrarySeriesLine itemId={libraryItem.id} libraryId={library.id} series={bookSeries}>\n                  <div>\n', 'instead'),
+       ('                      )\n                    })}\n                  </div>\n                )}\n', '                      )\n                    })}\n                  </div>\n                  </FreeLibrarySeriesLine>\n                )}\n', 'instead'),
        ('shrink-0 items-start justify-center md:w-52 md:max-w-52 md:justify-start">', 'shrink-0 flex-col items-stretch gap-3 md:w-52 md:max-w-52">', 'instead'),
        ('                onPlay={handlePlay}\n              />\n            </div>\n', '                onPlay={handlePlay}\n              />\n              <FreeLibraryBookStars itemId={libraryItem.id} />\n            </div>\n', 'instead'),
        ('{description && <ExpandableHtml html={description} ', '{withoutRatings(description) && <ExpandableHtml html={withoutRatings(description)} ', 'instead'))
@@ -152,7 +155,8 @@ insert('components/widgets/media-card/AuthorCard.tsx',
        ("'use client'\n\n", "import FreeLibraryAuthorRating from '@/components/free-library/FreeLibraryAuthorRating'\n"),
        ("                  {numBooks} {t('LabelBooks')}\n                </p>\n", '                <FreeLibraryAuthorRating name={author.name} libraryId={author.libraryId ?? \'\'} />\n'))
 insert('components/widgets/media-card/SeriesCard.tsx',
-       ("'use client'\n\n", "import FreeLibraryCardRatings from '@/components/free-library/FreeLibraryCardRatings'\n"),
+       ("'use client'\n\n", "import FreeLibraryCardRatings from '@/components/free-library/FreeLibraryCardRatings'\nimport FreeLibrarySubseries from '@/components/free-library/FreeLibrarySubseries'\n"),
+       ('          {/* Progress bar */}\n', '          <FreeLibrarySubseries series={series} />\n\n          {/* Progress bar */}\n', 'instead'),
        ('mx-auto rounded-md py-[0.25em] text-center">\n', '            <FreeLibraryCardRatings itemId={series.id} series={books.map((book) => book.id)} />\n'))
 insert('components/widgets/media-card/SeriesCardSkeleton.tsx',
        ("'use client'\n\n", "import FreeLibraryCardRatings from '@/components/free-library/FreeLibraryCardRatings'\n"),
@@ -185,6 +189,20 @@ insert('app/(main)/AppBarSelectionOverlay.tsx',
 insert('hooks/useBookshelfData.ts',
        ("import { useLibrary } from '@/contexts/LibraryContext'\n", "import { onShelvesChanged } from '@/components/free-library/mainVoice'\n"),
        ("  /**\n   * Maps over loaded items, applying the updater", "  // FreeLibrary: another recording may stand for a book now; the shelf stays where it is\n  useEffect(() => onShelvesChanged(() => void reconcilePagesAfterUpdate([...pagesLoadedRef.current])), [reconcilePagesAfterUpdate])\n\n  /**\n   * Maps over loaded items, applying the updater", 'instead'))
+# series inside series: the page of a series, the page of an author, the line under the title of a book
+SERIES = 'app/(main)/library/[library]/(book)/series/[series]/'
+insert(SERIES + 'page.tsx',
+       ("import { getData } from '@/lib/api'\n", "import { getSeriesPlace } from '@/components/free-library/serverPage'\n"),
+       ("  const [series] = await getData(getSeriesOrNotFound(libraryId, seriesId))\n\n  return (\n", "  const [[series], place] = await Promise.all([getData(getSeriesOrNotFound(libraryId, seriesId)), getSeriesPlace(libraryId, seriesId)])\n\n  return (\n", 'instead'),
+       ('<SeriesClient series={series} />', '<SeriesClient series={series} freeLibrary={place} />', 'instead'))
+insert(SERIES + 'SeriesClient.tsx',
+       ("import RssFeedOpenCloseModal from '@/components/modals/RssFeedOpenCloseModal'\n", "import type { SeriesPlace } from '@/components/free-library/api'\nimport FreeLibrarySeriesPage from '@/components/free-library/FreeLibrarySeriesPage'\n"),
+       ('interface SeriesClientProps {\n  series: Series\n', '  /** FreeLibrary: the series inside, and those it is part of */\n  freeLibrary?: SeriesPlace | null\n'),
+       ('SeriesClient({ series: seriesProp }: ', 'SeriesClient({ series: seriesProp, freeLibrary }: ', 'instead'),
+       ('      <BookshelfClient entityType="items" queryOverride={seriesBooksQuery} registerToolbar={false} />\n', '      {freeLibrary ? (\n        <FreeLibrarySeriesPage place={freeLibrary} />\n      ) : (\n        <BookshelfClient entityType="items" queryOverride={seriesBooksQuery} registerToolbar={false} />\n      )}\n', 'instead'))
+insert('app/(main)/library/[library]/(book)/authors/[author]/AuthorClient.tsx',
+       ("import AuthorImage from '@/components/covers/AuthorImage'\n", "import type { SeriesNode } from '@/components/free-library/api'\nimport SeriesSection from '@/components/free-library/SeriesSection'\n"),
+       ('      {series.map((bookSeries) => {\n', '        // FreeLibrary: a series with others inside\n        const { tree } = bookSeries as typeof bookSeries & { tree?: SeriesNode }\n        if (tree) {\n          return (\n            <div key={bookSeries.id} className="mt-4 mb-6">\n              <SeriesSection node={tree} libraryId={library.id} />\n            </div>\n          )\n        }\n'))
 # the lists of the module's library: a book with several recordings stands in them once
 insert('lib/api.ts',
        ("import { ApiError, NetworkError, UnauthorizedError } from './apiErrors'\n", "import { askFreeLibrary } from '@/components/free-library/serverPage'\n"),

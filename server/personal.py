@@ -4,6 +4,7 @@ A stop list works through Audiobookshelf's own permissions, so it holds in every
 belongs to one person, and that person is not allowed to see books with this tag. Administrators may also
 keep a common list, which hides books from everybody who is not an administrator.
 """
+import base64
 import json
 import logging
 import re
@@ -12,6 +13,8 @@ import time
 import urllib.error
 import urllib.parse
 import zlib
+
+from catalog import num
 
 log = logging.getLogger('freelib')
 ALL = '*'  # owner of the common stop list
@@ -91,6 +94,7 @@ class Personal:
             can_cancel=state in ('loading', 'queued') and self.may_cancel(me, row['asked_by']), can_download=self.may_download(me), can_remove=self.may_remove(me),
             community=dict(rating=round(rated[0], 1), votes=rated[1]) if (rated := x['ratings'] and x['community'] and self.cat.rating(e)) else None,
             book=mark('book', b['id']) if x['ratings'] and x['own'] else None, voice=mark('voice', i) if x['ratings'] and x['own'] else None,
+            series=self.series_paths(b) if self.st.get('nested_series') else [],
             hide=hide if any(self.may_list(me)) else [])
 
     def authors(self, me):
@@ -258,9 +262,9 @@ class Personal:
         url = urllib.parse.urlsplit(x['path'])
         q = dict(urllib.parse.parse_qsl(url.query))
         m = PAGES.fullmatch(url.path)
-        lib, one = self.st.get('library_id'), self.st.get('one_card')
+        lib, one, nested = self.st.get('library_id'), self.st.get('one_card'), self.st.get('nested_series')
         by = q.get('sort', '').partition('freeLibrary.')[2]
-        if not m or not self.cat or not lib or m[1] and m[1] != lib or me['type'] == 'guest' or not (one or by):
+        if not m or not self.cat or not lib or m[1] and m[1] != lib or me['type'] == 'guest' or not (one or by or nested):
             raise self.Fail('not_found')
         kind = m[2] or 'author'
         ids = {r['abs_id']: r['id'] for r in self.st.q('select id,abs_id from items where abs_id is not null') if r['id'] in self.cat.editions}
@@ -307,8 +311,19 @@ class Personal:
 
         def shelf(rows):
             """Folded series are not books: they stay, and the books between them are thinned out."""
-            left = {id(r) for r in once([r for r in rows if not r.get('collapsedSeries')])}
-            return [folded(r) for r in rows if r.get('collapsedSeries') or id(r) in left] if one else rows
+            if one:
+                left = {id(r) for r in once([r for r in rows if not r.get('collapsedSeries')])}
+                rows = [folded(r) for r in rows if r.get('collapsedSeries') or id(r) in left]
+            if nested and q.get('collapseseries') == '1' and not q.get('filter', '').startswith('series.'):
+                rows = self.fold_up(me, rows, ids, place, self.series_ids(token), q)
+            return rows
+
+        def outer(rows):
+            """Of the series only those that are not part of another one, with the number of the series inside."""
+            if not nested:
+                return rows
+            subs, names = self.sub_series(), {r['name'] for r in rows}
+            return [dict(r, subseries=len(self.names_below(r['name']) & names)) for r in rows if r['name'] not in subs]
 
         def authors(rows):
             if not one:
@@ -325,7 +340,7 @@ class Personal:
             if got.get('libraryId') != lib:
                 return got
             return dict(got, **({'libraryItems': once(got['libraryItems'])} if got.get('libraryItems') else {}),
-                        **({'series': [dict(s, items=once(s['items'])) if s.get('items') else s for s in got['series']]} if got.get('series') else {}))
+                        **({'series': self.author_series([dict(s, items=once(s['items'])) if s.get('items') else s for s in got['series']], ids, nested)} if got.get('series') else {}))
         if kind == 'search':
             limit = int(q.get('limit') or 12)
             got = ask(dict(q, limit=limit * 4))
@@ -340,11 +355,13 @@ class Personal:
             got = ask(dict(q, limit=limit * 4))
             for s in got:
                 rows = s['entities']
+                if s['id'] == 'recent-series' and nested:  # there are five of them, mostly parts of one another
+                    rows = outer(self.kept(me, f'/api/libraries/{lib}/series?limit=1000000&minified=1&sort=addedAt&desc=1', token)['results'])[:5]
                 if s['type'] == 'book' and s['id'] not in ('continue-listening', 'continue-reading', 'listen-again', 'read-again'):
                     rows = once(rows)
                 s['entities'] = ([series(r) for r in rows] if s['type'] == 'series' else authors(rows) if s['type'] == 'authors' else rows)[:limit]
             return got
-        if not by and kind != 'items':
+        if not by and kind != 'items' and not (kind == 'series' and nested):
             got = ask(q)
             for name in ('results', 'authors'):
                 if isinstance(got.get(name), list):
@@ -353,6 +370,8 @@ class Personal:
         if not by and q.get('filter') == 'issues':  # here every recording matters
             raise self.Fail('not_found')
         # Audiobookshelf gives pages of recordings, so the whole shelf is asked for and the pages are made here
+        if kind == 'items' and not (one or by or x.get('whole') or nested and q.get('collapseseries') == '1'):
+            raise self.Fail('not_found')
         limit, number, down = max(0, int(q.pop('limit', 0))), max(0, int(q.pop('page', 0))), q.get('desc', '1' if by else '0') == '1'
         if by:
             if by not in ('community', 'book', 'voice'):
@@ -361,22 +380,152 @@ class Personal:
             q['sort'] = 'media.metadata.title' if kind == 'items' else 'name'
         if kind == 'series':
             q['limit'] = 1000000  # for series no limit means none of them
-        key, now = (me['id'], kind, json.dumps(q, sort_keys=True)), time.time()
-        kept = self.shelves.get(key)
-        if not kept or kept[0] < now - 10:  # the next pages of the same shelf come within seconds
-            got = ask(q)
-            for k in [k for k, v in self.shelves.items() if v[0] < now - 10]:
-                self.shelves.pop(k, None)
-            kept = self.shelves[key] = (now, got)
-        got = kept[1]
+        got = self.kept(me, url.path + '?' + urllib.parse.urlencode(sorted(q.items())), token)
         rows = got.get('results') or got.get('authors') or []
         if kind == 'items' and (hidden := self.hidden_for(me)):  # just hidden, and the kept shelf does not know it yet
             rows = [r for r in rows if r.get('collapsedSeries') or ids.get(r['id']) not in hidden]
-        rows = [series(r) for r in rows] if kind == 'series' else authors(rows) if kind == 'authors' else shelf(rows)
+        rows = [series(r) for r in outer(rows)] if kind == 'series' else authors(rows) if kind == 'authors' else shelf(rows)
         if by:
             rows = self.sorted_by(me, kind, by, down, rows, ids)
         return dict({k: v for k, v in got.items() if k not in ('results', 'authors')}, total=len(rows), limit=limit, page=number,
                     results=rows[number * limit:(number + 1) * limit] if limit else rows)
+
+    def kept(self, me, path, token):
+        """The next pages of the same shelf are asked for within seconds."""
+        key, now = (me['id'], path), time.time()
+        if key not in self.shelves or self.shelves[key][0] < now - 10:
+            got = self.abs.call('GET', path, token, timeout=120)
+            for k in [k for k, v in self.shelves.items() if v[0] < now - 10]:
+                self.shelves.pop(k, None)
+            self.shelves[key] = now, got
+        return self.shelves[key][1]
+
+    # ---------- series inside series ----------
+    # Audiobookshelf knows only flat series, told apart by their names. A book gets all the levels, and here they are put into each other again.
+    def series_named(self, name):
+        """The series of the catalog; of several with this name the one with the most in it."""
+        return max((s for s, x in self.cat.series.items() if x['name'] == name), key=lambda s: (len(self.cat.series[s]['kids']), len(self.cat.series[s]['books'])), default=None)
+
+    def sub_series(self):
+        """Names of the series that are part of others."""
+        inside = {x['name'] for x in self.cat.series.values() if x['parents']}
+        return inside - {x['name'] for x in self.cat.series.values() if not x['parents'] and (x['kids'] or x['books'])}
+
+    def below(self, s):
+        out = []
+        for k in self.cat.series[s]['kids']:
+            out += [k, *(x for x in self.below(k) if x not in out)] if k not in out else []
+        return out
+
+    def names_below(self, name):
+        s = self.series_named(name)
+        return {self.cat.series[k]['name'] for k in self.below(s)} if s is not None else set()
+
+    def ways_up(self, s):
+        """All ways from the outermost series to this one: [[series, ...], ...]"""
+        up = self.cat.series[s]['parents']
+        return [way + [s] for p in up for way in self.ways_up(p)] if up else [[s]]
+
+    def series_paths(self, b):
+        """For the page of a book: the names from the outermost series to the one it stands in, and its number there."""
+        out = []
+        for x in b['series']:
+            for way in self.ways_up(x['id']):
+                names = [self.cat.series[s]['name'] for s in way]
+                if all(names != y['names'] for y in out):
+                    out.append(dict(names=names, num=x['num']))
+        return [x for x in out if not any(y is not x and y['names'][:len(x['names'])] == x['names'] for y in out)]
+
+    def series_ids(self, token):
+        """{name: series in Audiobookshelf}"""
+        got = self.kept({'id': ''}, f"/api/libraries/{self.st.get('library_id')}/filterdata", token)
+        return {x['name']: x['id'] for x in got.get('series') or []}
+
+    def by_book(self, rows, ids):
+        out = {}
+        for r in rows:
+            if r['id'] in ids:
+                out.setdefault(self.cat.editions[ids[r['id']]]['book']['id'], []).append(r)
+        return out
+
+    def tree(self, s, rows, names):
+        """A series with its books and the series inside; empty ones are left out. rows: cards by the number of the book, several when every recording has its own"""
+        x = self.cat.series[s]
+        node = dict(id=names.get(x['name']), name=x['name'], items=[], series=[])
+        for b, n in x['books']:
+            for r in rows.get(b, []):
+                media = r['media']
+                number = None if n is None else num(n)
+                node['items'].append(dict(r, media=dict(media, metadata=dict(media['metadata'], series=dict(id=node['id'], name=x['name'], sequence=number)))))
+        node['series'] = [k for k in (self.tree(k, rows, names) for k in x['kids']) if k]
+        node['count'] = len({i['id'] for i in self.leaves(node)})
+        return node if node['count'] else None
+
+    def leaves(self, node):
+        return node['items'] + [i for k in node['series'] for i in self.leaves(k)]
+
+    def series_page(self, me, x, token):
+        """The page of a series that has others inside or is inside of one; null: Audiobookshelf shows it as well."""
+        lib = self.st.get('library_id')
+        if not self.cat or not lib or x['library'] != lib or not self.st.get('nested_series') or me['type'] == 'guest':
+            return None
+        names = self.series_ids(token)
+        name = next((n for n, i in names.items() if i == x['id']), None)
+        s = name and self.series_named(name)
+        if not s or not self.cat.series[s]['kids'] and not self.cat.series[s]['parents']:
+            return None
+        ids = {r['abs_id']: r['id'] for r in self.st.q('select id,abs_id from items where abs_id is not null') if r['id'] in self.cat.editions}
+        chosen = urllib.parse.quote(base64.b64encode(x['id'].encode()).decode())
+        rows = self.page(me, {'path': f'/api/libraries/{lib}/items?filter=series.{chosen}&limit=0&minified=1', 'whole': True}, token)['results']
+        node = self.tree(s, self.by_book(rows, ids), names)
+        if not node:
+            return None
+        ways = [[dict(id=names.get(self.cat.series[p]['name']), name=self.cat.series[p]['name']) for p in way[:-1]] for way in self.ways_up(s)]
+        return dict(tree=node, above=[w for w in ways if w])
+
+    def author_series(self, rows, ids, nested):
+        """On the page of an author: the outermost series, those with others inside carry their tree."""
+        if not nested:
+            return rows
+        subs, names, out = self.sub_series(), {r['name']: r['id'] for r in rows}, []
+        for r in rows:
+            if r['name'] in subs:
+                continue
+            s = self.series_named(r['name'])
+            if s is not None and self.cat.series[s]['kids'] and r.get('items'):
+                node = self.tree(s, self.by_book(r['items'], ids), names)
+                if node and node['series']:
+                    r = dict(r, tree=node)
+            out.append(r)
+        return out
+
+    def fold_up(self, me, rows, ids, place, names, q):
+        """Series folded into cards: Audiobookshelf folds each level by itself, here the parts go into the outermost series."""
+        hidden, out, seen, E = self.hidden_for(me), [], set(), self.cat.editions
+        books = {}
+        for i in ids.values():
+            if i not in hidden:
+                books.setdefault(E[i]['book']['id'], []).append(i)
+        back = {i: a for a, i in ids.items()}
+        for r in rows:
+            c = r.get('collapsedSeries')
+            s = self.series_named(c['name']) if c else None
+            if s is None:
+                out.append(r)
+                continue
+            top = self.ways_up(s)[0][0]
+            name = self.cat.series[top]['name']
+            if name in seen:
+                continue
+            seen.add(name)
+            if top != s:
+                inside = dict.fromkeys(b for k in [top, *self.below(top)] for b, _ in self.cat.series[k]['books'] if b in books)
+                left = [back[i] for b in inside for i in (sorted(books[b], key=place)[:1] if place else books[b])]
+                r = dict(r, collapsedSeries=dict(c, id=names.get(name, c['id']), name=name, nameIgnorePrefix=name, sequence=None, libraryItemIds=left, numBooks=len(left)))
+            out.append(r)
+        if q.get('sort') == 'media.metadata.title':  # the names have changed, and with them the places
+            out.sort(key=lambda r: ((r.get('collapsedSeries') or {}).get('name') or r['media']['metadata'].get('title') or '').casefold(), reverse=q.get('desc') == '1')
+        return out
 
     def sorted_by(self, me, kind, by, down, rows, ids):
         """In the order of a rating; without one - at the end, by the name."""

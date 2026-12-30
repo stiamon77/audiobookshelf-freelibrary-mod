@@ -19,6 +19,14 @@ NARRATOR, TRANSLATOR = 3, 4
 MARK = '\u2063'  # an invisible sign: our page shows ratings elsewhere and leaves these lines out of the description
 
 
+def rank(n):
+    """Numbers go by size, then what is not a number, as text, then the empty ones."""
+    try:
+        return (2, 0, '') if n is None else (0, float(n), '')
+    except ValueError:
+        return 1, 0, str(n)
+
+
 class BadCatalog(Exception):
     def __init__(self, code, **params):
         super().__init__(code)
@@ -87,7 +95,7 @@ class Catalog:
                 if r['r'] == NARRATOR:
                     E[r['e']]['reader_ids'].append(r['id'])
                     self.readers[r['id']] = person(r)
-        self._series(q, books)
+        self.series = self._series(q, books)
         self._genres(q, books)
         for r in q("select x.entity_id e,l.name from entity_labels x join labels l on l.id=x.label_id where x.entity_type='edition' order by x.id"):
             if r['e'] in E:
@@ -122,8 +130,9 @@ class Catalog:
 
     @staticmethod
     def _series(q, books):
+        """Books get their series; the answer is the tree itself: {series: its name, the series it belongs to, its parts in their order}"""
         names = {s['id']: s['name'] for s in q('select id,name from series')}
-        items = q('select series_id s,book_id b,child_series_id c,series_number n from series_items order by id').fetchall()
+        items = q('select series_id s,book_id b,child_series_id c,series_number n,sort_order o from series_items order by id').fetchall()
         parents = {}
         for i in items:
             if i['c']:
@@ -137,7 +146,18 @@ class Catalog:
             return seen
         for i in items:
             if i['b'] in books and i['s'] in names:
-                books[i['b']]['series'].append(dict(name=names[i['s']], num=i['n'], above=[names[p] for p in above(i['s'], [i['s']])[1:] if p in names]))
+                books[i['b']]['series'].append(dict(id=i['s'], name=names[i['s']], num=i['n'], above=[names[p] for p in above(i['s'], [i['s']])[1:] if p in names]))
+        tree = {s: dict(name=n, parents=[], books=[], kids=[]) for s, n in names.items()}
+        for i in sorted(items, key=lambda i: (*rank(i['o']), *rank(i['n']))):
+            if i['s'] not in tree:
+                continue
+            if i['b'] in books and all(b != i['b'] for b, _ in tree[i['s']]['books']):
+                tree[i['s']]['books'].append((i['b'], i['n']))
+            # a series that is above and below another at once is an error of the catalog; then the link counts for nothing
+            if i['c'] in tree and i['c'] not in tree[i['s']]['kids'] and i['c'] not in above(i['s'], [i['s']]):
+                tree[i['s']]['kids'].append(i['c'])
+                tree[i['c']]['parents'].append(i['s'])
+        return tree
 
     def _genres(self, q, books):
         rows = {g['id']: (g['parent_id'], g['name']) for g in q('select id,parent_id,name from genres')}

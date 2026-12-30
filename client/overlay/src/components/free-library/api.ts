@@ -1,4 +1,5 @@
 import { request, send } from '@/app/(main)/settings/free-library/freeLibraryApi'
+import type { LibraryItem } from '@/types/api'
 
 export type StopKind = 'book' | 'author' | 'narrator' | 'genre'
 
@@ -28,6 +29,23 @@ export interface ItemInfo {
   book: Mark | null
   voice: Mark | null
   hide: StopEntry[]
+  /** from the outermost series to the one the book stands in, and its number there */
+  series: { names: string[]; num: number | null }[]
+}
+
+/** A series with the ones inside it. `items` are the books that stand in it directly. */
+export interface SeriesNode {
+  id?: string
+  name: string
+  count: number
+  items: LibraryItem[]
+  series: SeriesNode[]
+}
+
+export interface SeriesPlace {
+  tree: SeriesNode
+  /** the ways to it from the outermost series; a series may be part of several */
+  above: { id?: string; name: string }[][]
 }
 
 export interface Voice {
