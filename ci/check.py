@@ -185,6 +185,7 @@ x = lists(shelf + '/series?limit=5&page=0&sort=name')['results']
 ok('a series inside another one', [(a['name'], len(a['books']), a['subseries']) for a in x] == [('Outer check series', 1, 1)], x)
 x = page('my/series', {'library': s['library_id'], 'id': x[0]['id']})['tree']
 ok('the page of a series', x['count'] == 1 and [(a['name'], len(a['items'])) for a in x['series']] == [('Inner check series', 1)], x)
+ok('nothing to add from outside of the library', page('my/uploaded', {'library': s['library_id'], 'books': [{'folder': '../../etc', 'title': 'x'}]}) == {'done': False, 'items': []})
 page('my/main', {'item': item, 'mine': True, 'common': True})
 ok('the main recording', page('my/voices?item=' + item)[0]['main'] == [True, True])
 page('my/main', {'item': item, 'mine': False, 'common': False})

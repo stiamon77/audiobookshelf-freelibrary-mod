@@ -162,6 +162,18 @@ export const hideBooks = (items: string[], kinds: HideKind[], common: boolean[])
 export const setStop = (entry: StopEntry, on: boolean, common: boolean, lang: string) =>
   send<StopLists>('my/stop', { kind: entry.kind, id: entry.id, on, common, lang })
 
+export interface UploadedBook {
+  /** where the form has put it, from the folder of the library */
+  folder: string
+  title: string
+  author?: string
+  series?: string
+}
+
+/** Books of one's own were uploaded: the module adds them to the library. done: false - it is busy and does it later. */
+export const addUploaded = (library: string, books: UploadedBook[]) =>
+  send<{ done: boolean; items: { item: string; title: string }[] }>('my/uploaded', { library, books })
+
 /** Books get hidden within a second or two; wait for it, so that the next page is already right. */
 export async function waitForStops(): Promise<StopLists> {
   let lists = await getStops()

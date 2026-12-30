@@ -1,6 +1,6 @@
 {
-  "0.10.2": {
-    "en": "A button that fills in the test catalog, for a demonstration, with a short description of what is in it.",
-    "ru": "Кнопка, которая подставляет тестовую базу для демонстрации, с коротким описанием, что в ней."
+  "0.10.3": {
+    "en": "Books of your own: what you upload through the form or copy into the folder of the library appears on the shelves by itself, with the author and the series from the form.",
+    "ru": "Свои книги: то, что вы загрузили через форму или скопировали в папку библиотеки, само появляется на полках, с автором и серией из формы."
   }
 }

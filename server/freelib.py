@@ -28,6 +28,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from catalog import BadCatalog, Catalog  # noqa: E402
+from own import Own  # noqa: E402
 from personal import TABLES, WORKER, Personal  # noqa: E402
 from stub import voices, write_stub  # noqa: E402
 
@@ -129,6 +130,7 @@ DEFAULTS = {
     'p2p': {'port': 0, 'up_mb': 0, 'down_mb': 0, 'dht': False, 'interface': '', 'proxy_host': '', 'proxy_port': 1080, 'proxy_user': '', 'proxy_password': '', 'at_once': 50},
     'extras': {'ratings': True, 'community': True, 'own': True, 'stops': True, 'stops_own': True, 'stops_common': True},  # stops: at least one of the two
     'one_card': True,  # a book with several recordings stands on the shelves once
+    'own_seen': '',  # books that people have put into the folder themselves, as of the last scan
     'nested_series': True,  # a series that is part of another one stands inside it
     'key_id': None, 'work_key': None, 'made_keys': None, 'stop_tags': {},
     'stub_voice': None, 'module_auto': True, 'done': [], 'uploaded': 0,
@@ -206,7 +208,7 @@ class Gate:
 
 
 # ---------- the module ----------
-class Module(Personal):
+class Module(Personal, Own):
     Fail = Fail
 
     @property
@@ -1311,6 +1313,7 @@ class Module(Personal):
                                 self.wake.set()
                 if time.time() - last_space > 60:
                     last_space = time.time()
+                    self.watch_own()
                     if dl['space'] and self.free() < self.floor():
                         self.make_room(self.floor())
                     if (voice := self.stub_voice()) != self.st.get('stub_voice'):
@@ -1577,7 +1580,7 @@ def handler(mod):
                 return self.reply(413, {'error': 'too_big'})
             raw = self.rfile.read(int(n))
             mine = {'/my/rate': mod.rate, '/my/stop': mod.stop, '/my/download': mod.want, '/my/cancel': mod.cancel, '/my/cards': lambda me, x: mod.cards(me, x, token), '/my/remove': mod.remove_files, '/my/hide': mod.hide,
-                    '/my/main': mod.main, '/my/page': lambda me, x: mod.page(me, x, token), '/my/series': lambda me, x: mod.series_page(me, x, token)}.get(self.path)
+                    '/my/main': mod.main, '/my/uploaded': mod.uploaded, '/my/page': lambda me, x: mod.page(me, x, token), '/my/series': lambda me, x: mod.series_page(me, x, token)}.get(self.path)
             token = self.token
             self.run(lambda: mine(me, json.loads(raw or b'{}')) if mine else mod.command(self.path.strip('/'), json.loads(raw or b'{}'), token))
 

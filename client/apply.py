@@ -189,6 +189,12 @@ insert('app/(main)/AppBarSelectionOverlay.tsx',
 insert('hooks/useBookshelfData.ts',
        ("import { useLibrary } from '@/contexts/LibraryContext'\n", "import { onShelvesChanged } from '@/components/free-library/mainVoice'\n"),
        ("  /**\n   * Maps over loaded items, applying the updater", "  // FreeLibrary: another recording may stand for a book now; the shelf stays where it is\n  useEffect(() => onShelvesChanged(() => void reconcilePagesAfterUpdate([...pagesLoadedRef.current])), [reconcilePagesAfterUpdate])\n\n  /**\n   * Maps over loaded items, applying the updater", 'instead'))
+# books of one's own in the module's library
+insert('app/(main)/library/[library]/upload/UploadClient.tsx',
+       ("import Alert from '@/components/widgets/Alert'\n", "import FreeLibraryUploadNote, { useFreeLibraryUpload } from '@/components/free-library/FreeLibraryUpload'\n"),
+       ("  const { library } = useLibrary()\n", "  const freeLibraryUpload = useFreeLibraryUpload(library.id)\n"),
+       ("    setUploadItems([...uploadItems])\n    setUploadProcessing(false)\n    setUploadFinished(true)\n", "    void freeLibraryUpload.add(\n      itemsToUpload.filter((item) => item.uploadComplete).map((item) => ({ folder: getDirectory(item), title: item.title, author: item.author, series: item.series }))\n    )\n"),
+       ("      {/* First row: Folder, Media Type */}\n", "      <FreeLibraryUploadNote libraryId={library.id} upload={freeLibraryUpload} />\n      {/* First row: Folder, Media Type */}\n", 'instead'))
 # series inside series: the page of a series, the page of an author, the line under the title of a book
 SERIES = 'app/(main)/library/[library]/(book)/series/[series]/'
 insert(SERIES + 'page.tsx',
