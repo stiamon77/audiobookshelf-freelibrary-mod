@@ -9,6 +9,7 @@ import logging
 import secrets
 import time
 import urllib.error
+import urllib.parse
 import zlib
 
 log = logging.getLogger('freelib')
@@ -161,16 +162,66 @@ class Personal:
 
     def cards(self, me, x):
         """{abs item: ratings (community, the book and the recording on this server), is the audio here, its size} for the cards on the screen"""
-        extras, out = self.st.get('extras'), {}
-        own = {(r['kind'], r['id']): r['a'] for r in self.st.q('select kind,id,avg(value) a from ratings group by kind,id')} if extras['ratings'] and extras['own'] else {}
+        out = {}
+        marks_of = self.marks()
         rows = self.known(me, x['items'])
         disk = {r['item']: r['s'] for r in self.st.q(f"select item,sum(size) s from files where item in ({','.join(str(i) for i, _, state in rows if state == 'audio') or 'null'}) group by item")}
         for i, abs_id, state in rows:
-            e = self.cat.editions[i]
-            site = self.cat.rating(e) if extras['ratings'] and extras['community'] else None
-            marks = site and site[0], own.get(('book', e['book']['id'])), own.get(('voice', i))
+            e, marks = self.cat.editions[i], marks_of(i)
             out[abs_id] = dict(book=e['book']['id'], rating=[round(x, 1) if x else None for x in marks], audio=state == 'audio', size=round(disk.get(i) or self.cat.size(e)))
         return out
+
+    def marks(self):
+        """recording -> its ratings: community, the book and the recording on this server; None where there is none"""
+        x = self.st.get('extras')
+        own = {(r['kind'], r['id']): r['a'] for r in self.st.q('select kind,id,avg(value) a from ratings group by kind,id')} if x['ratings'] and x['own'] else {}
+
+        def of(i):
+            e = self.cat.editions[i]
+            site = self.cat.rating(e) if x['ratings'] and x['community'] else None
+            return site and site[0], own.get(('book', e['book']['id'])), own.get(('voice', i))
+        return of
+
+    def sorts(self):
+        """Ratings the shelf can be sorted by"""
+        x = self.st.get('extras')
+        return ['community'] * bool(x['ratings'] and x['community']) + ['book', 'voice'] * bool(x['ratings'] and x['own'])
+
+    def shelf(self, me, x, token):
+        """A page of the shelf in the order of a rating. Audiobookshelf itself cannot sort by it, so the whole shelf is asked for
+        on behalf of the listener, with his filters and rights, and put in order here. Without a rating - at the end, by the name."""
+        kind, q = x['type'], dict(urllib.parse.parse_qsl(x['query']))
+        by, down = q.pop('sort').partition('.')[2], q.pop('desc', '1') == '1'
+        if kind not in ('items', 'series', 'authors') or by not in ('community', 'book', 'voice') or not self.cat or not self.st.get('library_id'):
+            raise self.Fail('internal')
+        limit, page = max(0, int(q.pop('limit', 0))), max(0, int(q.pop('page', 0)))
+        q['sort'] = 'media.metadata.title' if kind == 'items' else 'name'
+        if kind == 'series':
+            q['limit'] = 1000000  # for series no limit means none of them
+        key, now = (me['id'], kind, json.dumps(q, sort_keys=True)), time.time()
+        kept = self.shelves.get(key)
+        if not kept or kept[0] < now - 10:  # the next pages of the same shelf come within seconds
+            got = self.abs.call('GET', f"/api/libraries/{self.st.get('library_id')}/{kind}?{urllib.parse.urlencode(q)}", token, timeout=120)
+            for k in [k for k, v in self.shelves.items() if v[0] < now - 10]:
+                self.shelves.pop(k, None)
+            kept = self.shelves[key] = (now, got.get('results') or got.get('authors') or [])
+        rows, place = kept[1], ('community', 'book', 'voice').index(by)
+        if kind == 'authors':
+            marks = self.authors(me)
+            value = lambda a: (marks.get(a['name']) or (None, None))[min(place, 1)]  # noqa: E731
+        else:
+            ids, marks_of = {r['abs_id']: r['id'] for r in self.st.q('select id,abs_id from items where abs_id is not null') if r['id'] in self.cat.editions}, self.marks()
+
+            def value(row):
+                books = [b['id'] for b in row.get('books') or []] if kind == 'series' else (row.get('collapsedSeries') or {}).get('libraryItemIds') or [row['id']]
+                votes = {}  # a book with several recordings counts once, as on the card
+                for i in (ids[b] for b in books if b in ids):
+                    if m := marks_of(i)[place]:
+                        votes[i if by == 'voice' else self.cat.editions[i]['book']['id']] = round(m, 1)
+                return round(sum(votes.values()) / len(votes) + 1e-9, 1) if votes else None  # the number on the card
+        order = sorted(((value(r), r) for r in rows), key=lambda p: (p[0] is None, (-p[0] if down else p[0]) if p[0] is not None else 0))
+        out = [r for _, r in order]
+        return dict(results=out[page * limit:(page + 1) * limit] if limit else out, total=len(out))
 
     def active(self, me):
         """For the labels on the cards: what is being downloaded now, and what this person may do."""
@@ -180,7 +231,7 @@ class Personal:
         ids = {r['id']: r['abs_id'] for r in rows}
         x, here = self.st.get('extras'), self.st.q("select group_concat(id) i from (select id from items where state='audio' order by id)")[0]['i'] or ''
         return dict(library_id=self.st.get('library_id'), admin=me['type'] in ('root', 'admin'), can_cancel=[r['abs_id'] for r in rows if self.may_cancel(me, r['asked_by'])], ratings=bool(x['ratings'] and (x['community'] or x['own'])),
-                    stops=self.may_list(me)[0] and me['id'] not in self.blocked, stops_common=self.may_list(me)[1], can_download=self.may_download(me), can_remove=self.may_remove(me),
+                    stops=self.may_list(me)[0] and me['id'] not in self.blocked, stops_common=self.may_list(me)[1], sorts=self.sorts(), can_download=self.may_download(me), can_remove=self.may_remove(me),
                     version=zlib.crc32(here.encode()),  # changes together with the set of downloaded books
                     queue=[ids[i] for i in waiting if i in ids],
                     loading=[dict(item=ids[i], percent=min(99, int(100 * c['done'] / c['total'])) if c['total'] else 0) for i, c in now.items() if i in ids])

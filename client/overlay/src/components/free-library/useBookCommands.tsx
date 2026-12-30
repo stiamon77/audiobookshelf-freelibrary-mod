@@ -7,8 +7,9 @@ import type { TranslationKey } from '@/types/translations'
 import { useLocale } from 'next-intl'
 import { useCallback, useMemo } from 'react'
 import { pollNow } from './activity'
-import { cancelDownload, download, type FilesResult, type HideKind, hideBooks, removeFiles, waitForStops } from './api'
+import { cancelDownload, download, type FilesResult, hideBooks, removeFiles, waitForStops } from './api'
 import { refreshCards } from './cards'
+import type { StopPick } from './FreeLibraryStopForm'
 
 export function useSize() {
   const t = useTypeSafeTranslations()
@@ -78,14 +79,17 @@ export function useBookCommands(libraryId?: string) {
           if (playing) showToast(t('FreeLibraryLeftPlaying', { count: playing }), { type: 'warning' })
         }),
 
-      hide: (items: string[], kinds: HideKind[], common: boolean[] = [false]) =>
+      hide: (items: string[], { mine, common }: StopPick) =>
         run(async () => {
-          const { mine: hidden, common: forAll } = await hideBooks(items, kinds, common)
+          const own = mine.length ? await hideBooks(items, mine, [false]) : null
+          const all = common.length ? await hideBooks(items, common, [true]) : null
           await waitForStops()
-          // for this person the books are gone: tell the shelves so, the way the server reports a deleted book
-          for (const id of hidden) socket?.listeners('item_removed').forEach((listener) => listener({ id, libraryId }))
-          if (common.includes(false)) showToast(t('FreeLibraryHiddenMany', { count: hidden.length }), { type: 'success' })
-          if (common.includes(true)) showToast(t('FreeLibraryHiddenForAll', { count: forAll }), { type: 'success' })
+          if (own) {
+            // for this person the books are gone: tell the shelves so, the way the server reports a deleted book
+            for (const id of own.mine) socket?.listeners('item_removed').forEach((listener) => listener({ id, libraryId }))
+            showToast(t('FreeLibraryHiddenMany', { count: own.mine.length }), { type: 'success' })
+          }
+          if (all) showToast(t('FreeLibraryHiddenForAll', { count: all.common }), { type: 'success' })
         }),
 
       /** The question before deleting; `title` when it is about one book. */

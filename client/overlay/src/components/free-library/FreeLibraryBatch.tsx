@@ -1,21 +1,15 @@
 'use client'
 
-import Btn from '@/components/ui/Btn'
-import Checkbox from '@/components/ui/Checkbox'
 import type { ContextMenuDropdownItem } from '@/components/ui/ContextMenuDropdown'
 import IconBtn from '@/components/ui/IconBtn'
 import Tooltip from '@/components/ui/Tooltip'
 import ConfirmDialog, { type ConfirmState } from '@/components/widgets/ConfirmDialog'
-import { useClickOutside } from '@/hooks/useClickOutside'
 import { useTypeSafeTranslations } from '@/hooks/useTypeSafeTranslations'
 import type { SelectedMediaItem } from '@/lib/selectedMediaItem'
-import { autoUpdate, offset, shift, useFloating } from '@floating-ui/react-dom'
-import Link from 'next/link'
-import { type RefObject, useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { useMemo, useRef, useState } from 'react'
 import { useCancelable, useDownloading, useFreeLibrary } from './activity'
-import type { HideKind } from './api'
 import { useCards } from './cards'
+import { type StopPick, StopPopover, unpackStops, useStopChoices } from './FreeLibraryStopForm'
 import { useBookCommands, useSize } from './useBookCommands'
 
 const NOTHING: string[] = []
@@ -58,28 +52,23 @@ export function useFreeLibraryBatch(selectedItems: readonly SelectedMediaItem[],
         }
       }),
     cancel: () => run(cancel(cancelable.split(','))),
-    hide: (kinds: HideKind[], common?: boolean[]) =>
+    hide: (pick: StopPick) =>
       run(
         hide(
           cards.map(({ id }) => id),
-          kinds,
-          common
+          pick
         )
       )
   }
 
+  const stopChoices = useStopChoices()
+  const choices = library ? stopChoices({ own: library.stops, forAll: library.stops_common, count: cards.length }) : []
+
   /** On a phone the bar has no room for more icons, so there the commands are in its menu. */
   const menuItems: ContextMenuDropdownItem[] = []
   if (library && cards.length) {
-    if (library.stops) {
-      menuItems.push({
-        text: t('FreeLibraryAddToStopList'),
-        action: '',
-        subitems: (['author', 'book'] as const).map((kind) => ({
-          text: t(kind === 'book' ? 'FreeLibraryBook' : 'FreeLibraryAuthor', { count: cards.length }),
-          action: `free-library-hide-${kind}`
-        }))
-      })
+    if (choices.length) {
+      menuItems.push({ text: t('FreeLibraryAddToStopList'), action: '', subitems: choices.map((choice) => ({ ...choice, action: 'free-library-hide' })) })
     }
     if (library.can_download && away.length)
       menuItems.push({ text: t('FreeLibraryLoadMany', { count: away.length, size: sum(away) }), action: 'free-library-load' })
@@ -88,12 +77,11 @@ export function useFreeLibraryBatch(selectedItems: readonly SelectedMediaItem[],
       menuItems.push({ text: t('FreeLibraryRemoveMany', { count: here.length, size: sum(here) }), action: 'free-library-remove' })
   }
   /** true: it was a command of the module */
-  const handleMenu = (action: string) => {
+  const handleMenu = (action: string, data?: Record<string, string>) => {
     if (action === 'free-library-load') void handlers.load()
     else if (action === 'free-library-cancel') void handlers.cancel()
     else if (action === 'free-library-remove') handlers.remove()
-    else if (action === 'free-library-hide-book') void handlers.hide(['book'])
-    else if (action === 'free-library-hide-author') void handlers.hide(['author'])
+    else if (action === 'free-library-hide') void handlers.hide(unpackStops(data))
     else return false
     return true
   }
@@ -109,6 +97,7 @@ export function useFreeLibraryBatch(selectedItems: readonly SelectedMediaItem[],
     busy,
     confirmState,
     closeConfirm: () => setConfirmState(null),
+    choices,
     menuItems: menuItems.map((item) => ({ ...item, own: true })),
     handleMenu,
     ...handlers
@@ -116,97 +105,6 @@ export function useFreeLibraryBatch(selectedItems: readonly SelectedMediaItem[],
 }
 
 type Batch = ReturnType<typeof useFreeLibraryBatch>
-
-function StopListForm({
-  count,
-  busy,
-  own,
-  forAll,
-  anchor,
-  onHide,
-  onClose
-}: {
-  count: number
-  busy: boolean
-  /** which of the two lists this person may use */
-  own: boolean
-  forAll: boolean
-  anchor: RefObject<HTMLButtonElement | null>
-  onHide: Batch['hide']
-  onClose: () => void
-}) {
-  const t = useTypeSafeTranslations()
-  const [author, setAuthor] = useState(false)
-  const [book, setBook] = useState(false)
-  const [mine, setMine] = useState(own)
-  const [common, setCommon] = useState(!own)
-  const lists = [...(mine ? [false] : []), ...(common ? [true] : [])]
-  const ref = useRef<HTMLFormElement>(null)
-  const { refs, floatingStyles } = useFloating({
-    placement: 'bottom',
-    strategy: 'fixed',
-    elements: { reference: anchor.current },
-    middleware: [offset(8), shift({ padding: 8 })],
-    whileElementsMounted: autoUpdate
-  })
-  useClickOutside(ref, anchor, onClose, true)
-  useEffect(() => {
-    const button = anchor.current
-    ref.current?.querySelector('input')?.focus()
-    return () => button?.focus()
-  }, [anchor])
-
-  return createPortal(
-    <form
-      ref={(node) => {
-        ref.current = node
-        refs.setFloating(node)
-      }}
-      style={floatingStyles}
-      role="dialog"
-      aria-label={t('FreeLibraryAddToStopList')}
-      onKeyDown={(event) => {
-        if (event.key !== 'Escape') return
-        event.stopPropagation()
-        onClose()
-      }}
-      onSubmit={(event) => {
-        event.preventDefault()
-        const kinds: HideKind[] = [...(author ? (['author'] as const) : []), ...(book ? (['book'] as const) : [])]
-        if (kinds.length && lists.length) void onHide(kinds, lists).then((done) => done && onClose())
-      }}
-      className="bg-primary border-border z-80 flex w-72 flex-col gap-3 rounded-md border p-4 shadow-lg"
-    >
-      <p className="font-semibold">{t('FreeLibraryAddToStopList')}</p>
-      <Checkbox label={t('FreeLibraryAuthor', { count })} value={author} onChange={setAuthor} />
-      <Checkbox label={t('FreeLibraryBook', { count })} value={book} onChange={setBook} />
-      {own && forAll && (
-        <fieldset className="border-border flex flex-col gap-3 border-t pt-3">
-          <legend className="sr-only">{t('FreeLibraryHideFrom')}</legend>
-          <Checkbox label={t('FreeLibraryFromMe')} value={mine} onChange={setMine} />
-          <Checkbox label={t('FreeLibraryFromAll')} value={common} onChange={setCommon} />
-        </fieldset>
-      )}
-      <p className="text-foreground-muted text-sm">
-        {t(common ? 'FreeLibraryStopHelpAll' : 'FreeLibraryStopHelp')}{' '}
-        <Link href="/account/free-library" className="text-foreground underline">
-          {t('FreeLibraryStopsOpen')}
-        </Link>
-      </p>
-      <Btn
-        type="submit"
-        size="small"
-        color="bg-success text-success-foreground"
-        disabled={busy || (!author && !book) || !lists.length}
-        loading={busy}
-        className="min-h-9 self-end"
-      >
-        {t('FreeLibraryAdd')}
-      </Btn>
-    </form>,
-    document.body
-  )
-}
 
 export function FreeLibraryBatchButtons({ batch, disabled }: { batch: Batch; disabled: boolean }) {
   const t = useTypeSafeTranslations()
@@ -217,7 +115,7 @@ export function FreeLibraryBatchButtons({ batch, disabled }: { batch: Batch; dis
   const off = disabled || busy
   return (
     <>
-      {(library.stops || library.stops_common) && (
+      {batch.choices.length > 0 && (
         <Tooltip text={t('FreeLibraryAddToStopList')} position="bottom" className="hidden md:inline-flex">
           <IconBtn
             ref={button}
@@ -232,17 +130,7 @@ export function FreeLibraryBatchButtons({ batch, disabled }: { batch: Batch; dis
           </IconBtn>
         </Tooltip>
       )}
-      {asking && (
-        <StopListForm
-          count={batch.count}
-          busy={busy}
-          own={library.stops}
-          forAll={library.stops_common}
-          anchor={button}
-          onHide={batch.hide}
-          onClose={() => setAsking(false)}
-        />
-      )}
+      {asking && <StopPopover choices={batch.choices} busy={busy} anchor={button} onApply={batch.hide} onClose={() => setAsking(false)} />}
       {library.can_download && (
         <Tooltip text={batch.loadText} position="bottom" className="hidden md:inline-flex">
           <IconBtn size="small" ariaLabel={batch.loadText} disabled={off || !batch.canLoad} onClick={() => void batch.load()}>

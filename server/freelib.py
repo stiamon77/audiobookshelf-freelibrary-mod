@@ -216,7 +216,7 @@ class Module(Personal):
         self.cfg, self.abs, self.st = cfg, Abs(cfg.abs), State(cfg.data)
         self.locales = {f[:-5]: json.load(open(os.path.join(HERE, 'locales', f), encoding='utf-8')) for f in os.listdir(os.path.join(HERE, 'locales')) if f.endswith('.json')}
         self.cat = self.pending = self.job = None
-        self.refused = {}
+        self.refused, self.shelves = {}, {}
         self.loading, self.mine, self.hold = {}, threading.local(), 0  # {recording: progress}; every download has its own thread
         self.space, self.speed_lock, self.archive = threading.RLock(), threading.Lock(), Gate()
         self.jobs, self.busy = queue.Queue(), threading.Lock()  # busy: one change of the library folder at a time
@@ -1569,7 +1569,8 @@ def handler(mod):
                 self.close_connection = True
                 return self.reply(413, {'error': 'too_big'})
             raw = self.rfile.read(int(n))
-            mine = {'/my/rate': mod.rate, '/my/stop': mod.stop, '/my/download': mod.want, '/my/cancel': mod.cancel, '/my/cards': mod.cards, '/my/remove': mod.remove_files, '/my/hide': mod.hide}.get(self.path)
+            mine = {'/my/rate': mod.rate, '/my/stop': mod.stop, '/my/download': mod.want, '/my/cancel': mod.cancel, '/my/cards': mod.cards, '/my/remove': mod.remove_files, '/my/hide': mod.hide,
+                    '/my/shelf': lambda me, x: mod.shelf(me, x, token)}.get(self.path)
             token = self.token
             self.run(lambda: mine(me, json.loads(raw or b'{}')) if mine else mod.command(self.path.strip('/'), json.loads(raw or b'{}'), token))
 

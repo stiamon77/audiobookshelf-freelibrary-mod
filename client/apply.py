@@ -91,7 +91,23 @@ insert('components/widgets/media-card/MediaCard.tsx',
 """))
 # the module's items in a menu are told from the stock ones; the submenu is placed by its own item, not by counting rows
 insert('components/ui/ContextMenu.tsx',
-       ("import { createPortal } from 'react-dom'\n", "import FreeLibraryMenuItem from '@/components/free-library/FreeLibraryMenuItem'\n"),
+       ("            {item.subitems.length > 0 ? (\n", '''            {item.own ? (
+              // what to hide and from whom: ticks and one button for all of them
+              <FreeLibraryStopForm
+                choices={item.subitems as unknown as StopChoice[]}
+                focus={focusedSubIndex >= 0}
+                onApply={(pick) => onSubItemClick?.(item.subitems![0].action, packStops(pick) as unknown as Record<string, T>)}
+                onEscape={() => {
+                  onCloseSubmenu?.()
+                  document.querySelector<HTMLElement>(`[aria-controls="${menuId}"]`)?.focus()
+                }}
+              />
+            ) : item.subitems.length > 0 ? (
+''', 'instead'),
+       ('            role="menu"\n            aria-label={`${item.text} submenu`}\n', '            role={item.own ? \'dialog\' : \'menu\'}\n            aria-label={`${item.text} submenu`}\n', 'instead'),
+       ('querySelector<HTMLElement>(\'[role="menu"]\')', 'querySelector<HTMLElement>(\'[role="menu"], [role="dialog"]\')', 'instead'),
+       ("    pendingCloseRef.current = openSubmenuIndex\n  }, [openSubmenuIndex])\n", "    // FreeLibrary: ticks are not lost when the pointer slips off\n    if (openSubmenuIndex === null || !items[openSubmenuIndex]?.own) pendingCloseRef.current = openSubmenuIndex\n  }, [items, openSubmenuIndex])\n", 'instead'),
+       ("import { createPortal } from 'react-dom'\n", "import FreeLibraryMenuItem from '@/components/free-library/FreeLibraryMenuItem'\nimport FreeLibraryStopForm, { packStops, type StopChoice } from '@/components/free-library/FreeLibraryStopForm'\n"),
        ('  tooltip?: string\n  subitems?: ContextMenuSubitem<T>[]\n', '  /** FreeLibrary: an item of the module */\n  own?: boolean\n'),
        ('    item.subitems ? (\n      <div key={index}>\n', '    item.subitems ? (\n      <div key={index} className="relative">\n', 'instead'),
        ('              top: `${index * 28}px`, // index * (text-xs line-height + py-1.5)\n', "              top: '-5px', // the padding and the border of the submenu: its first line stands level with this item\n              ...(submenuBelow !== null && { top: '100%', right: 'auto', left: `${submenuBelow}px`, width: 'max-content', maxWidth: 'calc(100vw - 8px)' }),\n", 'instead'),
@@ -119,10 +135,6 @@ insert('components/ui/ContextMenu.tsx',
       )}
 ''', 'instead'))
 insert('components/ui/ContextMenuDropdown.tsx',
-       ("  isOpen?: boolean\n  onAction?: (params", "  isOpen?: boolean\n  /** FreeLibrary: another icon and name of the button */\n  icon?: string\n  label?: string\n  onAction?: (params", 'instead'),
-       ("  isOpen: isOpenProp,\n", "  icon = 'more_vert',\n  label,\n"),
-       ("ariaLabel={t('LabelMoreOptions')}", "ariaLabel={label ?? t('LabelMoreOptions')}", 'instead'),
-       ("          more_vert\n", "          {icon}\n", 'instead'),
        ('  tooltip?: string\n  subitems?: ContextMenuDropdownSubitem<T>[]\n', '  /** FreeLibrary: an item of the module */\n  own?: boolean\n'),
        ('    tooltip: item.tooltip,\n', '    own: item.own,\n'))
 insert('components/widgets/media-card/MediaCardMoreMenu.tsx',
@@ -159,11 +171,27 @@ insert('components/widgets/media-card/useMediaCardActions.ts',
        ('    handleMoreAction,\n    moreMenuItems,\n    audioFileToShow', '    ...freeLibraryMenu,\n    audioFileToShow', 'instead'))
 insert('app/(main)/AppBarSelectionOverlay.tsx',
        ("'use client'\n\n", "import { FreeLibraryBatchButtons, useFreeLibraryBatch } from '@/components/free-library/FreeLibraryBatch'\n"),
-       ('  const handleBatchAction = (action: AppBarBatchActionId) => {\n', '    if (freeLibrary.handleMenu(action)) return\n'),
+       ('  const handleBatchAction = (action: AppBarBatchActionId) => {\n',
+        '  const handleBatchAction = (action: AppBarBatchActionId, data?: Record<string, string>) => {\n    if (freeLibrary.handleMenu(action, data)) return\n', 'instead'),
        ("  const { onBatchAction, processing, confirmState", "  const freeLibrary = useFreeLibraryBatch(selectedItems, libraryId, clearSelection)\n  const { onBatchAction, processing, confirmState", 'instead'),
        ('          {showBatchEdit && (\n', '          <FreeLibraryBatchButtons batch={freeLibrary} disabled={controlsDisabled} />\n\n          {showBatchEdit && (\n', 'instead'),
-       ("selectionKind !== 'episode' && libraryItemContextMenuItems.length > 0 && (\n            <ContextMenuDropdown\n              items={libraryItemContextMenuItems}",
-        "selectionKind !== 'episode' && (libraryItemContextMenuItems.length > 0 || (isMobile && freeLibrary.menuItems.length > 0)) && (\n            <ContextMenuDropdown\n              items={isMobile ? [...freeLibrary.menuItems, ...libraryItemContextMenuItems] : libraryItemContextMenuItems}\n              autoWidth={isMobile && freeLibrary.menuItems.length > 0}", 'instead'))
+       ("selectionKind !== 'episode' && libraryItemContextMenuItems.length > 0 && (\n            <ContextMenuDropdown\n              items={libraryItemContextMenuItems}\n              size=\"small\"\n              disabled={controlsDisabled}\n              onAction={({ action }) => handleBatchAction(action as AppBarBatchActionId)}",
+        "selectionKind !== 'episode' && (libraryItemContextMenuItems.length > 0 || (isMobile && freeLibrary.menuItems.length > 0)) && (\n            <ContextMenuDropdown\n              items={isMobile ? [...freeLibrary.menuItems, ...libraryItemContextMenuItems] : libraryItemContextMenuItems}\n              autoWidth={isMobile && freeLibrary.menuItems.length > 0}\n              size=\"small\"\n              disabled={controlsDisabled}\n              onAction={({ action, data }) => handleBatchAction(action as AppBarBatchActionId, data)}", 'instead'))
+# sorting by ratings, on the shelf, for series and for authors
+insert('hooks/useBookshelfData.ts',
+       ("import { useLibrary } from '@/contexts/LibraryContext'\n", "import { fetchRated } from '@/components/free-library/shelfSort'\n"),
+       ("  const data = await fetchEntityData(entityType, libraryId, buildPageQueryParams(entityType, query, page, limit))\n",
+        "  const pageQuery = buildPageQueryParams(entityType, query, page, limit)\n  const data = (await fetchRated(entityType, pageQuery)) ?? (await fetchEntityData(entityType, libraryId, pageQuery))\n", 'instead'))
+insert('app/(main)/library/[library]/LibrarySortSelect.tsx',
+       ("import Dropdown, { DropdownItem } from '@/components/ui/Dropdown'\n", "import { isRatingSort, useRatingSorts } from '@/components/free-library/shelfSort'\n"),
+       ("  const { orderBy, orderDesc, seriesSortBy", "  const { library, orderBy, orderDesc, seriesSortBy", 'instead'),
+       ("    currentSortDesc = authorSortDesc\n  }\n", "\n  const ratingSorts = useRatingSorts(library.id, entityType, currentSortBy)\n"),
+       ("          updateSetting(descKey as LibrarySettingKey, false)\n        }\n", "        // the best first\n        if (isRatingSort(val)) updateSetting(descKey as LibrarySettingKey, true)\n"),
+       ("  const availableItems = useMemo(() => {\n", "  const stockItems = useMemo(() => {\n", 'instead'),
+       ("seriesPageItems, authorPageItems, podcastItems, seriesItems, bookItems])\n", "  const availableItems = useMemo(() => [...stockItems, ...ratingSorts], [ratingSorts, stockItems])\n"))
+insert('lib/libraryMediaTypeSortFilter.ts',
+       ("import type { Library } from '@/types/api'\n", "import { isRatingSort } from '@/components/free-library/shelfSort'\n"),
+       ("  const updates = getLibrarySortFilterUpdates({ orderBy: sort ?? '', filterBy", "  // another library has no ratings to sort by\n  if (isRatingSort(sort)) {\n    params.delete('sort')\n    params.delete('desc')\n  }\n\n  const updates = getLibrarySortFilterUpdates({ orderBy: sort ?? '', filterBy", 'instead'))
 en = json.loads((here / 'locales/en-us.json').read_text(encoding='utf-8'))
 for f in sorted((here / 'locales').glob('*.json')):
     own = json.loads(f.read_text(encoding='utf-8'))

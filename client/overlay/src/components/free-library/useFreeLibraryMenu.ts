@@ -4,8 +4,8 @@ import { useTypeSafeTranslations } from '@/hooks/useTypeSafeTranslations'
 import { usePathname, useRouter } from 'next/navigation'
 import { useCallback, useMemo } from 'react'
 import { useCanCancel, useDownloadState, useFreeLibrary } from './activity'
-import type { HideKind } from './api'
 import { useCard } from './cards'
+import { unpackStops, useStopChoices } from './FreeLibraryStopForm'
 import { useBookCommands } from './useBookCommands'
 
 /** Stock items the module's own come after. */
@@ -31,25 +31,14 @@ export function useFreeLibraryMenu({ itemId, libraryId, title, author, items, on
   const loading = useDownloadState(itemId) !== null
   const canCancel = useCanCancel(itemId)
   const { load, cancel, remove, hide, question } = useBookCommands(libraryId)
+  const stopChoices = useStopChoices()
 
   const moreMenuItems = useMemo(() => {
     if (!library || !card) return items
     const own: MediaCardMoreMenuItem[] = []
     if (library.stops || library.stops_common) {
-      const subitems = [{ text: t('FreeLibraryBook', { count: 1 }), func: 'freeLibraryHide', data: { kind: 'book', common: '' } }]
-      if (author) {
-        const name = author.length > 40 ? `${author.slice(0, 39)}…` : author
-        subitems.unshift({
-          text: t(author.includes(',') ? 'FreeLibraryAuthorsNamed' : 'FreeLibraryAuthorNamed', { name }),
-          func: 'freeLibraryHide',
-          data: { kind: 'author', common: '' }
-        })
-      }
-      // an administrator is a listener too: first his own list, then the one for everybody
-      const forAll = library.stops_common
-        ? subitems.map((item) => ({ ...item, text: t('FreeLibraryForAll', { what: item.text }), data: { ...item.data, common: '1' } }))
-        : []
-      own.push({ text: t('FreeLibraryAddToStopList'), subitems: [...(library.stops ? subitems : []), ...forAll] })
+      const choices = stopChoices({ own: library.stops, forAll: library.stops_common, count: 1, author })
+      own.push({ text: t('FreeLibraryAddToStopList'), subitems: choices.map((choice) => ({ ...choice, func: 'freeLibraryHide' })) })
     }
     if (!card.audio && !loading && library.can_download) own.push({ text: t('FreeLibraryLoadToServer'), func: 'freeLibraryLoad' })
     if (loading && canCancel) own.push({ text: t('FreeLibraryCancel'), func: 'freeLibraryCancel' })
@@ -61,7 +50,7 @@ export function useFreeLibraryMenu({ itemId, libraryId, title, author, items, on
       stock.findLastIndex((item) => ABOVE.includes(item.func ?? '')) + 1 || stock.findIndex((item) => item.subitems || item.func === 'deleteLibraryItem')
     const place = at < 0 ? stock.length : at
     return [...stock.slice(0, place), ...own.map((item) => ({ ...item, own: true })), ...stock.slice(place)]
-  }, [author, canCancel, card, items, library, loading, t])
+  }, [author, canCancel, card, items, library, loading, stopChoices, t])
 
   const handleMoreAction = useCallback(
     (action: string, data?: Record<string, string>) => {
@@ -70,8 +59,9 @@ export function useFreeLibraryMenu({ itemId, libraryId, title, author, items, on
       } else if (action === 'freeLibraryCancel') {
         void cancel([itemId])
       } else if (action === 'freeLibraryHide') {
-        void hide([itemId], [data?.kind as HideKind], [!!data?.common]).then((done) => {
-          if (done && !data?.common && pathname.includes(`/item/${itemId}`)) router.push(`/library/${libraryId}`)
+        const pick = unpackStops(data)
+        void hide([itemId], pick).then((done) => {
+          if (done && pick.mine.length && pathname.includes(`/item/${itemId}`)) router.push(`/library/${libraryId}`)
         })
       } else if (action === 'freeLibraryRemove') {
         setConfirmState({

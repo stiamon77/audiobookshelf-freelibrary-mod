@@ -52,6 +52,8 @@ export interface CardInfo {
   size: number
 }
 
+export type RatingSort = 'community' | 'book' | 'voice'
+
 export type HideKind = 'book' | 'author'
 
 export interface FilesResult {
@@ -84,6 +86,8 @@ export interface Activity {
   stops: boolean
   /** and the common one */
   stops_common: boolean
+  /** ratings the shelf can be sorted by */
+  sorts: RatingSort[]
   can_download: boolean
   can_remove: boolean
   /** another number when a book was downloaded or its files deleted */
@@ -120,6 +124,8 @@ export const rate = (item: string, kind: 'book' | 'voice', value: number, lang: 
 export const download = (items: string[]) => send<FilesResult>('my/download', { items })
 export const cancelDownload = (items: string[]) => send<FilesResult>('my/cancel', { items })
 export const removeFiles = (items: string[]) => send<FilesResult>('my/remove', { items })
+/** A page of the shelf in the order of a rating; answers like the list of Audiobookshelf itself. */
+export const getShelf = (type: string, query: string) => send<{ results: unknown[]; total: number }>('my/shelf', { type, query })
 /** `common`: on which lists, false is the person's own, true the one for all listeners. Answers what this has hidden. */
 export const hideBooks = (items: string[], kinds: HideKind[], common: boolean[]) =>
   send<{ mine: string[]; common: number }>('my/hide', { items, kinds, common })

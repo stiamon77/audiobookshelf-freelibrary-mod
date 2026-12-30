@@ -1,17 +1,17 @@
 'use client'
 
 import Btn from '@/components/ui/Btn'
-import ContextMenuDropdown, { type ContextMenuDropdownItem } from '@/components/ui/ContextMenuDropdown'
+import IconBtn from '@/components/ui/IconBtn'
 import Tooltip from '@/components/ui/Tooltip'
 import ConfirmDialog, { type ConfirmState } from '@/components/widgets/ConfirmDialog'
 import { useGlobalToast } from '@/contexts/ToastContext'
 import { useTypeSafeTranslations } from '@/hooks/useTypeSafeTranslations'
 import { mergeClasses } from '@/lib/merge-classes'
-import { useLocale } from 'next-intl'
 import { useRouter } from 'next/navigation'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useFreeLibrary } from './activity'
-import { getItem, type ItemInfo, setStop, waitForStops } from './api'
+import { getItem, type ItemInfo } from './api'
+import { type StopPick, StopPopover, useStopChoices } from './FreeLibraryStopForm'
 import { useItemInfo } from './itemInfo'
 import { useBookCommands, useSize } from './useBookCommands'
 
@@ -24,14 +24,16 @@ interface FreeLibraryItemButtonsProps {
 /** In the row of buttons on the page of a book: the stop list, then one button for the files. Shows nothing for books of other libraries. */
 export default function FreeLibraryItemButtons({ itemId, libraryId, title }: FreeLibraryItemButtonsProps) {
   const t = useTypeSafeTranslations()
-  const locale = useLocale()
   const router = useRouter()
   const { showToast } = useGlobalToast()
   const { info, run } = useItemInfo(itemId)
   const library = useFreeLibrary(libraryId)
   const [busy, setBusy] = useState(false)
   const [confirmState, setConfirmState] = useState<ConfirmState | null>(null)
-  const { load, cancel, remove, question } = useBookCommands(libraryId)
+  const { load, cancel, remove, hide, question } = useBookCommands(libraryId)
+  const stopChoices = useStopChoices()
+  const [asking, setAsking] = useState(false)
+  const stopButton = useRef<HTMLButtonElement>(null)
   const size = useSize()
 
   const act = async (command: (lang: string) => Promise<ItemInfo | null>) => {
@@ -63,37 +65,14 @@ export default function FreeLibraryItemButtons({ itemId, libraryId, title }: Fre
 
   if (!info) return null
 
-  const hide = async (index: number, common: boolean) => {
-    const entry = info.hide[index]
+  const authors = info.hide.filter(({ kind }) => kind === 'author').map(({ name }) => name)
+  const choices = library ? stopChoices({ own: library.stops, forAll: library.stops_common, count: 1, author: authors.join(', ') || null }) : []
+  const applyStops = async (pick: StopPick) => {
     setBusy(true)
-    try {
-      await setStop(entry, true, common, locale)
-      await waitForStops()
-      const name = t(`FreeLibraryHide_${entry.kind}`, { name: entry.name })
-      showToast(t('FreeLibraryHidden', { name: common ? t('FreeLibraryForAll', { what: name }) : name }), { type: 'success' })
-      if (!common) {
-        router.push(`/library/${libraryId}`)
-        router.refresh()
-      }
-    } catch {
-      showToast(t('FreeLibraryError_internal'), { type: 'error' })
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const entries = info.hide.map((entry, index) => ({ text: t(`FreeLibraryHide_${entry.kind}`, { name: entry.name }), index }))
-  const stops: ContextMenuDropdownItem[] = [
-    ...(library?.stops ? entries.map(({ text, index }) => ({ text, action: `mine-${index}` })) : []),
-    ...(library?.stops_common
-      ? [{ text: t('FreeLibraryAllListeners'), action: 'all', subitems: entries.map(({ text, index }) => ({ text, action: `common-${index}` })) }]
-      : []),
-    { text: t('FreeLibraryStopsOpen'), action: 'open' }
-  ]
-  const handleStop = ({ action }: { action: string }) => {
-    if (action === 'open') return router.push('/account/free-library')
-    const [list, index] = action.split('-')
-    if (index) void hide(Number(index), list === 'common')
+    const done = await hide([itemId], pick)
+    setBusy(false)
+    if (done && pick.mine.length) router.push(`/library/${libraryId}`)
+    return done
   }
 
   const percent = info.current?.total ? Math.min(99, Math.floor((100 * info.current.done) / info.current.total)) : 0
@@ -107,21 +86,26 @@ export default function FreeLibraryItemButtons({ itemId, libraryId, title }: Fre
 
   return (
     <>
-      {info.hide.length > 0 && (
+      {choices.length > 0 && (
         <Tooltip text={t('FreeLibraryAddToStopList')} position="top">
-          <ContextMenuDropdown
-            items={stops}
-            icon="visibility_off"
-            label={t('FreeLibraryAddToStopList')}
-            menuWidth={148}
-            autoWidth
-            disabled={busy}
-            onAction={handleStop}
-            size="small"
-            className="bg-primary mx-0.5 h-9 w-9 border border-gray-600"
-          />
+          <span className="inline-flex">
+            <IconBtn
+              ref={stopButton}
+              size="small"
+              outlined
+              ariaLabel={t('FreeLibraryAddToStopList')}
+              aria-haspopup="dialog"
+              aria-expanded={asking}
+              disabled={busy}
+              onClick={() => setAsking(!asking)}
+              className="mx-0.5"
+            >
+              visibility_off
+            </IconBtn>
+          </span>
         </Tooltip>
       )}
+      {asking && <StopPopover choices={choices} busy={busy} anchor={stopButton} onApply={applyStops} onClose={() => setAsking(false)} />}
       {info.state === 'stub' && info.can_download && (
         <Btn size="small" disabled={busy} loading={busy} onClick={() => files(load)} className={look}>
           <span className="material-symbols text-xl" aria-hidden="true">
