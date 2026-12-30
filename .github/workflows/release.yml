@@ -83,7 +83,8 @@ jobs:
           python3 ci/check.py http://127.0.0.1:13378/audiobookshelf removed
           sudo check/install.sh
           python3 ci/check.py http://127.0.0.1:13378/audiobookshelf again
-          sudo abs-free-library uninstall --everything
+          sudo rm -rf /opt/abs-free-library # as if the module were removed already
+          sudo check/install.sh uninstall --everything
           curl -fsS --retry 20 --retry-connrefused --retry-delay 2 -o /dev/null http://127.0.0.1:13378/audiobookshelf/login
           python3 ci/check.py http://127.0.0.1:13378/audiobookshelf wiped /audiobooks/check
       - name: Logs

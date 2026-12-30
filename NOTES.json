@@ -1,6 +1,6 @@
 {
-  "0.7.3": {
-    "en": "The library is created at the last step, when everything is decided. A wrong folder is noticed at once. Up to 50 books are downloaded together, and a download can be canceled. The monitor shows what is downloaded, queued and shared in one list. Ratings of the book and of the recording are shown separately. Stop lists are in the menu of the user.",
-    "ru": "Библиотека создаётся последним шагом, когда всё выбрано. Неподходящая папка видна сразу. Качается до 50 книг одновременно, загрузку можно отменить. Мониторинг показывает одним списком, что скачивается, ждёт и раздаётся. Оценки книги и озвучки показаны отдельно. Стоп-лист есть в меню пользователя."
+  "0.7.4": {
+    "en": "The library is created at the last step, when everything is decided. A wrong folder is noticed at once. Up to 50 books are downloaded together, and a download can be canceled. The monitor shows what is downloaded, queued and shared in one list. Ratings of the book and of the recording are shown separately. Stop lists are in the menu of the user. The complete removal works whatever version is installed.",
+    "ru": "Библиотека создаётся последним шагом, когда всё выбрано. Неподходящая папка видна сразу. Качается до 50 книг одновременно, загрузку можно отменить. Мониторинг показывает одним списком, что скачивается, ждёт и раздаётся. Оценки книги и озвучки показаны отдельно. Стоп-лист есть в меню пользователя. Полное удаление работает с любой установленной версией."
   }
 }

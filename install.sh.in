@@ -21,22 +21,42 @@ apt() { env LC_ALL=C DEBIAN_FRONTEND=noninteractive apt-get "$@" 2>&1 | sed -n "
 say() { if [ -n "$RU" ]; then echo "$2"; else echo "$1"; fi; }
 die() { say "$1" "$2" >&2; exit 1; }
 
+# The module's own commands for the removal. A release that lies next to this script goes first: the installed module
+# may be older and not know them, or be removed already.
+tool() {
+  local here code="$ROOT/current/server/freelib.py"
+  here=$(dirname "$(readlink -f "$0")")
+  if [ -f "$here/manifest.json" ]; then
+    if [ ! -d "$TMP/tool" ]; then
+      mkdir "$TMP/tool"
+      python3 -c 'import hashlib, json, sys, tarfile
+here, to = sys.argv[1:]
+m = json.load(open(here + "/manifest.json"))["server"]
+path = here + "/" + m["file"]
+if hashlib.sha256(open(path, "rb").read()).hexdigest() != m["sha256"]:
+    sys.exit("damaged file: " + m["file"])
+tarfile.open(path).extractall(to, filter="data")' "$here" "$TMP/tool" && chmod -R a+rX "$TMP/tool"
+    fi
+    code="$TMP/tool/server/freelib.py"
+  fi
+  [ -f "$code" ] || { echo "the module is not installed" >&2; return 1; }
+  grep -q -e "'$1'" "$code" || { echo "the installed version is too old for this, update it first" >&2; return 1; }
+  runuser -u audiobookshelf -- env FL_DATA=/var/lib/abs-free-library python3 -B "$code" "$1"
+}
+
 remove() {
+  TMP=$(mktemp -d /tmp/abs-free-library.XXXXXX)
+  chmod 755 "$TMP"
   systemctl stop abs-free-library.service 2>/dev/null || true  # it would hide them again
   # nobody must be left with hidden books; the lists themselves are kept and work again after a new installation
-  [ -f "$ROOT/current/server/freelib.py" ] && [ -f /var/lib/abs-free-library/state.sqlite ] \
-    && runuser -u audiobookshelf -- env FL_DATA=/var/lib/abs-free-library python3 -B "$ROOT/current/server/freelib.py" --release \
-    || true
-  WIPED=
+  [ ! -f /var/lib/abs-free-library/state.sqlite ] || tool --release || true
+  WIPED= WHY=
   if [ "${2:-}" = everything ] && [ -f /var/lib/abs-free-library/state.sqlite ]; then
-    WIPED=failed
-    if grep -q -e '--wipe' "$ROOT/current/server/freelib.py" 2>/dev/null; then
-      WIPED=$(runuser -u audiobookshelf -- env FL_DATA=/var/lib/abs-free-library python3 -B "$ROOT/current/server/freelib.py" --wipe 2>/dev/null) || WIPED=failed
-    fi
+    WIPED=$(tool --wipe 2>"$TMP/why") || { WIPED=failed; WHY=$(tail -n 1 "$TMP/why"); }
   fi
   KEYS=none
-  if [ "${1:-}" = keys ] && [ "$WIPED" != failed ] && [ -f "$ROOT/current/server/freelib.py" ] && [ -f /var/lib/abs-free-library/state.sqlite ]; then
-    KEYS=$(runuser -u audiobookshelf -- env FL_DATA=/var/lib/abs-free-library python3 -B "$ROOT/current/server/freelib.py" --forget-keys 2>/dev/null) || KEYS=left
+  if [ "${1:-}" = keys ] && [ "$WIPED" != failed ] && [ -f /var/lib/abs-free-library/state.sqlite ]; then
+    KEYS=$(tool --forget-keys 2>/dev/null) || KEYS=left
   fi
   systemctl disable --now abs-free-library.service abs-free-library-update.timer abs-free-library-update.path 2>/dev/null || true
   for u in $UNITS; do rm -f "/etc/systemd/system/$u"; done
@@ -45,6 +65,7 @@ remove() {
   rm -rf "$ROOT" /run/abs-free-library /var/lib/abs-free-library-update
   systemctl daemon-reload
   systemctl restart audiobookshelf.service
+  rm -rf "$TMP"
 }
 
 # The module never writes to the database of Audiobookshelf, but it creates a library there through the API.
@@ -167,9 +188,11 @@ case "${1:-install}" in
     case "$WIPED" in
       ok) say "Removed together with the library, the downloaded books and the settings." "Удалено вместе с библиотекой, скачанными файлами книг и настройками." ;;
       left) say "Removed together with the library, the downloaded books and the settings. The folder also holds other files, they stay." "Удалено вместе с библиотекой, скачанными файлами книг и настройками. В папке были и чужие файлы, они остались." ;;
-      failed) say "The module is removed, but the library could not be deleted. It, the books and the settings stay." "Модуль удалён, но библиотеку удалить не вышло. Она, файлы книг и настройки остались." ;;
-      *) say "Removed. The library and the books stay." "Удалено. Библиотека и книги остались." ;;
+      failed) say "The module is removed, but the library could not be deleted. It, the books, the settings and the API key stay. Reason: $WHY" "Модуль удалён, но библиотеку удалить не вышло. Она, файлы книг, настройки и ключ API остались. Причина: $WHY" ;;
+      '') [ "${2:-}" != --everything ] || say "There is no data of the module on this server." "Данных модуля на этом сервере уже нет."
+        [ "${2:-}" = --everything ] || say "Removed. The library and the books stay." "Удалено. Библиотека и книги остались." ;;
     esac
+    [ "$WIPED" != failed ] || exit 1
     case "$KEYS" in
       none) ;;
       deleted) say "The API key made by the module is deleted." "Ключ API, который создал модуль, удалён." ;;
