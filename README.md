@@ -119,16 +119,17 @@ After the removal hidden books are visible again, and the API key made by the mo
 
 ## What works in the browser and in the phone app
 
-The official phone app asks Audiobookshelf directly, so it does not get the new pages. A separate Android app does, **Free Library for Audiobookshelf**: the official app with our changes from `mobile/`. The `.apk` is among the [releases](https://github.com/stiamon77/audiobookshelf-freelibrary-mod/releases) tagged `app-v…`. So far it has the page of a book: ratings, download to the server, other recordings, the stop list, nested series. The settings of the module stay in the browser.
+The official phone app asks Audiobookshelf directly, so it does not get the new pages. A separate Android app does, **Free Library for Audiobookshelf**: the official app with our changes from `mobile/`. The `.apk` is among the [releases](https://github.com/stiamon77/audiobookshelf-freelibrary-mod/releases) tagged `app-v…`. It updates itself, or with "Check for an update" in its settings. The settings of the module stay in the browser.
 
-| | Browser | Official phone app |
-|---|---|---|
-| Library, cards, listening, download when you press Play | yes | yes |
-| Stop lists | yes | hides books; edit in the browser |
-| Ratings | yes | shown in the description |
-| One card for a book | yes | every recording has a card |
-| Series inside series | yes | a flat list |
-| Download and file buttons, progress on covers | yes | no |
+| | Browser | Free Library for Android | Official phone app |
+|---|---|---|---|
+| Library, cards, listening, download when you press Play | yes | yes | yes |
+| Stop lists | yes | your own; the common one in the browser | hides books; edit in the browser |
+| Ratings | yes | yes | shown in the description |
+| One card for a book | yes | yes; Android Auto shows every recording | every recording has a card |
+| Series inside series | yes | yes | a flat list |
+| Download to the server and its progress | yes | on the page of a book | no |
+| Removing files from the server | yes | no | no |
 
 ## How it works
 

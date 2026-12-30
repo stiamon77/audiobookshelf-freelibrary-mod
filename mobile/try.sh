@@ -1,16 +1,96 @@
 #!/bin/bash
-# On the virtual phone: does the app install, start and stay alive?
+# On the virtual phone: does the app start and stay alive, and does it update itself?
 set -e
 id=io.github.stiamon77.freelibrary
-adb install -r try.apk
+new=$(cat mobile/VERSION)
+
+version() { adb shell dumpsys package "$id" | grep -m1 -o 'versionName=.*' | cut -d= -f2 | tr -d '\r'; }
+job() { adb shell cmd jobscheduler run -f -u 0 "$id" "$1"; } # 7302 once a day, 7303 when the app is free
+fail() { echo "::error::$1"; adb exec-out screencap -p > screen-failed.png; adb logcat -d | grep -E "FreeLibrary|PackageInstaller|AndroidRuntime|JobScheduler.*$id" | tail -60; exit 1; }
+screen() { # name: a picture, and the text as a screen reader gets it in ui.xml
+  adb exec-out screencap -p > "screen-$1.png"
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+  adb shell cat /sdcard/ui.xml > ui.xml
+}
+see() { for _ in $(seq 20); do screen "$2"; grep -q "$1" ui.xml && return; sleep 2; done; grep -o 'text="[^"]\+"' ui.xml | head -40; fail "Not on the screen: $1"; }
+tap() { # the middle of the element with this text
+  read -r x y < <(python3 - "$1" <<'P'
+import re, sys
+for node in re.findall(r'<node [^>]*>', open('ui.xml', encoding='utf-8').read()):
+    if sys.argv[1] in node:
+        a, b, c, d = map(int, re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node).groups())
+        if c > a and d > b: found = (a + c) // 2, (b + d) // 2
+print(*found)
+P
+)
+  adb shell input tap "$x" "$y"
+}
+wait_for() { for _ in $(seq 40); do [ "$(version)" = "$1" ] && return; sleep 2; done; fail "The version is $(version), not $1"; }
+start() { adb shell monkey -p "$id" -c android.intent.category.LAUNCHER 1 >/dev/null; }
+
+# ---------- the app itself ----------
+adb install -r -g try.apk # with the permissions: otherwise a question of Android stands before the page
 adb logcat -c
-adb shell monkey -p "$id" -c android.intent.category.LAUNCHER 1 >/dev/null
+start
 sleep 25
-adb exec-out screencap -p > screen.png
 adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime: |ERR_|Uncaught" | head -40 || true
-adb shell pidof "$id" || { echo 'The app has stopped'; exit 1; }
-# the page inside is drawn: its text is what a screen reader would get
-adb shell uiautomator dump /sdcard/ui.xml >/dev/null
-adb shell cat /sdcard/ui.xml > ui.xml
-grep -o 'text="[^"]\+"' ui.xml | head -30
-grep -q 'Free Library' ui.xml || { echo 'The first screen is not there'; exit 1; }
+adb shell pidof "$id" || fail 'The app has stopped'
+see 'Free Library' first
+! grep -q 'permissioncontroller' ui.xml || fail 'Android asks something first'
+adb uninstall "$id"
+
+# ---------- updates: a small GitHub of our own ----------
+mkdir -p hub/git/matching-refs/tags hub/releases/tags
+echo '[{"ref":"refs/tags/app-v0.0.1"},{"ref":"refs/tags/app-v'"$new"'"},{"ref":"refs/tags/app-v0.0.10"}]' > hub/git/matching-refs/tags/app-v
+(cd hub && exec python3 -m http.server 8123 2> ../hub.log) & hub=$!
+trap 'kill $hub' EXIT
+offer() { # file, sum
+  cp "$1" "hub/$1"
+  printf '{"body":"**New** in English\\n\\n---\\n\\nNew in Russian","assets":[{"name":"%s","size":%s,"digest":"sha256:%s","browser_download_url":"http://10.0.2.2:8123/%s"}]}' \
+    "$1" "$(stat -c %s "$1")" "$2" "$1" > "hub/releases/tags/app-v$new"
+}
+sum() { sha256sum "$1" | cut -d' ' -f1; }
+old() { adb install -r -g try-old.apk; adb shell appops set "$id" REQUEST_INSTALL_PACKAGES allow; }
+
+old
+offer try-stranger.apk "$(printf 0%.0s $(seq 64))"
+start; sleep 15
+adb shell input keyevent HOME; sleep 2
+job 7302; sleep 20
+adb logcat -d | grep -q 'FreeLibraryUpdates.Failure: file' || fail 'A damaged file was not noticed'
+[ "$(version)" = 0.0.1 ] || fail 'A damaged file was installed'
+echo 'OK: a damaged file is thrown away'
+
+offer try-stranger.apk "$(sum try-stranger.apk)"
+job 7302; sleep 30
+adb logcat -d | grep -q 'FreeLibraryUpdates: Android refused' || fail 'A foreign signature was not refused'
+[ "$(version)" = 0.0.1 ] || fail 'A foreign file was installed'
+echo 'OK: a file with a foreign signature is refused'
+
+offer try.apk "$(sum try.apk)"
+start; sleep 8
+job 7302; sleep 20
+[ "$(version)" = 0.0.1 ] || fail 'The app was updated while it was on the screen'
+adb shell dumpsys jobscheduler "$id" | grep -q '/7303' || fail 'The update is not put off'
+echo 'OK: on the screen, the update waits'
+adb shell input keyevent HOME; sleep 2
+job 7303
+wait_for "$new"
+sleep 5
+adb shell dumpsys jobscheduler "$id" | grep -q '/7302' || fail 'After the update there is no daily check'
+start; sleep 12
+adb shell pidof "$id" || fail 'The updated app has stopped'
+echo "OK: updated itself to $new without a question"
+adb uninstall "$id"
+
+# ---------- the same by hand, in the settings ----------
+old
+adb shell am start -n "$id/com.audiobookshelf.app.MainActivity" --ez freeLibrarySettings true >/dev/null
+see 'Check for an update' settings
+tap 'Check for an update'
+see "Version $new is available" found
+tap "Install $new"
+wait_for "$new"
+echo "OK: installed $new from the settings"
+adb shell am start -n "$id/com.audiobookshelf.app.MainActivity" --ez freeLibrarySettings true >/dev/null
+see "Version $new" updated

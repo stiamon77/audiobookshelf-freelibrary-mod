@@ -41,10 +41,15 @@ jobs:
           npx cap sync android
           ./android/gradlew -p android --no-daemon assembleRelease
           cp android/app/build/outputs/apk/release/app-release-unsigned.apk ../app.apk
+          # the same app as an old version that looks for updates at the machine of the check
+          ./android/gradlew -p android --no-daemon assembleRelease -PflCode=1 -PflName=0.0.1 -PflRepository=http://10.0.2.2:8123
+          cp android/app/build/outputs/apk/release/app-release-unsigned.apk ../old.apk
       - uses: actions/upload-artifact@v7
         with:
           name: app
-          path: app.apk
+          path: |
+            app.apk
+            old.apk
 
   try:
     needs: build
@@ -61,7 +66,12 @@ jobs:
           rm -f mobile/CERTIFICATE # belongs to the real key
           FL_SIGNING_KEY="$(openssl genpkey -algorithm ed25519)" python3 mobile/key.py .
           "$tools/zipalign" -p 4 app.apk try.apk
+          "$tools/zipalign" -p 4 old.apk try-old.apk
+          cp try.apk try-stranger.apk # the new version, but signed by somebody else
           "$tools/apksigner" sign --key app.pk8 --cert app.pem try.apk
+          "$tools/apksigner" sign --key app.pk8 --cert app.pem try-old.apk
+          FL_SIGNING_KEY="$(openssl genpkey -algorithm ed25519)" python3 mobile/key.py .
+          "$tools/apksigner" sign --key app.pk8 --cert app.pem try-stranger.apk
           "$tools/aapt2" dump badging try.apk | grep -E "^package|^application-label:|^sdkVersion|^targetSdkVersion"
       - name: Allow the virtual phone to use the processor
         run: |
@@ -79,11 +89,11 @@ jobs:
         if: always()
         with:
           name: screen
-          path: screen.png
+          path: screen*.png
 
   publish:
     needs: [build, try]
-    if: vars.RELEASES == 'on'
+    if: vars.RELEASES == 'on' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
       contents: write

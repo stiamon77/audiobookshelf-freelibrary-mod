@@ -1,9 +1,13 @@
 import Vue from 'vue'
+import { registerPlugin } from '@capacitor/core'
 
 const FRESH_MS = 30_000
+const CARDS_MS = 120_000
+/** Lists that the module gives better: a book stands there once, series stand inside series, ratings can sort. */
+const LISTS = /^\/api\/libraries\/([\w-]+)\/(items|series|authors|personalized|search)\b/
 
 /** Commands of the Free Library module. They go through the web server of Audiobookshelf with the listener's own token. */
-export default function ({ app, store }, inject) {
+export default function ({ app, store }) {
   const ask = async (method, path, body) => {
     const answer = await app.$nativeHttp.request(method, `/internal-api/free-library/my/${path}`, body, { connectTimeout: 8000, readTimeout: 60000 })
     if (answer?.ok !== true) throw new Error(answer?.error || 'no_module')
@@ -11,28 +15,152 @@ export default function ({ app, store }, inject) {
   }
   const lang = () => encodeURIComponent(Vue.prototype.$languageCodes.current || 'en-us')
   let kept = { server: null, at: 0, library: null }
+  let authors = { at: 0, found: null }
+  let wanted = new Set()
+  let asking = null
+  let watching = 0
+  let timer = null
+  const asked = {}
 
-  inject('freeLibrary', {
+  /** What the cards on the screen show. It is watched by them. */
+  const state = Vue.observable({ library: null, cards: {}, loading: {}, nested: false, update: null })
+
+  const forget = () => {
+    Object.keys(asked).forEach((id) => delete asked[id])
+    authors = { at: 0, found: null }
+  }
+
+  /** While cards are shown: what is being downloaded, and did files come or go? */
+  async function look() {
+    timer = null
+    if (!document.hidden && state.library) {
+      const now = await ask('GET', 'active').catch(() => null)
+      if (now) {
+        const loading = {}
+        now.queue.forEach((id) => (loading[id] = -1))
+        now.loading.forEach(({ item, percent }) => (loading[item] = percent))
+        if (JSON.stringify(loading) !== JSON.stringify(state.loading)) state.loading = loading
+        if (state.library && now.version !== state.library.version) {
+          forget()
+          want(Object.keys(state.cards))
+        }
+        state.library = now.library_id ? now : null
+      }
+    }
+    if (watching && !timer) timer = setTimeout(look, Object.keys(state.loading).length ? 4000 : 15000)
+  }
+
+  function want(ids) {
+    const old = Date.now() - CARDS_MS
+    ids.forEach((id) => id && !(asked[id] > old) && wanted.add(id))
+    if (!wanted.size || asking) return
+    asking = setTimeout(async () => {
+      const items = [...wanted].slice(0, 200)
+      items.forEach((id) => {
+        wanted.delete(id)
+        asked[id] = Date.now()
+      })
+      asking = null
+      const cards = (await freeLibrary.library()) ? await ask('POST', 'cards', { items }).catch(() => ({})) : {}
+      if (Object.keys(cards).length) state.cards = { ...state.cards, ...cards }
+      want([])
+    }, 40)
+  }
+
+  const freeLibrary = {
+    state,
+    want,
+    forget,
+    /** A card came to the screen or left it. */
+    watch() {
+      watching += 1
+      if (!timer) timer = setTimeout(look, 3000)
+    },
+    unwatch() {
+      watching -= 1
+    },
+    /** Updates of the app itself; the work is done by Android's side. */
+    updater: registerPlugin('FreeLibraryUpdater'),
+    /** A tap on the notification "new version" opens the settings; `router` comes when the app is ready. */
+    async watchUpdates(router) {
+      const settings = () => router.push('/settings')
+      const status = await this.updateStatus()
+      if (!status) return // not Android
+      this.updater.addListener('open', settings)
+      if (status.open) settings()
+    },
+    async updateStatus() {
+      state.update = await this.updater.status().catch(() => null)
+      return state.update
+    },
+    /** Is this the library of the module? */
+    isOurs: (libraryId) => !!libraryId && state.library?.library_id === libraryId,
+
+    /** Like $nativeHttp.get, but lists of the module's library come from the module. If it does not answer, the server gives its own. */
+    async get(path, options) {
+      const library = LISTS.exec(path)?.[1]
+      if (library && (await this.library())?.library_id === library) {
+        const list = await ask('POST', 'page', { path }).catch(() => null)
+        if (list) return list
+      }
+      return app.$nativeHttp.get(path.replace(/sort=freeLibrary\.\w+/, 'sort=media.metadata.title'), options)
+    },
+    /** The series with what is inside of it and above; null: a plain one */
+    series: async (library, id) => ((await freeLibrary.library())?.library_id === library ? ask('POST', 'series', { library, id }).catch(() => null) : null),
+    /** { name: [by the community, by this server] } */
+    async authors() {
+      if (!(await this.library())) return {}
+      if (!authors.found || Date.now() - authors.at > CARDS_MS) authors = { at: Date.now(), found: ask('GET', 'authors').catch(() => ({})) }
+      return authors.found
+    },
+    stops: () => ask('GET', 'stops'),
+    search: (text) => ask('GET', `search?q=${encodeURIComponent(text)}&lang=${lang()}`),
+    /** Puts an entry on the listener's own list or takes it off, and waits until the shelves are right again. */
+    async setStop({ kind, id }, on) {
+      let lists = await ask('POST', 'stop', { kind, id, on, common: false, lang: Vue.prototype.$languageCodes.current })
+      for (let i = 0; i < 40 && lists.busy; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 500))
+        lists = await ask('GET', 'stops')
+      }
+      forget()
+      return lists
+    },
+
     /** What the module lets this listener do; null: the server has no module */
     async library() {
       const server = store.getters['user/getServerConnectionConfigId']
       if (!server) return null
       if (kept.server === server && Date.now() - kept.at < FRESH_MS) return kept.library
       const library = await ask('GET', 'active').catch(() => null)
+      if (kept.server !== server) {
+        forget()
+        state.cards = {}
+        state.loading = {}
+      }
       kept = { server, at: Date.now(), library: library?.library_id ? library : null }
+      state.library = kept.library
       return kept.library
     },
     item: (id) => ask('GET', `item?id=${encodeURIComponent(id)}&lang=${lang()}`),
     voices: (id) => ask('GET', `voices?item=${encodeURIComponent(id)}`),
     cards: (items) => ask('POST', 'cards', { items }),
-    rate: (item, kind, value) => ask('POST', 'rate', { item, kind, value, lang: Vue.prototype.$languageCodes.current }),
+    async rate(item, kind, value) {
+      const info = await ask('POST', 'rate', { item, kind, value, lang: Vue.prototype.$languageCodes.current })
+      forget()
+      return info
+    },
     download: (item) => ask('POST', 'download', { items: [item] }),
     cancel: (item) => ask('POST', 'cancel', { items: [item] }),
-    setMain: (item, mine) => ask('POST', 'main', { item, mine }),
+    async setMain(item, mine) {
+      const main = await ask('POST', 'main', { item, mine })
+      forget()
+      return main
+    },
     /** Puts what the listener has ticked on his own stop list and waits until the shelves are right again. */
     async hide(item, kinds) {
       const hidden = await ask('POST', 'hide', { items: [item], kinds, common: [false] })
       for (let i = 0; i < 40 && (await ask('GET', 'stops')).busy; i++) await new Promise((resolve) => setTimeout(resolve, 500))
+      forget()
       return hidden
     },
 
@@ -49,5 +177,8 @@ export default function ({ app, store }, inject) {
         .replace(/\u2063[^\n<]*(\n|<br\s*\/?>)?/g, '')
         .replace(/<p>\s*<\/p>/g, '')
         .trim()
-  })
+  }
+  // cards of the shelves are made outside of the page's tree, so it cannot be injected the usual way
+  Vue.prototype.$freeLibrary = freeLibrary
+  app.$freeLibrary = freeLibrary
 }

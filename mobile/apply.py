@@ -71,6 +71,45 @@ change('pages/item/_id/index.vue',
        ("      return this.mediaMetadata.description || ''", "      return this.fl ? this.$freeLibrary.withoutRatings(this.mediaMetadata.description) : this.mediaMetadata.description || ''"),
        ('      if (this.isPodcast || this.hasLocal) return false\n', '      if (this.isPodcast || this.hasLocal || this.flStub) return false\n'))
 
+# ---------- shelves ----------
+MARKS = '<free-library-card-marks v-if="libraryItemId && !recentEpisode && !isLocal" :items="collapsedSeries ? libraryItemIdsInSeries : [libraryItemId]" :library-id="libraryId" :series="!!collapsedSeries" :sort="orderBy || \'\'"'
+change('components/bookshelf/LazyBookshelf.vue',
+       ('await this.$nativeHttp.get(`/api/libraries/${this.currentLibraryId}/${entityPath}${fullQueryString}`)', 'await this.$freeLibrary.get(`/api/libraries/${this.currentLibraryId}/${entityPath}${fullQueryString}`)'))
+change('pages/bookshelf/index.vue', ('await this.$nativeHttp.get(`/api/libraries/${this.currentLibraryId}/personalized', 'await this.$freeLibrary.get(`/api/libraries/${this.currentLibraryId}/personalized'))
+change('pages/bookshelf/authors.vue', ('await this.$nativeHttp\n', 'await this.$freeLibrary\n'))
+change('pages/search.vue', ('await this.$nativeHttp.get(`/api/libraries/${this.currentLibraryId}/search?q=${value}`)', 'await this.$freeLibrary.get(`/api/libraries/${this.currentLibraryId}/search?q=${encodeURIComponent(value)}`)'))
+change('components/cards/LazyBookCard.vue', ('    <!-- Downloaded icon -->\n', '    ' + MARKS + ' :size="sizeMultiplier" />\n\n    <!-- Downloaded icon -->\n'))
+change('components/cards/LazyListBookCard.vue',
+       ('        <p v-if="numEpisodesIncomplete" class="truncate', '        ' + MARKS + ' inline />\n\n        <p v-if="numEpisodesIncomplete" class="truncate'))
+change('components/cards/LazySeriesCard.vue',
+       ('    <div v-if="seriesPercentInProgress > 0"', '    <free-library-card-marks v-if="series" :items="books.map((book) => book.id)" :library-id="currentLibraryId" series :subseries="series.subseries || 0" :size="Math.min(1, sizeMultiplier)" />\n\n    <div v-if="seriesPercentInProgress > 0"'))
+change('components/cards/AuthorCard.vue',
+       ('{{ numBooks }} {{ $strings.LabelBooks }}</p>\n', '{{ numBooks }} {{ $strings.LabelBooks }}</p>\n        <free-library-author-mark :name="name" :library-id="_author.libraryId || $store.state.libraries.currentLibraryId" :size="sizeMultiplier" />\n'))
+change('components/modals/OrderModal.vue',
+       ('      return this.bookItems\n', "      const library = this.$freeLibrary.isOurs(this.$store.state.libraries.currentLibraryId) && this.$freeLibrary.state.library\n      return library ? [...this.bookItems, ...library.sorts.map((by) => ({ text: this.$strings[`FreeLibrarySort_${by}`], value: `freeLibrary.${by}` }))] : this.bookItems\n"),
+       ("if (val === 'recent' || val === 'addedAt') this.selectedDesc = true", "if (val === 'recent' || val === 'addedAt' || val.startsWith('freeLibrary.')) this.selectedDesc = true"))
+
+# ---------- series inside series ----------
+change('pages/bookshelf/series/_id.vue',
+       ('  <bookshelf-lazy-bookshelf page="series-books"', '  <free-library-series-tree v-if="place" :tree="place.tree" :above="place.above" />\n  <bookshelf-lazy-bookshelf v-else page="series-books"'),
+       ("    store.commit('globals/setSeries', series)\n    return {\n", "    store.commit('globals/setSeries', series)\n    return {\n      place: await app.$freeLibrary.series(series.libraryId, series.id),\n"),
+       ('await this.$nativeHttp.get(`/api/libraries/${this.series.libraryId}/${entityPath}${fullQueryString}`)', 'await this.$freeLibrary.get(`/api/libraries/${this.series.libraryId}/${entityPath}${fullQueryString}`)'),
+       ('        this.books = payload.total\n', '        this.books = payload.total\n        // a book that is not on the server yet is only silence\n        const cards = this.$freeLibrary.isOurs(this.series.libraryId) ? await this.$freeLibrary.cards(payload.results.map((item) => item.id)).catch(() => ({})) : {}\n'),
+       ('          if (!(await this.$db.getLocalLibraryItem(', '          if (cards[payload.results[i].id]?.audio === false) continue\n          if (!(await this.$db.getLocalLibraryItem('),
+       ("        alert(this.$getString('MessageSeriesAlreadyDownloaded'))\n", "        this.$toast.info(this.$freeLibrary.isOurs(this.series.libraryId) ? this.$strings.FreeLibraryNothingToSave : this.$getString('MessageSeriesAlreadyDownloaded'))\n        return\n"),
+)
+change('components/home/BookshelfToolbar.vue',
+       ("v-if=\"page == 'library' || seriesBookPage\"", "v-if=\"page == 'library' || (seriesBookPage && !$freeLibrary.state.nested)\""),
+       ("v-if=\"(page == 'library' && isBookLibrary) || seriesBookPage\"", "v-if=\"(page == 'library' && isBookLibrary) || (seriesBookPage && !$freeLibrary.state.nested)\""))
+
+# ---------- the stop list in the menu, updates of the app ----------
+change('components/app/SideDrawer.vue',
+       ("          text: this.$strings.ButtonUserStats,\n          to: '/stats'\n        })\n", "          text: this.$strings.ButtonUserStats,\n          to: '/stats'\n        })\n        if (this.$freeLibrary.state.library?.stops) items.push({ icon: 'visibility_off', text: this.$strings.FreeLibraryStopList, to: '/stop-list' })\n"),
+       ("        if (newVal) this.registerListener()\n", "        if (newVal) this.$freeLibrary.library()\n        if (newVal) this.$freeLibrary.updateStatus()\n        if (newVal) this.registerListener()\n"),
+       ('        <div class="flex items-center">\n          <p class="text-xs">', '        <nuxt-link v-if="$freeLibrary.state.update && $freeLibrary.state.update.latest" to="/settings" class="flex items-center text-sm font-semibold py-3"><span class="material-symbols text-lg pr-2" aria-hidden="true">system_update</span>{{ $getString(\'FreeLibraryUpdateFound\', [$freeLibrary.state.update.latest]) }}</nuxt-link>\n        <div class="flex items-center">\n          <p class="text-xs">'))
+change('layouts/default.vue', ("      this.$eventBus.$emit('abs-ui-ready')\n", "      this.$eventBus.$emit('abs-ui-ready')\n      this.$freeLibrary.watchUpdates(this.$router)\n"))
+change('pages/settings.vue', ('    <!-- Display settings -->\n', '    <free-library-app-update />\n\n    <!-- Display settings -->\n'))
+
 # ---------- name, links, icon ----------
 change('pages/connect.vue',
        ('<h1 class="text-2xl">audiobookshelf</h1>', '<h1 class="text-2xl">Free Library</h1>\n        <p class="text-fg-muted">{{ $strings.FreeLibraryAppFor }}</p>'),
@@ -83,9 +122,32 @@ major, minor, patch = map(int, VERSION.split('.'))
 change('android/app/build.gradle',
        ('applicationId "com.audiobookshelf.app"', f'applicationId "{APP_ID}"'),
        ('"appAuthRedirectScheme": "com.audiobookshelf.app"', f'"appAuthRedirectScheme": "{APP_ID}"'),
-       ('versionCode 122', f'versionCode {major * 10000 + minor * 100 + patch}'),
-       ('versionName "0.14.3-beta"', f'versionName "{VERSION}"'))
+       ('versionCode 122', f"versionCode((project.findProperty('flCode') ?: {major * 10000 + minor * 100 + patch}) as Integer)"),
+       ('versionName "0.14.3-beta"', f"versionName((project.findProperty('flName') ?: '{VERSION}') as String)\n    // where the app looks for its updates; the check of a release puts its own server here\n    resValue 'string', 'free_library_repository', (project.findProperty('flRepository') ?: 'https://api.github.com/repos/stiamon77/audiobookshelf-freelibrary-mod') as String"))
 change('android/app/src/main/res/values/strings.xml',
        ('<string name="app_name">Audiobookshelf</string>', '<string name="app_name">Free Library</string>'),
        ('<string name="title_activity_main">Audiobookshelf</string>', '<string name="title_activity_main">Free Library</string>'))
+change('android/app/src/main/java/com/audiobookshelf/app/MainActivity.kt',
+       ('import com.audiobookshelf.app.plugins.AbsLogger\n', 'import com.audiobookshelf.app.plugins.AbsLogger\nimport com.audiobookshelf.app.plugins.FreeLibraryUpdater\n'),
+       ('    registerPlugin(AbsLogger::class.java)\n', '    registerPlugin(AbsLogger::class.java)\n    registerPlugin(FreeLibraryUpdater::class.java)\n'))
+change('android/app/src/main/AndroidManifest.xml',
+       ('    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n', '''    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- The app updates itself: it does not come from a store -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+'''),
+       ('        <provider\n', '''        <service
+            android:name=".plugins.FreeLibraryUpdateJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <receiver android:name=".plugins.FreeLibraryUpdateReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <provider\n'''))
 print(f'Free Library {VERSION} on {(here / "SOURCE").read_text().strip()}')
