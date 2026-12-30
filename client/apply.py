@@ -27,17 +27,18 @@ def insert(file, *changes):
 insert('app/(main)/settings/settingsNavItems.ts',
        ("    | 'HeaderAuthentication'\n", "    | 'HeaderFreeLibrary'\n"),
        ('  href: string\n  moreInfoUrl?: string\n}\n\nexport const SETTINGS_MORE', '  href: string\n  icon?: string\n  moreInfoUrl?: string\n}\n\nexport const SETTINGS_MORE', 'instead'),
-       ("href: '/settings/authentication' }", ",\n  { messageKey: 'HeaderFreeLibrary', href: '/settings/free-library', icon: 'local_library' }"))
+       ("href: '/settings/authentication' }", ",\n  { messageKey: 'HeaderFreeLibrary', href: '/settings/free-library', icon: 'free-library' }"))
 # only our item has an icon, so it can be told from the stock ones
-ICON = '<span className="material-symbols text-xl" aria-hidden="true" data-free-library>{item.icon}</span>'
+ICON = '<FreeLibraryIcon />'
+ICON_IMPORT = ("'use client'\n\n", "import FreeLibraryIcon from '@/components/free-library/FreeLibraryIcon'\n")
 # the stock list of settings left room for one line under it, a second one fell off the screen
-insert('app/(main)/settings/SideNavContent.tsx',
+insert('app/(main)/settings/SideNavContent.tsx', ICON_IMPORT,
        ('    <>\n      <nav className="h-full max-h-[calc(100%-2rem)] w-full', '    <div className="flex h-full flex-col">\n      <nav className="min-h-0 w-full flex-1', 'instead'),
        ('      </div>\n    </>\n', '      </div>\n    </div>\n', 'instead'),
        ('        href: item.href\n', '        href: item.href,\n        icon: item.icon\n', 'instead'),
        ('cursor-pointer items-center border-b px-3', 'cursor-pointer items-center gap-2 border-b px-3', 'instead'),
        ('              {item.label}\n', '              {item.icon && ' + ICON + '}\n              {item.label}\n', 'instead'))
-insert('app/(main)/settings/SettingsNavPage.tsx',
+insert('app/(main)/settings/SettingsNavPage.tsx', ICON_IMPORT,
        ('        label: t(item.messageKey)\n', '        label: t(item.messageKey),\n        icon: item.icon\n', 'instead'),
        ('                <span>{item.label}</span>\n', '                <span className="flex items-center gap-2">\n                  {item.icon && ' + ICON + '}\n                  {item.label}\n                </span>\n', 'instead'))
 insert('app/(main)/SideRailContent.tsx',

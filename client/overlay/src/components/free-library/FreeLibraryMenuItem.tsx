@@ -1,3 +1,4 @@
+import FreeLibraryIcon from './FreeLibraryIcon'
 import { useTypeSafeTranslations } from '@/hooks/useTypeSafeTranslations'
 import type { ReactNode } from 'react'
 
@@ -21,9 +22,7 @@ export default function FreeLibraryMenuItem({ first, last, top, bottom, children
       {first && (
         <div role="presentation" className="bg-foreground/5 text-foreground relative flex items-center gap-1.5 px-2 pt-1.5 pb-1 text-xs font-semibold">
           {stripe}
-          <span className="material-symbols text-foreground-muted text-base leading-none" aria-hidden="true">
-            local_library
-          </span>
+          <FreeLibraryIcon className="size-4" />
           {t('HeaderFreeLibrary')}
         </div>
       )}

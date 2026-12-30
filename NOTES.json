@@ -1,4 +1,8 @@
 {
+  "0.11.3": {
+    "en": "New versions of the module are looked for every hour, not every six. A new icon, the same as in the Android app.",
+    "ru": "Новые версии модуля ищутся раз в час, а не раз в шесть. Новый значок, такой же, как в приложении для Android."
+  },
   "0.11.2": {
     "en": "The module now answers the Android app Free Library for Audiobookshelf. The app is on the page of releases on GitHub.",
     "ru": "Модуль теперь работает с приложением для Android Free Library for Audiobookshelf. Приложение лежит на GitHub, на странице выпусков."
