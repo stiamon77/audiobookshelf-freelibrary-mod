@@ -5,11 +5,12 @@ import ConfirmDialog, { type ConfirmState } from '@/components/widgets/ConfirmDi
 import { useGlobalToast } from '@/contexts/ToastContext'
 import { useTypeSafeTranslations } from '@/hooks/useTypeSafeTranslations'
 import { useLocale } from 'next-intl'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
-import { getItem, type ItemInfo, rate, setStop, type StopEntry, waitForStops } from './api'
+import { getItem, type ItemInfo, setStop, type StopEntry, waitForStops } from './api'
+import { MyStars } from './FreeLibraryBookStars'
 import { useItemInfo } from './itemInfo'
-import Stars from './Stars'
 import { useBookCommands, useSize } from './useBookCommands'
 
 /** On the page of a book: is the audio here, a rating for the recording, "hide". Shows nothing for books of other libraries. */
@@ -22,7 +23,7 @@ export default function FreeLibraryItemPanel({ itemId, libraryId, title }: { ite
   const [busy, setBusy] = useState(false)
   const [hiding, setHiding] = useState(false)
   const [confirmState, setConfirmState] = useState<ConfirmState | null>(null)
-  const { load, remove, question } = useBookCommands(libraryId)
+  const { load, cancel, remove, question } = useBookCommands(libraryId)
   const size = useSize()
 
   const act = async (command: (lang: string) => Promise<ItemInfo | null>) => {
@@ -83,7 +84,7 @@ export default function FreeLibraryItemPanel({ itemId, libraryId, title }: { ite
     <section aria-label={t('HeaderFreeLibrary')} className="border-border bg-primary/40 mt-6 flex flex-col gap-4 rounded-md border p-3 sm:p-4">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         <p role="status" className="min-w-0 flex-1 basis-48">
-          {status} {(info.state === 'stub' || info.state === 'audio') && <span className="text-foreground-muted whitespace-nowrap">{size(info.size)}</span>}
+          {status} {info.state !== 'loading' && <span className="text-foreground-muted whitespace-nowrap">{size(info.size)}</span>}
         </p>
         {info.state === 'stub' && info.can_download && (
           <Btn size="small" disabled={busy} loading={busy} onClick={() => files(load)} className="min-h-11 items-center gap-2 md:min-h-9">
@@ -101,41 +102,24 @@ export default function FreeLibraryItemPanel({ itemId, libraryId, title }: { ite
             {t('FreeLibraryRemoveFiles')}
           </Btn>
         )}
-        {info.state === 'loading' && (
-          <div
-            role="progressbar"
-            aria-label={status}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={percent}
-            className="bg-track-bg h-1.5 w-full rounded-full"
-          >
-            <div className="bg-success h-full rounded-full transition-[width] duration-300" style={{ width: `${percent}%` }} />
-          </div>
+        {(info.state === 'loading' || info.state === 'queued') && (
+          <LoadingButton
+            percent={percent}
+            text={
+              info.state === 'loading' && info.current
+                ? t('FreeLibraryLoadingFacts', { n: percent, done: size(info.current.done), total: size(info.current.total) })
+                : t('FreeLibraryCardQueued')
+            }
+            disabled={busy}
+            onCancel={info.can_cancel ? () => files(cancel) : undefined}
+          />
         )}
       </div>
       {confirmState && <ConfirmDialog {...confirmState} title={t('FreeLibraryRemoveTitle')} onClose={() => setConfirmState(null)} />}
-      {info.voice && (
-        <div>
-          <p className="text-sm">
-            <span className="font-semibold">{t('FreeLibraryMyVoice')}</span>
-            <span className="text-foreground-muted">
-              {' · '}
-              {info.voice.average
-                ? t('FreeLibraryAverage', {
-                    rating: new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(info.voice.average),
-                    votes: info.voice.votes
-                  })
-                : t('FreeLibraryNoVotes')}
-            </span>
-          </p>
-          <Stars
-            label={t('FreeLibraryMyVoice')}
-            value={info.voice.mine}
-            disabled={busy}
-            onRate={(value) => act((lang) => rate(itemId, 'voice', value, lang))}
-            className="-ms-1 text-4xl md:text-3xl"
-          />
+      {info.book && info.voice && (
+        <div className="flex flex-wrap gap-x-10 gap-y-3">
+          <MyStars itemId={itemId} kind="book" mark={info.book} withAverage size="-ms-1 text-4xl md:text-3xl" />
+          <MyStars itemId={itemId} kind="voice" mark={info.voice} withAverage size="-ms-1 text-4xl md:text-3xl" />
         </div>
       )}
       {info.hide.length > 0 && (
@@ -153,7 +137,12 @@ export default function FreeLibraryItemPanel({ itemId, libraryId, title }: { ite
           </button>
           {hiding && (
             <>
-              <p className="text-foreground-muted mb-2 text-sm">{t('FreeLibraryHideHelp')}</p>
+              <p className="text-foreground-muted mb-2 text-sm">
+                {t('FreeLibraryStopHelp')}{' '}
+                <Link href="/account/free-library" className="text-foreground underline">
+                  {t('FreeLibraryStopsOpen')}
+                </Link>
+              </p>
               <div className="flex flex-wrap gap-2">
                 {info.hide.map((entry) => (
                   <Btn key={`${entry.kind}-${entry.id}`} size="small" disabled={busy} onClick={() => hide(entry)}>
@@ -166,5 +155,51 @@ export default function FreeLibraryItemPanel({ itemId, libraryId, title }: { ite
         </div>
       )}
     </section>
+  )
+}
+
+interface LoadingButtonProps {
+  percent: number
+  text: string
+  disabled: boolean
+  /** missing: somebody else asked for the book, so there is nothing to press */
+  onCancel?: () => void
+}
+
+/** Takes the place of "Download": fills with color as the files arrive, and a press cancels. */
+function LoadingButton({ percent, text, disabled, onCancel }: LoadingButtonProps) {
+  const t = useTypeSafeTranslations()
+  const content = (
+    <>
+      <span aria-hidden="true" className="bg-success/45 absolute inset-y-0 start-0 transition-[width] duration-300" style={{ width: `${percent}%` }} />
+      {onCancel && (
+        <span className="relative flex items-center gap-2 font-semibold">
+          <span className="material-symbols text-xl" aria-hidden="true">
+            close
+          </span>
+          {t('FreeLibraryCancelShort')}
+        </span>
+      )}
+      <span className="relative text-sm tabular-nums">{text}</span>
+    </>
+  )
+  const look = 'border-border bg-primary relative flex min-h-11 w-full items-center justify-between gap-4 overflow-hidden rounded-md border px-3 sm:w-80'
+  return (
+    <>
+      <span role="progressbar" aria-label={t('FreeLibraryProgress')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className="sr-only" />
+      {onCancel ? (
+        <button
+          type="button"
+          cy-id="freeLibraryCancel"
+          disabled={disabled}
+          onClick={onCancel}
+          className={`${look} hover:bg-primary-hover cursor-pointer disabled:cursor-default`}
+        >
+          {content}
+        </button>
+      ) : (
+        <div className={look}>{content}</div>
+      )}
+    </>
   )
 }

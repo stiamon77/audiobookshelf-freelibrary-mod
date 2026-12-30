@@ -10,16 +10,24 @@ export interface FreeLibraryJob {
   params?: Record<string, string | number>
 }
 
-export interface FreeLibraryDownload {
+/** One line of the monitor. What is given depends on the state. */
+export interface FreeLibraryTransfer {
   id: number
+  /** the book in Audiobookshelf, while its files are not here */
+  item?: string | null
   title: string
-  done: number
-  total: number
-  left: number
-  speed: number
-  eta: number | null
-  peers: number
-  source: string | null
+  /** narrators: the same book may be there several times */
+  who: string
+  state: 'loading' | 'wait' | 'queued' | 'failed' | 'shared' | 'checking' | 'preparing' | 'error'
+  done?: number
+  total?: number
+  speed?: number
+  eta?: number | null
+  source?: string | null
+  size?: number
+  error?: string
+  up?: number
+  peers?: number
 }
 
 export interface P2PSettings {
@@ -31,6 +39,8 @@ export interface P2PSettings {
   proxy_host: string
   proxy_port: number
   proxy_user: string
+  /** how many books are downloaded together */
+  at_once: number
 }
 
 export interface FreeLibraryTransfers {
@@ -41,13 +51,15 @@ export interface FreeLibraryTransfers {
   error: string | null
   total: { up?: number; peers: number; encrypted: number; incoming?: boolean; torrents?: number; listen_error?: string | null; port?: number; tracker?: number }
   uploaded: number
-  current: FreeLibraryDownload | null
-  shared: { id: number; title: string; state: 'shared' | 'checking' | 'error'; up: number; peers: number; total: number }[]
+  /** bytes a second, of all downloads */
+  down: number
+  loading: FreeLibraryTransfer[]
+  queued: FreeLibraryTransfer[]
+  queued_count: number
+  queued_size: number
+  failed: FreeLibraryTransfer[]
+  shared: FreeLibraryTransfer[]
   shared_count: number
-  preparing: number
-  queue: { id: number; title: string }[]
-  queue_count: number
-  queue_size: number
 }
 
 export interface FreeLibraryState {
@@ -64,7 +76,7 @@ export interface FreeLibraryState {
   extras: { ratings: boolean; community: boolean; own: boolean; stops: boolean }
   done: number[]
   counts: { n: number; audio: number; failed: number; evicted: number; gone: number; waiting: number }
-  current: FreeLibraryDownload | null
+  loading: number
   supported: boolean
   disk: { free: number; total: number } | null
   low_space: { need: number; free: number; reserve: number } | null

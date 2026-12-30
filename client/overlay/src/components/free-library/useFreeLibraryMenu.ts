@@ -3,7 +3,7 @@ import type { MediaCardMoreMenuItem } from '@/components/widgets/media-card/Medi
 import { useTypeSafeTranslations } from '@/hooks/useTypeSafeTranslations'
 import { usePathname, useRouter } from 'next/navigation'
 import { useCallback, useMemo } from 'react'
-import { useDownloadState, useFreeLibrary } from './activity'
+import { useCanCancel, useDownloadState, useFreeLibrary } from './activity'
 import type { HideKind } from './api'
 import { useCard } from './cards'
 import { useBookCommands } from './useBookCommands'
@@ -26,38 +26,46 @@ export function useFreeLibraryMenu({ itemId, libraryId, title, author, items, on
   const library = useFreeLibrary(libraryId)
   const card = useCard(library ? itemId : null)
   const loading = useDownloadState(itemId) !== null
-  const { load, remove, hide, question } = useBookCommands(libraryId)
+  const canCancel = useCanCancel(itemId)
+  const { load, cancel, remove, hide, question } = useBookCommands(libraryId)
 
   const moreMenuItems = useMemo(() => {
     if (!library || !card) return items
     const own: MediaCardMoreMenuItem[] = []
     if (library.stops) {
-      const subitems = [{ text: t('FreeLibraryBook', { count: 1 }), func: 'freeLibraryHide', data: { kind: 'book' } }]
+      const subitems = [{ text: t('FreeLibraryBook', { count: 1 }), func: 'freeLibraryHide', data: { kind: 'book', common: '' } }]
       if (author) {
         const name = author.length > 40 ? `${author.slice(0, 39)}…` : author
         subitems.unshift({
           text: t(author.includes(',') ? 'FreeLibraryAuthorsNamed' : 'FreeLibraryAuthorNamed', { name }),
           func: 'freeLibraryHide',
-          data: { kind: 'author' }
+          data: { kind: 'author', common: '' }
         })
       }
-      own.push({ text: t('FreeLibraryAddToStopList'), subitems })
+      // an administrator is a listener too: first his own list, then the one for everybody
+      const forAll = library.admin
+        ? subitems.map((item) => ({ ...item, text: t('FreeLibraryForAll', { what: item.text }), data: { ...item.data, common: '1' } }))
+        : []
+      own.push({ text: t('FreeLibraryAddToStopList'), subitems: [...subitems, ...forAll] })
     }
     if (!card.audio && !loading && library.can_download) own.push({ text: t('FreeLibraryLoadToServer'), func: 'freeLibraryLoad' })
+    if (loading && canCancel) own.push({ text: t('FreeLibraryCancel'), func: 'freeLibraryCancel' })
     if (card.audio && library.can_remove) own.push({ text: t('FreeLibraryRemoveFiles'), func: 'freeLibraryRemove' })
     // without the files "Download" would save a silent track
     const stock = card.audio ? items : items.filter((item) => item.func !== 'download')
     const end = stock.findIndex((item) => item.func === 'deleteLibraryItem')
     return end < 0 ? [...stock, ...own] : [...stock.slice(0, end), ...own, ...stock.slice(end)]
-  }, [author, card, items, library, loading, t])
+  }, [author, canCancel, card, items, library, loading, t])
 
   const handleMoreAction = useCallback(
     (action: string, data?: Record<string, string>) => {
       if (action === 'freeLibraryLoad') {
         void load([itemId])
+      } else if (action === 'freeLibraryCancel') {
+        void cancel([itemId])
       } else if (action === 'freeLibraryHide') {
-        void hide([itemId], [data?.kind as HideKind]).then((done) => {
-          if (done && pathname.includes(`/item/${itemId}`)) router.push(`/library/${libraryId}`)
+        void hide([itemId], [data?.kind as HideKind], [!!data?.common]).then((done) => {
+          if (done && !data?.common && pathname.includes(`/item/${itemId}`)) router.push(`/library/${libraryId}`)
         })
       } else if (action === 'freeLibraryRemove') {
         setConfirmState({
@@ -71,7 +79,7 @@ export function useFreeLibraryMenu({ itemId, libraryId, title, author, items, on
         onAction(action, data)
       }
     },
-    [card, hide, itemId, libraryId, load, onAction, pathname, question, remove, router, setConfirmState, title]
+    [cancel, card, hide, itemId, libraryId, load, onAction, pathname, question, remove, router, setConfirmState, title]
   )
   return { moreMenuItems, handleMoreAction }
 }

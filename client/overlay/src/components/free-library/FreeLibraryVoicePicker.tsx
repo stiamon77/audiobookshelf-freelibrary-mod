@@ -5,6 +5,7 @@ import { useTypeSafeTranslations } from '@/hooks/useTypeSafeTranslations'
 import { autoUpdate, flip, offset, shift, useFloating } from '@floating-ui/react-dom'
 import { type RefObject, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
+import NarratorRating from './NarratorRating'
 import { usePlayVoice, useVoices, useVoiceText, type VoiceBook } from './voices'
 
 const OPEN_MS = 250
@@ -86,7 +87,7 @@ function VoiceList({ itemId, anchor, onOver, onClose, ...book }: VoiceListProps)
       aria-label={t('FreeLibraryChooseVoice')}
       onMouseEnter={() => onOver(true)}
       onMouseLeave={() => onOver(false)}
-      className="bg-primary/75 border-border z-50 w-72 max-w-[calc(100vw-1rem)] rounded-md border py-1 shadow-lg backdrop-blur-md"
+      className="bg-primary/75 border-border z-50 w-80 max-w-[calc(100vw-1rem)] rounded-md border py-1 shadow-lg backdrop-blur-md"
     >
       <p className="px-3 py-1 text-sm font-semibold">{t('FreeLibraryChooseVoice')}</p>
       <ul data-voice-list className="max-h-64 overflow-y-auto overscroll-contain">
@@ -107,6 +108,7 @@ function VoiceList({ itemId, anchor, onOver, onClose, ...book }: VoiceListProps)
                   <span className="block truncate">{name}</span>
                   {details && <span className="block text-sm opacity-90">{details}</span>}
                 </span>
+                {voice.rated && <NarratorRating rating={voice.rating} />}
               </button>
             </li>
           )

@@ -7,7 +7,7 @@ import type { TranslationKey } from '@/types/translations'
 import { useLocale } from 'next-intl'
 import { useCallback, useMemo } from 'react'
 import { pollNow } from './activity'
-import { download, type FilesResult, type HideKind, hideBooks, removeFiles, waitForStops } from './api'
+import { cancelDownload, download, type FilesResult, type HideKind, hideBooks, removeFiles, waitForStops } from './api'
 import { refreshCards } from './cards'
 
 export function useSize() {
@@ -16,7 +16,10 @@ export function useSize() {
   return useCallback(
     (bytes: number) => {
       const number = (value: number, digits: number) => new Intl.NumberFormat(locale, { maximumFractionDigits: digits }).format(value)
-      return bytes >= 1e9 ? t('FreeLibraryGigabytes', { n: number(bytes / 1e9, 1) }) : t('FreeLibraryMegabytes', { n: number(bytes / 1e6, 0) })
+      if (bytes >= 1e9) return t('FreeLibraryGigabytes', { n: number(bytes / 1e9, 1) })
+      return bytes > 0 && bytes < 1e6
+        ? t('FreeLibraryKilobytes', { n: number(bytes / 1e3, 0) })
+        : t('FreeLibraryMegabytes', { n: number(bytes / 1e6, bytes < 1e7 ? 1 : 0) })
     },
     [locale, t]
   )
@@ -62,6 +65,12 @@ export function useBookCommands(libraryId?: string) {
           showToast(t('FreeLibraryQueued', { count: done }), { type: 'success' })
         }),
 
+      cancel: (items: string[]) =>
+        run(async () => {
+          const { done } = await inParts(items, 200, cancelDownload)
+          if (done) showToast(t('FreeLibraryCanceled', { count: done }), { type: 'success' })
+        }),
+
       remove: (items: string[]) =>
         run(async () => {
           const { done, playing } = await inParts(items, 10, removeFiles)
@@ -69,13 +78,14 @@ export function useBookCommands(libraryId?: string) {
           if (playing) showToast(t('FreeLibraryLeftPlaying', { count: playing }), { type: 'warning' })
         }),
 
-      hide: (items: string[], kinds: HideKind[]) =>
+      hide: (items: string[], kinds: HideKind[], common: boolean[] = [false]) =>
         run(async () => {
-          const hidden = await hideBooks(items, kinds)
+          const { mine: hidden, common: forAll } = await hideBooks(items, kinds, common)
           await waitForStops()
           // for this person the books are gone: tell the shelves so, the way the server reports a deleted book
           for (const id of hidden) socket?.listeners('item_removed').forEach((listener) => listener({ id, libraryId }))
-          showToast(t('FreeLibraryHiddenMany', { count: hidden.length }), { type: 'success' })
+          if (common.includes(false)) showToast(t('FreeLibraryHiddenMany', { count: hidden.length }), { type: 'success' })
+          if (common.includes(true)) showToast(t('FreeLibraryHiddenForAll', { count: forAll }), { type: 'success' })
         }),
 
       /** The question before deleting; `title` when it is about one book. */

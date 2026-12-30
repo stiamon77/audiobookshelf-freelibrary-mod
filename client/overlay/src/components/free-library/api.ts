@@ -17,10 +17,11 @@ export interface Mark {
 export interface ItemInfo {
   state: 'audio' | 'stub' | 'queued' | 'loading'
   place: number
-  current: { done: number; total: number; eta: number | null } | null
+  current: { done: number; total: number; speed: number; eta: number | null } | null
   error: string | null
   /** bytes on the disk, or how much there is to download */
   size: number
+  can_cancel: boolean
   can_download: boolean
   can_remove: boolean
   community: { rating: number; votes: number } | null
@@ -31,6 +32,10 @@ export interface ItemInfo {
 
 export interface Voice {
   item: string
+  /** all votes for all recordings of these narrators on this server */
+  rating: { average: number; votes: number } | null
+  /** ratings are switched on */
+  rated: boolean
   narrators: string[]
   seconds: number | null
   /** given for the asked recording and for those in another language */
@@ -38,8 +43,10 @@ export interface Voice {
 }
 
 export interface CardInfo {
-  /** community, this server */
-  rating: [number | null, number | null]
+  /** the same for all recordings of a book */
+  book: number
+  /** community; the book and the recording on this server */
+  rating: [number | null, number | null, number | null]
   /** the files are on the server */
   audio: boolean
   size: number
@@ -66,6 +73,9 @@ export interface StopLists {
 
 export interface Activity {
   library_id: string | null
+  admin: boolean
+  /** books of the queue that this person may take out of it */
+  can_cancel: string[]
   ratings: boolean
   stops: boolean
   can_download: boolean
@@ -73,7 +83,7 @@ export interface Activity {
   /** another number when a book was downloaded or its files deleted */
   version: number
   queue: string[]
-  current: { item: string; percent: number } | null
+  loading: { item: string; percent: number }[]
 }
 
 const query = (params: Record<string, string>) => new URLSearchParams(params).toString()
@@ -82,9 +92,14 @@ const query = (params: Record<string, string>) => new URLSearchParams(params).to
 export const getItem = (id: string, lang: string) => request<ItemInfo | null>(`my/item?${query({ id, lang })}`)
 export const getVoices = (item: string) => request<Voice[]>(`my/voices?${query({ item })}`)
 export const getCards = (items: string[]) => send<Record<string, CardInfo>>('my/cards', { items })
+/** { author: average of the books, by the community and by this server } */
+export const getAuthors = () => request<Record<string, [number | null, number | null]>>('my/authors')
 export const getActivity = () => request<Activity>('my/active')
 export interface ModVersion {
   version: string
+  /** what is new in this version and in the newer one */
+  notes?: { en?: string; ru?: string } | null
+  latest_notes?: { en?: string; ru?: string } | null
   /** a newer version of the module, if there is one */
   latest: string | null
   /** versions of Audiobookshelf that have a build of the module; missing until the first check */
@@ -97,9 +112,11 @@ export const getStops = () => request<StopLists>('my/stops')
 export const searchStops = (q: string, lang: string) => request<StopEntry[]>(`my/search?${query({ q, lang })}`)
 export const rate = (item: string, kind: 'book' | 'voice', value: number, lang: string) => send<ItemInfo | null>('my/rate', { item, kind, value, lang })
 export const download = (items: string[]) => send<FilesResult>('my/download', { items })
+export const cancelDownload = (items: string[]) => send<FilesResult>('my/cancel', { items })
 export const removeFiles = (items: string[]) => send<FilesResult>('my/remove', { items })
-/** Answers with the items that are hidden now. */
-export const hideBooks = (items: string[], kinds: HideKind[]) => send<string[]>('my/hide', { items, kinds })
+/** `common`: on which lists, false is the person's own, true the one for all listeners. Answers what this has hidden. */
+export const hideBooks = (items: string[], kinds: HideKind[], common: boolean[]) =>
+  send<{ mine: string[]; common: number }>('my/hide', { items, kinds, common })
 export const setStop = (entry: StopEntry, on: boolean, common: boolean, lang: string) =>
   send<StopLists>('my/stop', { kind: entry.kind, id: entry.id, on, common, lang })
 

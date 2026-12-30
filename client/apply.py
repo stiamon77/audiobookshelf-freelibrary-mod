@@ -46,6 +46,10 @@ insert('components/app/VersionFooter.tsx',
        ("'use client'\n\n", "import FreeLibraryVersion from '@/components/free-library/FreeLibraryVersion'\n"),
        ('            </a>\n          ) : null}\n', '          <FreeLibraryVersion newServer={hasUpdate ? versionData?.latestVersion : undefined} variant="row" />\n'),
        ('\n      <ChangelogModal isOpen', '\n      <FreeLibraryVersion newServer={hasUpdate ? versionData?.latestVersion : undefined} variant="compact" />\n      <ChangelogModal isOpen', 'instead'))
+insert('app/(main)/UserAppBarNav.tsx',
+       ("'use client'\n\n", "import { useStopListItem } from '@/components/free-library/useStopListItem'\n"),
+       ("  const allMenuItems = useMemo(() => buildAppBarNavMenuItems({ username, t }), [t, username])\n",
+        "  const withStopLists = useStopListItem()\n  const allMenuItems = useMemo(() => withStopLists(buildAppBarNavMenuItems({ username, t })), [t, username, withStopLists])\n", 'instead'))
 insert('app/(main)/account/page.tsx',
        ("import TextInput from '@/components/ui/TextInput'\n", "import FreeLibraryAccountLink from '@/components/free-library/FreeLibraryAccountLink'\n"),
        ('        <div className="bg-border h-px w-full" />\n', '        <FreeLibraryAccountLink />\n'))
@@ -89,7 +93,16 @@ insert('components/widgets/media-card/MediaCard.tsx',
 insert('components/widgets/media-card/MediaCardDetailView.tsx',
        ("'use client'\n\n", "import FreeLibraryCardRatings from '@/components/free-library/FreeLibraryCardRatings'\n"),
        ('className="relative inset-s-0 z-50 mt-2 mb-2 w-full">\n',
-        "      {libraryItem.mediaType === 'book' && <FreeLibraryCardRatings itemId={libraryItem.id} isSkeleton={isSkeleton} />}\n"))
+        "      {libraryItem.mediaType === 'book' && <FreeLibraryCardRatings itemId={libraryItem.id} series={libraryItem.collapsedSeries?.libraryItemIds} isSkeleton={isSkeleton} />}\n"))
+insert('components/widgets/media-card/AuthorCard.tsx',
+       ("'use client'\n\n", "import FreeLibraryAuthorRating from '@/components/free-library/FreeLibraryAuthorRating'\n"),
+       ("                  {numBooks} {t('LabelBooks')}\n                </p>\n", '                <FreeLibraryAuthorRating name={author.name} libraryId={author.libraryId ?? \'\'} />\n'))
+insert('components/widgets/media-card/SeriesCard.tsx',
+       ("'use client'\n\n", "import FreeLibraryCardRatings from '@/components/free-library/FreeLibraryCardRatings'\n"),
+       ('mx-auto rounded-md py-[0.25em] text-center">\n', '            <FreeLibraryCardRatings itemId={series.id} series={books.map((book) => book.id)} />\n'))
+insert('components/widgets/media-card/SeriesCardSkeleton.tsx',
+       ("'use client'\n\n", "import FreeLibraryCardRatings from '@/components/free-library/FreeLibraryCardRatings'\n"),
+       ('mx-auto rounded-md py-[0.25em] text-center">\n', '          <FreeLibraryCardRatings itemId="" isSkeleton />\n'))
 insert(ITEM + 'LibraryItemCover.tsx', *BADGE)
 insert('components/widgets/media-card/useMediaCardActions.ts',
        ("'use client'\n\n", "import { useFreeLibraryMenu } from '@/components/free-library/useFreeLibraryMenu'\n"),

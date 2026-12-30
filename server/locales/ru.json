@@ -1,10 +1,11 @@
 {
   "provider": "fantlab",
-  "library_name": "Свободная библиотека",
+  "library_name": "Free Library",
   "key_name": "Free Library",
   "rating": "Оценка: {rating} из 10 (сообщество, голосов: {votes}).",
   "rating_tag": "Оценка {n}+",
-  "own_rating": "На этом сервере: {rating} из 10 (голосов: {votes}).",
+  "own_rating": "Оценка книги на этом сервере: {rating} из 10 (голосов: {votes}).",
+  "own_voice": "Оценка озвучки на этом сервере: {rating} из 10 (голосов: {votes}).",
   "stop_tag": "Скрыто {n}",
   "stop_tag_all": "Скрыто для всех",
   "translators": "Перевод: {names}.",

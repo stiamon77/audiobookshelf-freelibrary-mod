@@ -3,6 +3,7 @@
 import Tooltip from '@/components/ui/Tooltip'
 import { useTypeSafeTranslations } from '@/hooks/useTypeSafeTranslations'
 import Link from 'next/link'
+import NarratorRating from './NarratorRating'
 import { usePlayVoice, useVoices, useVoiceText, type VoiceBook } from './voices'
 
 /** Continues the "Narrators" row of a book with its other recordings: play at once, or open the page. */
@@ -40,6 +41,7 @@ export default function FreeLibraryOtherVoices({ itemId, ...book }: VoiceBook & 
                   {name}
                 </Link>
                 {details && <span className="text-foreground-muted text-sm whitespace-nowrap"> ({details})</span>}
+                {voice.rating && <NarratorRating rating={voice.rating} short />}
               </span>
             </span>
           )

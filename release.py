@@ -73,6 +73,7 @@ def pack_release(o):
     out = pathlib.Path(o.out)
     out.mkdir(parents=True, exist_ok=True)
     (HERE / 'server/VERSION').write_text(MODULE + '\n')
+    shutil.copy(HERE / 'NOTES.json', HERE / 'server/NOTES.json')
     notes = json.loads((HERE / 'NOTES.json').read_text(encoding='utf-8'))
     m = dict(module=MODULE, notes=notes.get(MODULE, {}), clients={})
     old = pathlib.Path(o.old) / 'manifest.json' if o.old else None

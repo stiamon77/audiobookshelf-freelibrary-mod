@@ -182,7 +182,7 @@ class Catalog:
         return (sum(x * max(v, 1) for x, v in r) / weight, sum(v for _, v in r)) if r else None
 
     def metadata(self, e, tr, files=None, ratings=True, own=None, hidden=()):
-        """metadata.json in the format Audiobookshelf reads. own: average and votes on this server; hidden: tags of stop lists."""
+        """metadata.json in the format Audiobookshelf reads. own: average and votes on this server, of the book and of the recording; hidden: tags of stop lists."""
         b = e['book']
         series, have = [], set()
         for s in b['series']:
@@ -200,8 +200,11 @@ class Catalog:
             value, votes = rated
             text.append(MARK + tr['rating'].format(rating=f'{value:.1f}'.replace('.', tr['decimal']), votes=votes))
             tags.append(tr['rating_tag'].format(n=int(value)))
+        for mark, words in zip(own or (), (tr['own_rating'], tr['own_voice'])):
+            if mark:
+                text.append(MARK + words.format(rating=f'{mark[0]:.1f}'.replace('.', tr['decimal']), votes=mark[1]))
+        own = own and own[0]
         if own:
-            text.append(MARK + tr['own_rating'].format(rating=f'{own[0]:.1f}'.replace('.', tr['decimal']), votes=own[1]))
             if not rated:
                 tags.append(tr['rating_tag'].format(n=int(own[0])))
         if e['translators']:

@@ -9,10 +9,25 @@ import { getVoices, type Voice } from './api'
 const NAMES = 2
 const FRESH_MS = 30_000
 const cache = new Map<string, { at: number; voices: Voice[] }>()
+const open = new Set<() => void>()
+
+/** Somebody rated a recording: the lists on the screen ask again. */
+export function refreshVoices() {
+  cache.clear()
+  open.forEach((reload) => reload())
+}
 
 /** Recordings of the same book, the given one first; asked for only when `wanted`. */
 export function useVoices(itemId: string, wanted: boolean): Voice[] {
   const [found, setFound] = useState<{ itemId: string; voices: Voice[] } | null>(null)
+  const [turn, setTurn] = useState(0)
+  useEffect(() => {
+    const reload = () => setTurn((n) => n + 1)
+    open.add(reload)
+    return () => {
+      open.delete(reload)
+    }
+  }, [])
   useEffect(() => {
     if (!wanted) return
     const kept = cache.get(itemId)
@@ -31,7 +46,7 @@ export function useVoices(itemId: string, wanted: boolean): Voice[] {
     return () => {
       active = false
     }
-  }, [itemId, wanted])
+  }, [itemId, wanted, turn])
   return found?.itemId === itemId ? found.voices : []
 }
 

@@ -13,6 +13,7 @@ Requirements: Audiobookshelf installed from the deb package (systemd), the versi
     sudo abs-free-library status           # what is installed
     sudo abs-free-library update           # update now
     sudo abs-free-library uninstall        # remove; the library and books stay
+    sudo abs-free-library uninstall --everything   # delete also the library, the downloaded books and the settings
 
 From Windows over SSH: `windows/install.cmd root@server`.
 
@@ -42,7 +43,7 @@ License: GPL-3.0, like Audiobookshelf.
 
 ## Русский
 
-Добавляет в настройки Audiobookshelf раздел **Free Library**. Вы подключаете базу свободных аудиокниг, выбираете жанры, поджанры, авторов и произведения и получаете библиотеку с карточками. Звук скачивается, когда нужно: сразу весь или когда нажали «Слушать».
+Добавляет в настройки Audiobookshelf раздел **Free Library**. Вы подключаете базу свободных аудиокниг, выбираете жанры, поджанры, авторов и произведения и получаете библиотеку с карточками. Файлы книг скачиваются, когда нужно: сразу все или когда нажали «Слушать».
 
 Нужно: Audiobookshelf из пакета deb (systemd) той версии, что указана в `manifest.json`; Python 3.9 или новее. Docker пока не поддерживается.
 
@@ -51,6 +52,7 @@ License: GPL-3.0, like Audiobookshelf.
     sudo abs-free-library status           # что установлено
     sudo abs-free-library update           # обновить сейчас
     sudo abs-free-library uninstall        # удалить; библиотека и книги останутся
+    sudo abs-free-library uninstall --everything   # удалить и библиотеку, и скачанные книги, и настройки
 
 С Windows по SSH: `windows/install.cmd root@сервер`.
 
@@ -59,7 +61,7 @@ License: GPL-3.0, like Audiobookshelf.
 - `server/` — небольшая служба на 127.0.0.1:13379. Работает от пользователя `audiobookshelf`, общается с сервером через его API и не открывает `absdatabase.sqlite`.
 - `client/` — страница настроек. Плагинов в Audiobookshelf нет, поэтому страница встроена в копию официального веб-клиента той же версии. Штатный клиент остаётся на месте: если версии не совпали, сервер запускается с ним.
 - `system/` — службы systemd и сторож обновлений. Он ищет новую сборку раз в 6 часов, после каждого обновления Audiobookshelf и по кнопке. Сборки подписаны; если новая не запустилась, возвращается прежняя.
-- Книга без звука — тихий файл нужной длины. Так Audiobookshelf её показывает и сохраняет место прослушивания, когда приходит настоящий звук.
+- Пока файлы книги не скачаны, на их месте лежит тихий файл нужной длины. Так Audiobookshelf показывает книгу и сохраняет место прослушивания, когда приходят настоящие файлы.
 
 Скачивание и раздача: книги приходят от участников (libtorrent) или из archive.org. Скачанная книга раздаётся, пока лежит на диске. На странице видно, что качается, сколько осталось, кто подключён; там же пределы скорости.
 

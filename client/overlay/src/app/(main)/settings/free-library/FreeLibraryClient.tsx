@@ -16,6 +16,7 @@ import Link from 'next/link'
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react'
 import LibraryFolderChooser from '../libraries/LibraryFolderChooser'
 import SettingsContent from '../SettingsContent'
+import { SHOW_UPDATE, UPDATE_HASH } from '@/components/free-library/events'
 import ChoiceStep from './ChoiceStep'
 import TransfersSection from './TransfersSection'
 import {
@@ -31,7 +32,8 @@ import {
   upload
 } from './freeLibraryApi'
 
-const STEPS = [1, 2, 3, 4, 5, 6, 7] as const
+/** The numbers the module knows the steps by, in the order of the page: the library is created when everything is decided. */
+const STEPS = [1, 2, 3, 4, 6, 7, 5] as const
 const FIXED = [1, 2, 3, 4] as const
 
 const isRunning = (job: FreeLibraryJob | null) => !!job?.stage
@@ -92,6 +94,10 @@ export default function FreeLibraryClient() {
   const [busy, setBusy] = useState(false)
   const [confirm, setConfirm] = useState<ConfirmState | null>(null)
   const [choosingFolder, setChoosingFolder] = useState(false)
+  const [more, setMore] = useState(false)
+  const moduleRef = useRef<HTMLElement>(null)
+  /** is the folder on the page good: null while it is being asked */
+  const [folder, setFolder] = useState<{ path: string; problem: string | null } | null>(null)
 
   const [key, setKey] = useState('')
   const [source, setSource] = useState<{ kind: 'url' | 'file'; url: string; auto: boolean; path: string } | null>(null)
@@ -105,7 +111,10 @@ export default function FreeLibraryClient() {
 
   const number = useCallback((value: number, digits = 0) => new Intl.NumberFormat(locale, { maximumFractionDigits: digits }).format(value), [locale])
   const formatSize = useCallback(
-    (mb: number) => (mb >= 1000 ? t('FreeLibraryGigabytes', { n: number(mb / 1000, 1) }) : t('FreeLibraryMegabytes', { n: number(mb, mb < 10 ? 1 : 0) })),
+    (mb: number) => {
+      if (mb >= 1000) return t('FreeLibraryGigabytes', { n: number(mb / 1000, 1) })
+      return mb > 0 && mb < 1 ? t('FreeLibraryKilobytes', { n: number(mb * 1000) }) : t('FreeLibraryMegabytes', { n: number(mb, mb < 10 ? 1 : 0) })
+    },
     [number, t]
   )
   const formatTime = (seconds: number) => new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(seconds * 1000)
@@ -141,7 +150,7 @@ export default function FreeLibraryClient() {
     }
   }, [take])
 
-  const active = isRunning(state?.job ?? null) || !!state?.current || !!state?.module.asked || (state?.counts.waiting ?? 0) > 0
+  const active = isRunning(state?.job ?? null) || !!state?.loading || !!state?.module.asked || (state?.counts.waiting ?? 0) > 0
   useEffect(() => {
     const first = setTimeout(refresh, 0)
     const timer = setInterval(refresh, active || failure ? 2000 : 10000)
@@ -167,6 +176,39 @@ export default function FreeLibraryClient() {
     }
   }, [catalogVersion, locale])
 
+  // the folder is checked while it is being chosen, not after the button
+  const folderPath = source?.path.trim() ?? ''
+  const askFolder = !!folderPath && !!state?.has_key && !state.library_id
+  useEffect(() => {
+    if (!askFolder) return
+    let stale = false
+    const timer = setTimeout(() => {
+      send<null>('folder', { path: folderPath })
+        .then(() => !stale && setFolder({ path: folderPath, problem: null }))
+        .catch((error) => {
+          const { code, params } = error instanceof FreeLibraryError ? error : new FreeLibraryError('internal')
+          if (!stale) setFolder({ path: folderPath, problem: errorText(code, params) })
+        })
+    }, 400)
+    return () => {
+      stale = true
+      clearTimeout(timer)
+    }
+  }, [askFolder, folderPath, errorText])
+
+  // "what version is it" at the bottom of the menu leads here
+  const ready = !!state
+  useEffect(() => {
+    if (!ready) return
+    const show = () => {
+      setMore(true)
+      setTimeout(() => moduleRef.current?.scrollIntoView({ block: 'center' }), 100)
+    }
+    if (window.location.hash === UPDATE_HASH) show()
+    window.addEventListener(SHOW_UPDATE, show)
+    return () => window.removeEventListener(SHOW_UPDATE, show)
+  }, [ready])
+
   /** Runs a command; returns false when it was refused. */
   const run = async (action: () => Promise<FreeLibraryState>): Promise<boolean> => {
     setBusy(true)
@@ -182,7 +224,7 @@ export default function FreeLibraryClient() {
     }
   }
   const goOn = async (step: number, action: () => Promise<FreeLibraryState>) => {
-    if (await run(action)) setOpen(step < 7 ? step + 1 : null)
+    if (await run(action)) setOpen(STEPS[STEPS.indexOf(step as (typeof STEPS)[number]) + 1] ?? null)
   }
 
   if (!state || !source || !library || !download || !extras) {
@@ -232,6 +274,14 @@ export default function FreeLibraryClient() {
   const saveSource = () =>
     goOn(2, () => send('source', { kind: source.kind, url: source.url, auto_new: source.auto, path: source.path, again: state.source.error !== null }))
 
+  const sourceProblems = [
+    source.kind === 'url' ? !source.url.trim() && t('FreeLibraryNeedLink') : !state.catalog && !running && t('FreeLibraryNeedFile'),
+    !folderPath ? t('FreeLibraryNeedFolder') : askFolder && folder?.path === folderPath && folder.problem
+  ].filter((problem) => typeof problem === 'string')
+  const buildProblems = [!state.has_key && errorText('no_key'), !state.catalog && errorText('no_catalog'), !state.path && errorText('no_folder')].filter(
+    (problem) => typeof problem === 'string'
+  )
+
   const summaries: Record<number, string> = {
     1: state.has_key ? t('FreeLibraryKeyReady', { user: state.key_user ?? '' }) : t('FreeLibraryStep1Help'),
     2: state.catalog
@@ -263,14 +313,23 @@ export default function FreeLibraryClient() {
             <span className="material-symbols text-xl" aria-hidden="true">
               key
             </span>
-            {t('FreeLibraryCreateKey')}
+            {t(state.has_key ? 'FreeLibraryNewKey' : 'FreeLibraryCreateKey')}
           </Btn>
           <div className="min-w-64 grow">
             <TextInput label={t('FreeLibraryOwnKey')} type="password" autocomplete="off" value={key} onChange={setKey} />
           </div>
         </div>
-        {state.has_key && <Note icon="check_circle">{t('FreeLibraryKeyReady', { user: state.key_user ?? '' })}</Note>}
-        <Next disabled={!key.trim() && !state.has_key} busy={busy} onClick={() => (key.trim() ? goOn(1, () => send('key', { key })) : setOpen(2))} />
+        {state.has_key && (
+          <Note icon="check_circle">
+            {t('FreeLibraryKeyReady', { user: state.key_user ?? '' })}
+            <span className="text-foreground-muted block text-sm">{t('FreeLibraryNewKeyHelp')}</span>
+          </Note>
+        )}
+        <Next
+          problems={!key.trim() && !state.has_key ? [t('FreeLibraryNeedKey')] : []}
+          busy={busy}
+          onClick={() => (key.trim() ? goOn(1, () => send('key', { key })) : setOpen(2))}
+        />
       </>
     ),
     2: (
@@ -341,6 +400,7 @@ export default function FreeLibraryClient() {
             <strong className="text-warning font-semibold">{t('FreeLibraryFolderEmpty')}</strong> {t('FreeLibraryFolderHelp')}
           </p>
         )}
+        {askFolder && folder?.path === folderPath && !folder.problem && <Note icon="check_circle">{t('FreeLibraryFolderGood')}</Note>}
         {state.source.checked && (
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-foreground-muted">{t('FreeLibraryChecked', { time: formatTime(state.source.checked) })}</span>
@@ -361,7 +421,7 @@ export default function FreeLibraryClient() {
             </div>
           </div>
         )}
-        <Next disabled={!source.path || (source.kind === 'url' ? !source.url : !state.catalog) || running} busy={busy} onClick={saveSource} />
+        <Next problems={sourceProblems} waits={running} disabled={askFolder && folder?.path !== folderPath} busy={busy} onClick={saveSource} />
       </>
     ),
     3: (
@@ -394,14 +454,20 @@ export default function FreeLibraryClient() {
             ))}
           </div>
         </div>
-        <Next disabled={!library.name.trim()} busy={busy} onClick={() => goOn(3, () => send('library', library))} />
+        <Next problems={library.name.trim() ? [] : [t('FreeLibraryNeedName')]} busy={busy} onClick={() => goOn(3, () => send('library', library))} />
       </>
     ),
     4:
       catalog && choice && chosenBooks ? (
         <>
           <ChoiceStep catalog={catalog} choice={choice} chosen={chosenBooks} onChange={setChoice} formatSize={formatSize} />
-          <Next disabled={!chosenBooks.books || running} busy={busy} onClick={saveChoice} label={state.library_id ? t('FreeLibraryApply') : undefined} />
+          <Next
+            problems={chosenBooks.books ? [] : [t('FreeLibraryChosenNothing')]}
+            waits={running}
+            busy={busy}
+            onClick={saveChoice}
+            label={state.library_id ? t('FreeLibraryApply') : undefined}
+          />
         </>
       ) : (
         <p>{state.catalog ? t('MessageLoading') : t('FreeLibraryError_no_catalog')}</p>
@@ -416,7 +482,9 @@ export default function FreeLibraryClient() {
           <dt className="text-foreground-muted">{t('FreeLibraryRowContent')}</dt>
           <dd>{chosenBooks ? t('FreeLibraryChosenShort', { books: chosenBooks.books, voices: chosenBooks.voices }) : '—'}</dd>
         </dl>
-        <p>{t('FreeLibraryBuildText')}</p>
+        <p>
+          {t('FreeLibraryBuildText')} {t(state.download.all ? 'FreeLibraryThenAll' : state.download.listen ? 'FreeLibraryThenListen' : 'FreeLibraryThenHand')}
+        </p>
         {state.library_id && !running && (
           <Note icon="check_circle">
             {t('FreeLibraryLibraryReady', { n: state.counts.n })}{' '}
@@ -427,7 +495,8 @@ export default function FreeLibraryClient() {
         )}
         <Next
           label={state.library_id ? t('FreeLibraryRebuild') : t('FreeLibraryBuild')}
-          disabled={running || !state.path || !state.catalog || !state.has_key}
+          waits={running}
+          problems={buildProblems}
           busy={busy}
           onClick={() => goOn(5, () => send('build'))}
         />
@@ -477,9 +546,9 @@ export default function FreeLibraryClient() {
           </div>
         )}
         <Next
-          label={t('ButtonSave')}
+          label={state.library_id ? t('ButtonSave') : undefined}
           busy={busy}
-          disabled={download.space && !(download.min_free_gb >= 1)}
+          problems={download.space && !(download.min_free_gb >= 1) ? [t('FreeLibraryNeedSpace')] : []}
           onClick={() => goOn(6, () => send('download', download))}
         />
       </>
@@ -521,7 +590,7 @@ export default function FreeLibraryClient() {
             </Link>
           )}
         </div>
-        <Next label={t('ButtonSave')} busy={busy} disabled={running} onClick={() => goOn(7, () => send('extras', extras))} />
+        <Next label={state.library_id ? t('ButtonSave') : undefined} busy={busy} waits={running} onClick={() => goOn(7, () => send('extras', extras))} />
       </>
     )
   }
@@ -530,7 +599,7 @@ export default function FreeLibraryClient() {
 
   return (
     <SettingsContent title={t('HeaderFreeLibrary')} description={t('FreeLibraryDescription')} className="max-w-6xl">
-      {(failure || running || job?.error || !state.supported || state.low_space || state.counts.failed > 0 || state.library_id) && (
+      {(failure || running || job?.error || state.module.available || !state.supported || state.low_space || state.counts.failed > 0 || state.library_id) && (
         <div className="border-border bg-primary/40 mb-5 flex flex-col gap-3 rounded-md border p-3">
           {failure && (
             <Note icon="error" tone="text-error">
@@ -555,6 +624,14 @@ export default function FreeLibraryClient() {
                 <span className="text-foreground-muted"> {t('FreeLibraryDisk', { free: number(state.disk.free, 1), total: number(state.disk.total) })}</span>
               )}
             </p>
+          )}
+          {state.module.available && state.module.latest && (
+            <Note icon="new_releases" tone="text-warning">
+              {t('FreeLibraryModuleNew', { version: state.module.latest })}{' '}
+              <button type="button" onClick={() => window.dispatchEvent(new Event(SHOW_UPDATE))} className="cursor-pointer underline">
+                {t('FreeLibraryOpenUpdate')}
+              </button>
+            </Note>
           )}
           {!state.supported && (
             <Note icon="error" tone="text-error">
@@ -584,7 +661,7 @@ export default function FreeLibraryClient() {
       )}
 
       <ol>
-        {STEPS.map((n) => {
+        {STEPS.map((n, index) => {
           const done = state.done.includes(n)
           const isOpen = open === n
           return (
@@ -596,9 +673,9 @@ export default function FreeLibraryClient() {
                     done ? 'border-success bg-darkgreen text-white' : isOpen ? 'border-success bg-primary' : 'border-foreground-subdued bg-primary'
                   )}
                 >
-                  {done ? <span className="material-symbols text-xl">check</span> : n}
+                  {done ? <span className="material-symbols text-xl">check</span> : index + 1}
                 </div>
-                {n < 7 && <div className={mergeClasses('w-0.5 grow', done ? 'bg-success' : 'bg-border')} />}
+                {index < STEPS.length - 1 && <div className={mergeClasses('w-0.5 grow', done ? 'bg-success' : 'bg-border')} />}
               </div>
               <section className="min-w-0 grow pb-4">
                 <h2>
@@ -632,47 +709,47 @@ export default function FreeLibraryClient() {
         })}
       </ol>
 
-      <TransfersSection run={run} busy={busy} formatSize={formatSize} formatTime={formatTime} />
-
-      <section aria-labelledby={`${fieldId}-module`} className="border-border flex flex-col gap-3 border-t pt-4">
-        <h2 id={`${fieldId}-module`} className="text-lg font-semibold">
-          {t('FreeLibraryModule')}
-        </h2>
-        <p>
-          {t('FreeLibraryModuleVersion', { version: state.module.version })}
-          {state.module.checked && <span className="text-foreground-muted"> {t('FreeLibraryChecked', { time: formatTime(state.module.checked) })}</span>}
-        </p>
-        {state.module.available && state.module.latest && (
-          <Note icon="new_releases" tone="text-info">
-            {t('FreeLibraryModuleNew', { version: state.module.latest })}
-            {(locale.startsWith('ru') ? state.module.notes?.ru : state.module.notes?.en) && (
-              <span className="text-foreground-muted block text-sm">{locale.startsWith('ru') ? state.module.notes?.ru : state.module.notes?.en}</span>
-            )}
-          </Note>
-        )}
-        {state.module.error && (
-          <Note icon="error" tone="text-error">
-            {errorText(`update_${state.module.error}`)}
-          </Note>
-        )}
-        <SwitchRow
-          label={t('FreeLibraryModuleAuto')}
-          help={t('FreeLibraryModuleAutoHelp')}
-          value={state.module.auto}
-          onChange={(auto) => run(() => send('module', { auto }))}
-        />
-        <div className="flex flex-wrap gap-3">
-          {state.module.available ? (
-            <Btn color="bg-success" loading={state.module.asked} disabled={busy} onClick={() => run(() => send('module', { action: 'install' }))}>
-              {t('FreeLibraryModuleUpdate')}
-            </Btn>
-          ) : (
-            <Btn loading={state.module.asked} disabled={busy} onClick={() => run(() => send('module', { action: 'check' }))}>
-              {t('FreeLibraryModuleCheck')}
-            </Btn>
+      <TransfersSection run={run} busy={busy} formatSize={formatSize} formatTime={formatTime} errorText={errorText} open={more} onToggle={() => setMore(!more)}>
+        <section ref={moduleRef} aria-labelledby={`${fieldId}-module`} className="border-border flex flex-col gap-3 border-t pt-4">
+          <h2 id={`${fieldId}-module`} className="text-lg font-semibold">
+            {t('FreeLibraryModule')}
+          </h2>
+          <p>
+            {t('FreeLibraryModuleVersion', { version: state.module.version })}
+            {state.module.checked && <span className="text-foreground-muted"> {t('FreeLibraryChecked', { time: formatTime(state.module.checked) })}</span>}
+          </p>
+          {state.module.available && state.module.latest && (
+            <Note icon="new_releases" tone="text-info">
+              {t('FreeLibraryModuleNew', { version: state.module.latest })}
+              {(locale.startsWith('ru') ? state.module.notes?.ru : state.module.notes?.en) && (
+                <span className="text-foreground-muted block text-sm">{locale.startsWith('ru') ? state.module.notes?.ru : state.module.notes?.en}</span>
+              )}
+            </Note>
           )}
-        </div>
-      </section>
+          {state.module.error && (
+            <Note icon="error" tone="text-error">
+              {errorText(`update_${state.module.error}`)}
+            </Note>
+          )}
+          <SwitchRow
+            label={t('FreeLibraryModuleAuto')}
+            help={t('FreeLibraryModuleAutoHelp')}
+            value={state.module.auto}
+            onChange={(auto) => run(() => send('module', { auto }))}
+          />
+          <div className="flex flex-wrap gap-3">
+            {state.module.available ? (
+              <Btn color="bg-success" loading={state.module.asked} disabled={busy} onClick={() => run(() => send('module', { action: 'install' }))}>
+                {t('FreeLibraryModuleUpdate')}
+              </Btn>
+            ) : (
+              <Btn loading={state.module.asked} disabled={busy} onClick={() => run(() => send('module', { action: 'check' }))}>
+                {t('FreeLibraryModuleCheck')}
+              </Btn>
+            )}
+          </div>
+        </section>
+      </TransfersSection>
 
       {confirm && (
         <ConfirmDialog
@@ -702,13 +779,36 @@ export default function FreeLibraryClient() {
   )
 }
 
-function Next({ onClick, disabled, busy, label }: { onClick: () => void; disabled?: boolean; busy?: boolean; label?: string }) {
+interface NextProps {
+  onClick: () => void
+  disabled?: boolean
+  busy?: boolean
+  label?: string
+  /** What is missing or wrong. The button does not work until it is put right, and says why. */
+  problems?: string[]
+  /** The module is at work: the button will be back by itself. */
+  waits?: boolean
+}
+
+function Next({ onClick, disabled, busy, label, problems = [], waits }: NextProps) {
   const t = useTypeSafeTranslations()
   return (
-    <div>
-      <Btn color="bg-success" onClick={onClick} disabled={disabled} loading={busy}>
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <Btn color="bg-success" onClick={onClick} disabled={disabled || waits || problems.length > 0} loading={busy}>
         {label ?? t('FreeLibraryNext')}
       </Btn>
+      <div className="flex min-w-0 flex-1 basis-64 flex-col gap-1">
+        {problems.map((problem) => (
+          <Note key={problem} icon="cancel" tone="text-error">
+            {problem}
+          </Note>
+        ))}
+        {waits && !problems.length && (
+          <Note icon="hourglass_top" tone="text-foreground-muted">
+            {t('FreeLibraryWaits')}
+          </Note>
+        )}
+      </div>
     </div>
   )
 }

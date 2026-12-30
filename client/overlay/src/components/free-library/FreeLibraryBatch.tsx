@@ -10,9 +10,10 @@ import { useClickOutside } from '@/hooks/useClickOutside'
 import { useTypeSafeTranslations } from '@/hooks/useTypeSafeTranslations'
 import type { SelectedMediaItem } from '@/lib/selectedMediaItem'
 import { autoUpdate, offset, shift, useFloating } from '@floating-ui/react-dom'
+import Link from 'next/link'
 import { type RefObject, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { useDownloading, useFreeLibrary } from './activity'
+import { useCancelable, useDownloading, useFreeLibrary } from './activity'
 import type { HideKind } from './api'
 import { useCards } from './cards'
 import { useBookCommands, useSize } from './useBookCommands'
@@ -27,7 +28,8 @@ export function useFreeLibraryBatch(selectedItems: readonly SelectedMediaItem[],
   const ids = useMemo(() => (library ? selectedItems.filter((item) => !item.episodeId).map((item) => item.libraryItemId) : NOTHING), [library, selectedItems])
   const cards = useCards(ids)
   const downloading = useDownloading(ids)
-  const { load, remove, hide, question } = useBookCommands(libraryId)
+  const cancelable = useCancelable(ids)
+  const { load, cancel, remove, hide, question } = useBookCommands(libraryId)
   const [busy, setBusy] = useState(false)
   const [confirmState, setConfirmState] = useState<ConfirmState | null>(null)
 
@@ -55,11 +57,13 @@ export function useFreeLibraryBatch(selectedItems: readonly SelectedMediaItem[],
           void run(remove(here.map(({ id }) => id)))
         }
       }),
-    hide: (kinds: HideKind[]) =>
+    cancel: () => run(cancel(cancelable.split(','))),
+    hide: (kinds: HideKind[], common?: boolean[]) =>
       run(
         hide(
           cards.map(({ id }) => id),
-          kinds
+          kinds,
+          common
         )
       )
   }
@@ -79,12 +83,14 @@ export function useFreeLibraryBatch(selectedItems: readonly SelectedMediaItem[],
     }
     if (library.can_download && away.length)
       menuItems.push({ text: t('FreeLibraryLoadMany', { count: away.length, size: sum(away) }), action: 'free-library-load' })
+    if (cancelable) menuItems.push({ text: t('FreeLibraryCancel'), action: 'free-library-cancel' })
     if (library.can_remove && here.length)
       menuItems.push({ text: t('FreeLibraryRemoveMany', { count: here.length, size: sum(here) }), action: 'free-library-remove' })
   }
   /** true: it was a command of the module */
   const handleMenu = (action: string) => {
     if (action === 'free-library-load') void handlers.load()
+    else if (action === 'free-library-cancel') void handlers.cancel()
     else if (action === 'free-library-remove') handlers.remove()
     else if (action === 'free-library-hide-book') void handlers.hide(['book'])
     else if (action === 'free-library-hide-author') void handlers.hide(['author'])
@@ -99,6 +105,7 @@ export function useFreeLibraryBatch(selectedItems: readonly SelectedMediaItem[],
     removeText: here.length ? t('FreeLibraryRemoveMany', { count: here.length, size: sum(here) }) : t('FreeLibraryNothingLoaded'),
     canLoad: away.length > 0,
     canRemove: here.length > 0,
+    canCancel: !!cancelable,
     busy,
     confirmState,
     closeConfirm: () => setConfirmState(null),
@@ -113,19 +120,24 @@ type Batch = ReturnType<typeof useFreeLibraryBatch>
 function StopListForm({
   count,
   busy,
+  admin,
   anchor,
   onHide,
   onClose
 }: {
   count: number
   busy: boolean
+  admin: boolean
   anchor: RefObject<HTMLButtonElement | null>
   onHide: Batch['hide']
   onClose: () => void
 }) {
   const t = useTypeSafeTranslations()
   const [author, setAuthor] = useState(false)
-  const [book, setBook] = useState(true)
+  const [book, setBook] = useState(false)
+  const [mine, setMine] = useState(true)
+  const [common, setCommon] = useState(false)
+  const lists = [...(mine ? [false] : []), ...(common ? [true] : [])]
   const ref = useRef<HTMLFormElement>(null)
   const { refs, floatingStyles } = useFloating({
     placement: 'bottom',
@@ -158,19 +170,31 @@ function StopListForm({
       onSubmit={(event) => {
         event.preventDefault()
         const kinds: HideKind[] = [...(author ? (['author'] as const) : []), ...(book ? (['book'] as const) : [])]
-        if (kinds.length) void onHide(kinds).then((done) => done && onClose())
+        if (kinds.length && lists.length) void onHide(kinds, lists).then((done) => done && onClose())
       }}
       className="bg-primary border-border z-80 flex w-72 flex-col gap-3 rounded-md border p-4 shadow-lg"
     >
       <p className="font-semibold">{t('FreeLibraryAddToStopList')}</p>
       <Checkbox label={t('FreeLibraryAuthor', { count })} value={author} onChange={setAuthor} />
       <Checkbox label={t('FreeLibraryBook', { count })} value={book} onChange={setBook} />
-      <p className="text-foreground-muted text-sm">{t('FreeLibraryStopHelp')}</p>
+      {admin && (
+        <fieldset className="border-border flex flex-col gap-3 border-t pt-3">
+          <legend className="sr-only">{t('FreeLibraryHideFrom')}</legend>
+          <Checkbox label={t('FreeLibraryFromMe')} value={mine} onChange={setMine} />
+          <Checkbox label={t('FreeLibraryFromAll')} value={common} onChange={setCommon} />
+        </fieldset>
+      )}
+      <p className="text-foreground-muted text-sm">
+        {t(common ? 'FreeLibraryStopHelpAll' : 'FreeLibraryStopHelp')}{' '}
+        <Link href="/account/free-library" className="text-foreground underline">
+          {t('FreeLibraryStopsOpen')}
+        </Link>
+      </p>
       <Btn
         type="submit"
         size="small"
         color="bg-success text-success-foreground"
-        disabled={busy || (!author && !book)}
+        disabled={busy || (!author && !book) || !lists.length}
         loading={busy}
         className="min-h-9 self-end"
       >
@@ -205,11 +229,18 @@ export function FreeLibraryBatchButtons({ batch, disabled }: { batch: Batch; dis
           </IconBtn>
         </Tooltip>
       )}
-      {asking && <StopListForm count={batch.count} busy={busy} anchor={button} onHide={batch.hide} onClose={() => setAsking(false)} />}
+      {asking && <StopListForm count={batch.count} busy={busy} admin={library.admin} anchor={button} onHide={batch.hide} onClose={() => setAsking(false)} />}
       {library.can_download && (
         <Tooltip text={batch.loadText} position="bottom" className="hidden md:inline-flex">
           <IconBtn size="small" ariaLabel={batch.loadText} disabled={off || !batch.canLoad} onClick={() => void batch.load()}>
             cloud_download
+          </IconBtn>
+        </Tooltip>
+      )}
+      {batch.canCancel && (
+        <Tooltip text={t('FreeLibraryCancel')} position="bottom" className="hidden md:inline-flex">
+          <IconBtn size="small" ariaLabel={t('FreeLibraryCancel')} disabled={off} onClick={() => void batch.cancel()}>
+            cancel
           </IconBtn>
         </Tooltip>
       )}

@@ -7,3 +7,4 @@ rel/
 server/VERSION
 __pycache__/
 *.log
+server/NOTES.json

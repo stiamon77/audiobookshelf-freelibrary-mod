@@ -1,6 +1,6 @@
 {
-  "0.7.2": {
-    "en": "The line with versions shows the version of the module and, when Audiobookshelf offers an update, whether the module is ready for it. The folder chooser opens in a window. Removing the module deletes the API key it created. The step with the folder says that the folder must be empty.",
-    "ru": "Внизу меню видна версия модуля, а когда Audiobookshelf предлагает обновление, ещё и готов ли для него модуль. Выбор папки открывается в окне. При удалении модуля удаляется и созданный им ключ API. В шаге с папкой написано, что она обязательно должна быть пустой."
+  "0.7.3": {
+    "en": "The library is created at the last step, when everything is decided. A wrong folder is noticed at once. Up to 50 books are downloaded together, and a download can be canceled. The monitor shows what is downloaded, queued and shared in one list. Ratings of the book and of the recording are shown separately. Stop lists are in the menu of the user.",
+    "ru": "Библиотека создаётся последним шагом, когда всё выбрано. Неподходящая папка видна сразу. Качается до 50 книг одновременно, загрузку можно отменить. Мониторинг показывает одним списком, что скачивается, ждёт и раздаётся. Оценки книги и озвучки показаны отдельно. Стоп-лист есть в меню пользователя."
   }
 }
