@@ -119,9 +119,9 @@ After the removal hidden books are visible again, and the API key made by the mo
 
 ## What works in the browser and in the phone app
 
-The phone app asks Audiobookshelf directly, so it does not get the new pages.
+The official phone app asks Audiobookshelf directly, so it does not get the new pages. A separate Android app does, **Free Library for Audiobookshelf**: the official app with our changes from `mobile/`. The `.apk` is among the [releases](https://github.com/stiamon77/audiobookshelf-freelibrary-mod/releases) tagged `app-v…`. So far it has the page of a book: ratings, download to the server, other recordings, the stop list, nested series. The settings of the module stay in the browser.
 
-| | Browser | Phone app |
+| | Browser | Official phone app |
 |---|---|---|
 | Library, cards, listening, download when you press Play | yes | yes |
 | Stop lists | yes | hides books; edit in the browser |
@@ -134,6 +134,7 @@ The phone app asks Audiobookshelf directly, so it does not get the new pages.
 
 - `server/` is a small service on 127.0.0.1:13379. It runs as the `audiobookshelf` user, talks to the server through its API and never opens `absdatabase.sqlite`. Its own data is in `/var/lib/abs-free-library`.
 - `client/` holds the pages. Audiobookshelf has no plugins, so they are built into a copy of the official web client of exactly the same release. The stock client stays in place.
+- `mobile/` holds the changes that turn the official app into Free Library for Audiobookshelf, and its check on a virtual phone.
 - `system/` holds the systemd units and the updater.
 - A stop list is a tag on the hidden books which the listener is not allowed to see. If the owner of the API key hides something, the module creates a service user `free-library`, so that it still sees all books itself.
 

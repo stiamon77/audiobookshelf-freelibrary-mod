@@ -15,6 +15,7 @@ import os
 import re
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -220,6 +221,18 @@ css = re.findall(r'href="([^"]+\.css[^"]*)"', call('GET', '/settings/free-librar
 ok('styles load', bool(css) and bool(web.open(urllib.parse.urljoin(base, css[0])).read()))
 page('choice', sel)
 job()
+
+# the phone app has a token instead of cookies
+def app(path):
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(urllib.request.Request(base + '/internal-api/free-library/' + path, headers={'Authorization': 'Bearer ' + token})) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as x:
+        return {'ok': False, 'status': x.code}
+
+
+ok('the phone app is answered', app('my/active').get('data', {}).get('library_id') == s['library_id'])
+ok('and gets no settings', not app('state')['ok'], app('state'))
 
 # a book of one's own, sent through the usual form
 media = call('GET', f"/api/items/{items()['Second check book']['id']}?expanded=1", token=token)

@@ -1,6 +1,6 @@
 {
-  "0.11.1": {
-    "en": "Ratings, stop lists and the choice of a recording now work for books of your own in this library. A book the catalog already has gets your recording as one more voice. Such books are still not shared, and the module does not delete their files.",
-    "ru": "Оценки, стоп-листы и выбор озвучки теперь работают и для своих книг в этой библиотеке. Если такая книга уже есть в базе, ваша запись станет ещё одной её озвучкой. Другим серверам свои книги по-прежнему не раздаются, файлы их модуль не удаляет."
+  "0.11.2": {
+    "en": "The module now answers the Android app Free Library for Audiobookshelf. The app is on the page of releases on GitHub.",
+    "ru": "Модуль теперь работает с приложением для Android Free Library for Audiobookshelf. Приложение лежит на GitHub, на странице выпусков."
   }
 }

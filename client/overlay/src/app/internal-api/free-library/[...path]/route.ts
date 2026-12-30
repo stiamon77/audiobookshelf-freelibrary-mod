@@ -24,12 +24,32 @@ async function forward(request: NextRequest, path: string[], init?: RequestInit)
   }
 }
 
+/** The phone app has no cookies, it sends the listener's own token. It gets what a listener may do, never the settings. */
+const isApp = (request: NextRequest, path: string[]) => path[0] === 'my' && !!request.headers.get('authorization')?.startsWith('Bearer ')
+
+async function forwardApp(request: NextRequest, path: string[], body?: string): Promise<NextResponse> {
+  try {
+    const upstream = await fetch(`${MODULE_URL}/${path.map(encodeURIComponent).join('/')}${request.nextUrl.search}`, {
+      method: request.method,
+      headers: { 'Content-Type': 'application/json', Authorization: request.headers.get('authorization')! },
+      body,
+      cache: 'no-store'
+    })
+    return NextResponse.json(await upstream.json(), { status: upstream.status })
+  } catch (error) {
+    console.error('[FreeLibrary] module is not answering:', error instanceof Error ? error.message : error)
+    return NextResponse.json({ ok: false, error: 'module_down', params: {} }, { status: 502 })
+  }
+}
+
 export async function GET(request: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
-  return forward(request, (await params).path)
+  const { path } = await params
+  return isApp(request, path) ? forwardApp(request, path) : forward(request, path)
 }
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
   const { path } = await params
+  if (isApp(request, path)) return forwardApp(request, path, await request.text())
   const isUpload = path[0] === 'upload'
   const rejected = rejectCrossOriginRequest(request, { requireJson: !isUpload })
   if (rejected) return rejected
