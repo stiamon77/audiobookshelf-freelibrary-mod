@@ -78,7 +78,9 @@ jobs:
           sudo mkdir -p /audiobooks && sudo chown audiobookshelf: /audiobooks
           python3 ci/check.py http://127.0.0.1:13378/audiobookshelf /tmp/check.sqlite /audiobooks/check
           sudo abs-free-library status
+          sudo systemctl start --no-block abs-free-library-update.service # the removal has to cope with a check under way
           sudo abs-free-library uninstall
+          test ! -e /opt/abs-free-library
           curl -fsS --retry 20 --retry-connrefused --retry-delay 2 -o /dev/null http://127.0.0.1:13378/audiobookshelf/login
           python3 ci/check.py http://127.0.0.1:13378/audiobookshelf removed
           sudo check/install.sh

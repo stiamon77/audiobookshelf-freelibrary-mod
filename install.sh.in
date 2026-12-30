@@ -59,12 +59,14 @@ remove() {
     KEYS=$(tool --forget-keys 2>/dev/null) || KEYS=left
   fi
   systemctl disable --now abs-free-library.service abs-free-library-update.timer abs-free-library-update.path 2>/dev/null || true
+  systemctl stop abs-free-library-update.service 2>/dev/null || true  # a check that is under way would write into the folder again
   for u in $UNITS; do rm -f "/etc/systemd/system/$u"; done
   rm -f "$DROP"
   rmdir --ignore-fail-on-non-empty "$(dirname "$DROP")" 2>/dev/null || true
-  rm -rf "$ROOT" /run/abs-free-library /var/lib/abs-free-library-update
   systemctl daemon-reload
-  systemctl restart audiobookshelf.service
+  # first the stock web client, then the files: Audiobookshelf runs from this folder until it restarts
+  systemctl restart audiobookshelf.service || say "Audiobookshelf did not restart, see: journalctl -u audiobookshelf" "Audiobookshelf не перезапустился, смотрите: journalctl -u audiobookshelf"
+  rm -rf "$ROOT" /run/abs-free-library /var/lib/abs-free-library-update
   rm -rf "$TMP"
 }
 
