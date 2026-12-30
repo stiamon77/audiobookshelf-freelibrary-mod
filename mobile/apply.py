@@ -106,18 +106,18 @@ change('components/home/BookshelfToolbar.vue',
 change('components/app/SideDrawer.vue',
        ("          text: this.$strings.ButtonUserStats,\n          to: '/stats'\n        })\n", "          text: this.$strings.ButtonUserStats,\n          to: '/stats'\n        })\n        if (this.$freeLibrary.state.library?.stops) items.push({ icon: 'visibility_off', text: this.$strings.FreeLibraryStopList, to: '/stop-list' })\n"),
        ("        if (newVal) this.registerListener()\n", "        if (newVal) this.$freeLibrary.library()\n        if (newVal) this.$freeLibrary.updateStatus()\n        if (newVal) this.registerListener()\n"),
-       ('        <div class="flex items-center">\n          <p class="text-xs">', '        <nuxt-link v-if="$freeLibrary.state.update && $freeLibrary.state.update.latest" to="/settings" class="flex items-center text-sm font-semibold py-3"><span class="material-symbols text-lg pr-2" aria-hidden="true">system_update</span>{{ $getString(\'FreeLibraryUpdateFound\', [$freeLibrary.state.update.latest]) }}</nuxt-link>\n        <div class="flex items-center">\n          <p class="text-xs">'))
+       ('        <div class="flex items-center">\n          <p class="text-xs">', '        <nuxt-link v-if="$freeLibrary.state.update && $freeLibrary.state.update.latest" to="/settings" class="flex items-center text-sm font-semibold py-3"><span class="material-symbols text-lg pr-2" aria-hidden="true">system_update</span>{{ $getString(\'FreeLibraryUpdateFound\', [$freeLibrary.state.update.latest]) }}</nuxt-link>\n        <nuxt-link v-if="user && $freeLibrary.state.module === \'old_module\'" to="/settings" class="flex items-center text-sm font-semibold py-3"><span class="material-symbols text-lg pr-2" aria-hidden="true">warning</span>{{ $strings.FreeLibraryModuleOldShort }}</nuxt-link>\n        <div class="flex items-center">\n          <p class="text-xs">'))
 change('layouts/default.vue', ("      this.$eventBus.$emit('abs-ui-ready')\n", "      this.$eventBus.$emit('abs-ui-ready')\n      this.$freeLibrary.watchUpdates(this.$router)\n"))
 change('pages/settings.vue', ('    <!-- Display settings -->\n', '    <free-library-app-update />\n\n    <!-- Display settings -->\n'))
 
 # ---------- name, links, icon ----------
 change('pages/connect.vue',
-       ('<h1 class="text-2xl">audiobookshelf</h1>', '<h1 class="text-2xl">Free Library</h1>\n        <p class="text-fg-muted">{{ $strings.FreeLibraryAppFor }}</p>'),
-       ('<p class="hidden absolute short:block top-1.5 left-12 p-2 text-xl">audiobookshelf</p>', '<p class="hidden absolute short:block top-1.5 left-12 p-2 text-xl">Free Library</p>'),
+       ('<h1 class="text-2xl">audiobookshelf</h1>', '<h1 class="text-2xl">Free Library</h1>\n        <p class="text-fg-muted">for Audiobookshelf</p>'),
+       ('<p class="hidden absolute short:block top-1.5 left-12 p-2 text-xl">audiobookshelf</p>', '<p class="hidden absolute short:block top-1.5 left-12 p-2 text-xl">Free Library for Audiobookshelf</p>'),
        ('https://github.com/advplyr/audiobookshelf-app', REPO, 2))
 change('pages/account.vue', ('https://github.com/advplyr/audiobookshelf-app', REPO, 2))
-change('components/app/SideDrawer.vue', ('{{ $config.version }}', 'Free Library {{ $config.freeLibraryVersion }} ({{ $config.version }})'))
-change('capacitor.config.json', ('"com.audiobookshelf.app"', f'"{APP_ID}"'), ('"audiobookshelf-app"', '"Free Library"'))
+change('components/app/SideDrawer.vue', ('{{ $config.version }}', 'Free Library<br />for Audiobookshelf<br />{{ $config.freeLibraryVersion }} ({{ $config.version }})'))
+change('capacitor.config.json', ('"com.audiobookshelf.app"', f'"{APP_ID}"'), ('"audiobookshelf-app"', '"Free Library for Audiobookshelf"'))
 major, minor, patch = map(int, VERSION.split('.'))
 change('android/app/build.gradle',
        ('applicationId "com.audiobookshelf.app"', f'applicationId "{APP_ID}"'),
@@ -125,7 +125,7 @@ change('android/app/build.gradle',
        ('versionCode 122', f"versionCode((project.findProperty('flCode') ?: {major * 10000 + minor * 100 + patch}) as Integer)"),
        ('versionName "0.14.3-beta"', f"versionName((project.findProperty('flName') ?: '{VERSION}') as String)\n    // where the app looks for its updates; the check of a release puts its own server here\n    resValue 'string', 'free_library_repository', (project.findProperty('flRepository') ?: 'https://api.github.com/repos/stiamon77/audiobookshelf-freelibrary-mod') as String"))
 change('android/app/src/main/res/values/strings.xml',
-       ('<string name="app_name">Audiobookshelf</string>', '<string name="app_name">Free Library</string>'),
+       ('<string name="app_name">Audiobookshelf</string>', '<string name="app_name">Free Library for Audiobookshelf</string>'),
        ('<string name="title_activity_main">Audiobookshelf</string>', '<string name="title_activity_main">Free Library</string>'))
 change('android/app/src/main/java/com/audiobookshelf/app/MainActivity.kt',
        ('import com.audiobookshelf.app.plugins.AbsLogger\n', 'import com.audiobookshelf.app.plugins.AbsLogger\nimport com.audiobookshelf.app.plugins.FreeLibraryUpdater\n'),

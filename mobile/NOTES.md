@@ -1,4 +1,4 @@
-**New:** the shelves, series and authors now show what the module shows in a browser. One card for a book however many recordings it has, with a microphone and their number; a cloud on what is not downloaded; ratings and sorting by them; nested series; the average rating of a series and an author. Your stop list is in the menu: look, bring back, find and hide. The app updates itself, and the settings have "Check for an update".
+**New:** the shelves, series and authors now show what the module shows in a browser. One card for a book however many recordings it has, with a microphone and their number; a cloud on what is not downloaded; ratings and sorting by them; nested series; the average rating of a series and an author. Your stop list is in the menu: look, bring back, find and hide. The app updates itself, and the settings have "Check for an update". It says when the module on the server is missing or too old, and such a module no longer signs you out. A new icon.
 
 ## About the app
 
@@ -8,7 +8,7 @@ Install: download the `.apk` on the phone and open it. Android asks once for the
 
 ---
 
-**Новое:** полки, серии и авторы теперь показывают то же, что модуль в браузере. Одна карточка на книгу, сколько бы ни было озвучек, с микрофоном и их числом; облачко на незагруженных; оценки и сортировка по ним; вложенные серии; средняя оценка серии и автора. Ваш стоп-лист есть в меню: посмотреть, вернуть, найти и скрыть. Приложение обновляется само, а в настройках есть «Проверить обновление».
+**Новое:** полки, серии и авторы теперь показывают то же, что модуль в браузере. Одна карточка на книгу, сколько бы ни было озвучек, с микрофоном и их числом; облачко на незагруженных; оценки и сортировка по ним; вложенные серии; средняя оценка серии и автора. Ваш стоп-лист есть в меню: посмотреть, вернуть, найти и скрыть. Приложение обновляется само, а в настройках есть «Проверить обновление». Оно говорит, если модуля на сервере нет или он устарел, и такой модуль больше не сбрасывает вход. Новый значок.
 
 ## О приложении
 

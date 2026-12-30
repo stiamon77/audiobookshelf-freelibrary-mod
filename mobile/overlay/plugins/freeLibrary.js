@@ -1,5 +1,5 @@
 import Vue from 'vue'
-import { registerPlugin } from '@capacitor/core'
+import { CapacitorHttp, registerPlugin } from '@capacitor/core'
 
 const FRESH_MS = 30_000
 const CARDS_MS = 120_000
@@ -8,8 +8,27 @@ const LISTS = /^\/api\/libraries\/([\w-]+)\/(items|series|authors|personalized|s
 
 /** Commands of the Free Library module. They go through the web server of Audiobookshelf with the listener's own token. */
 export default function ({ app, store }) {
+  /**
+   * Not through $nativeHttp: it takes every 401 for the end of the session and signs the listener out,
+   * but a module older than 0.11.2 answers 401 to any app.
+   */
+  const send = (method, path, data) =>
+    CapacitorHttp.request({
+      method,
+      url: `${store.state.user.serverConnectionConfig?.address}/internal-api/free-library/my/${path}`,
+      data,
+      headers: { Authorization: `Bearer ${store.getters['user/getToken']}`, ...(data && { 'Content-Type': 'application/json' }) },
+      connectTimeout: 8000,
+      readTimeout: 60000
+    })
   const ask = async (method, path, body) => {
-    const answer = await app.$nativeHttp.request(method, `/internal-api/free-library/my/${path}`, body, { connectTimeout: 8000, readTimeout: 60000 })
+    let result = await send(method, path, body)
+    if (result.status === 401) {
+      await app.$nativeHttp.get('/api/me') // gets a new token if this one has run out
+      result = await send(method, path, body)
+      if (result.status === 401) throw new Error('old_module')
+    }
+    const answer = result.data
     if (answer?.ok !== true) throw new Error(answer?.error || 'no_module')
     return answer.data
   }
@@ -23,7 +42,7 @@ export default function ({ app, store }) {
   const asked = {}
 
   /** What the cards on the screen show. It is watched by them. */
-  const state = Vue.observable({ library: null, cards: {}, loading: {}, nested: false, update: null })
+  const state = Vue.observable({ library: null, cards: {}, loading: {}, nested: false, update: null, module: null })
 
   const forget = () => {
     Object.keys(asked).forEach((id) => delete asked[id])
@@ -83,7 +102,13 @@ export default function ({ app, store }) {
     updater: registerPlugin('FreeLibraryUpdater'),
     /** A tap on the notification "new version" opens the settings; `router` comes when the app is ready. */
     async watchUpdates(router) {
-      const settings = () => router.push('/settings')
+      // at the start of the app its own way to the shelves may come after ours and win
+      const settings = async () => {
+        for (let i = 0; i < 5 && router.currentRoute.path !== '/settings'; i++) {
+          router.push('/settings')
+          await new Promise((resolve) => setTimeout(resolve, 3000))
+        }
+      }
       const status = await this.updateStatus()
       if (!status) return // not Android
       this.updater.addListener('open', settings)
@@ -131,7 +156,12 @@ export default function ({ app, store }) {
       const server = store.getters['user/getServerConnectionConfigId']
       if (!server) return null
       if (kept.server === server && Date.now() - kept.at < FRESH_MS) return kept.library
-      const library = await ask('GET', 'active').catch(() => null)
+      let module = 'ok'
+      const library = await ask('GET', 'active').catch((error) => {
+        module = ['old_module', 'no_module'].includes(error.message) ? error.message : null // null: no answer at all
+        return null
+      })
+      state.module = module
       if (kept.server !== server) {
         forget()
         state.cards = {}

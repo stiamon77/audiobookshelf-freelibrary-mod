@@ -39,7 +39,6 @@
   "FreeLibraryStop": "Скрыть",
   "FreeLibraryHidden": "Скрыто. Вернуть можно в меню, в разделе «Стоп-лист».",
   "FreeLibraryFailed": "Не получилось. Попробуйте ещё раз.",
-  "FreeLibraryAppFor": "для Audiobookshelf",
   "FreeLibraryCardLoading": "Скачивается {0} %",
   "FreeLibrarySubseries": "Серий внутри: {0}",
   "FreeLibraryServerBook": "Книга, на этом сервере",
@@ -68,7 +67,6 @@
   "FreeLibraryKind_narrators": "Чтецы",
   "FreeLibraryKind_genres": "Жанры",
   "FreeLibraryNothingToSave": "Файлов этих книг ещё нет на сервере, скачивать нечего.",
-  "FreeLibraryApp": "Приложение Free Library",
   "FreeLibraryAppVersion": "Версия {0}",
   "FreeLibraryUpdateCheck": "Проверить обновление",
   "FreeLibraryUpdateChecking": "Проверяю…",
@@ -86,5 +84,9 @@
   "FreeLibraryUpdateError_offline": "Не удалось связаться с GitHub. Попробуйте позже.",
   "FreeLibraryUpdateError_file": "Файл скачался с ошибкой. Попробуйте ещё раз.",
   "FreeLibraryUpdateError_space": "На телефоне не хватает места.",
-  "FreeLibraryUpdateError_install": "Android не установил обновление. Попробуйте ещё раз."
+  "FreeLibraryUpdateError_install": "Android не установил обновление. Попробуйте ещё раз.",
+  "FreeLibraryModuleOk": "Модуль на сервере работает.",
+  "FreeLibraryModuleOld": "Модуль на сервере устарел и не отвечает приложению. Нужна версия 0.11.2 или новее: откройте сервер в браузере, «Настройки», «Free Library», «Проверить обновления».",
+  "FreeLibraryModuleOldShort": "Обновите модуль на сервере",
+  "FreeLibraryModuleNone": "На этом сервере нет модуля Free Library, поэтому приложение работает как обычное Audiobookshelf."
 }

@@ -1,6 +1,8 @@
 <template>
-  <section v-if="status" class="mb-10">
-    <p class="uppercase text-xs font-semibold text-fg-muted mb-2">{{ $strings.FreeLibraryApp }}</p>
+  <section class="mb-10">
+    <p class="text-xs font-semibold text-fg-muted mb-2">Free Library for Audiobookshelf</p>
+    <p v-if="module" class="text-sm pb-3" :class="$freeLibrary.state.module === 'old_module' ? 'font-semibold' : 'text-fg/80'">{{ module }}</p>
+    <template v-if="status">
     <p>{{ $getString('FreeLibraryAppVersion', [status.version]) }}</p>
     <p role="status" class="text-sm pt-1" :class="status.error || status.latest ? 'font-semibold' : 'text-fg/80'">{{ text }}</p>
     <p v-if="status.latest && notes" class="text-sm pt-2 whitespace-pre-line">{{ notes }}</p>
@@ -17,6 +19,7 @@
       <span class="w-10 shrink-0 flex justify-center"><ui-toggle-switch :value="status.auto" class="pointer-events-none" /></span>
       <span class="pl-4"><span class="block">{{ $strings.FreeLibraryUpdateAuto }}</span><span class="block text-sm text-fg/80">{{ status.quiet ? $strings.FreeLibraryUpdateAutoHelp : $strings.FreeLibraryUpdateAutoOld }}</span></span>
     </button>
+    </template>
   </section>
 </template>
 
@@ -29,6 +32,11 @@ export default {
   computed: {
     status() {
       return this.$freeLibrary.state.update
+    },
+    /** Does the server have the module, and is it new enough? */
+    module() {
+      if (!this.$store.state.user.user) return ''
+      return { ok: this.$strings.FreeLibraryModuleOk, old_module: this.$strings.FreeLibraryModuleOld, no_module: this.$strings.FreeLibraryModuleNone }[this.$freeLibrary.state.module] || ''
     },
     percent() {
       return this.busy === 'install' && this.status.progress >= 0 && this.status.progress < 100 ? this.status.progress : null
@@ -90,6 +98,7 @@ export default {
     }
   },
   async mounted() {
+    this.$freeLibrary.library()
     await this.$freeLibrary.updateStatus()
     document.addEventListener('visibilitychange', this.shown)
     if (this.status) this.listener = await this.$freeLibrary.updater.addListener('update', (status) => {
