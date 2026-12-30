@@ -13,8 +13,6 @@
   "FreeLibraryCardStub": "Файлы ещё не на сервере",
   "FreeLibraryVoicesCount": "Озвучек: {0}",
   "FreeLibraryCommunityShort": "Сообщество",
-  "FreeLibraryMineBook": "Моя: книга",
-  "FreeLibraryMineVoice": "Моя: озвучка",
   "FreeLibraryMyBook": "Моя оценка книги",
   "FreeLibraryMyVoice": "Моя оценка озвучки",
   "FreeLibraryOfTen": "{0} из 10",
@@ -88,5 +86,6 @@
   "FreeLibraryModuleOk": "Модуль на сервере работает.",
   "FreeLibraryModuleOld": "Модуль на сервере устарел и не отвечает приложению. Нужна версия 0.11.2 или новее: откройте сервер в браузере, «Настройки», «Free Library», «Проверить обновления».",
   "FreeLibraryModuleOldShort": "Обновите модуль на сервере",
-  "FreeLibraryModuleNone": "На этом сервере нет модуля Free Library, поэтому приложение работает как обычное Audiobookshelf."
+  "FreeLibraryModuleNone": "На этом сервере нет модуля Free Library, поэтому приложение работает как обычное Audiobookshelf.",
+  "FreeLibraryMine": "Моя оценка"
 }

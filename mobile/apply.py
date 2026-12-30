@@ -72,17 +72,18 @@ change('pages/item/_id/index.vue',
        ('      if (this.isPodcast || this.hasLocal) return false\n', '      if (this.isPodcast || this.hasLocal || this.flStub) return false\n'))
 
 # ---------- shelves ----------
-MARKS = '<free-library-card-marks v-if="libraryItemId && !recentEpisode && !isLocal" :items="collapsedSeries ? libraryItemIdsInSeries : [libraryItemId]" :library-id="libraryId" :series="!!collapsedSeries" :sort="orderBy || \'\'"'
+MARKS = '<free-library-card-marks v-if="libraryItemId && !recentEpisode && !isLocal" :items="collapsedSeries ? libraryItemIdsInSeries : [libraryItemId]" :library-id="libraryId" :series="!!collapsedSeries"'
 change('components/bookshelf/LazyBookshelf.vue',
        ('await this.$nativeHttp.get(`/api/libraries/${this.currentLibraryId}/${entityPath}${fullQueryString}`)', 'await this.$freeLibrary.get(`/api/libraries/${this.currentLibraryId}/${entityPath}${fullQueryString}`)'))
 change('pages/bookshelf/index.vue', ('await this.$nativeHttp.get(`/api/libraries/${this.currentLibraryId}/personalized', 'await this.$freeLibrary.get(`/api/libraries/${this.currentLibraryId}/personalized'))
 change('pages/bookshelf/authors.vue', ('await this.$nativeHttp\n', 'await this.$freeLibrary\n'))
 change('pages/search.vue', ('await this.$nativeHttp.get(`/api/libraries/${this.currentLibraryId}/search?q=${value}`)', 'await this.$freeLibrary.get(`/api/libraries/${this.currentLibraryId}/search?q=${encodeURIComponent(value)}`)'))
-change('components/cards/LazyBookCard.vue', ('    <!-- Downloaded icon -->\n', '    ' + MARKS + ' :size="sizeMultiplier" />\n\n    <!-- Downloaded icon -->\n'))
+# before the bar of progress, so that it lies over the line of ratings
+change('components/cards/LazyBookCard.vue', ('    <!-- No progress shown for collapsed series in library -->\n', '    ' + MARKS + ' :size="sizeMultiplier" :width="width" />\n\n    <!-- No progress shown for collapsed series in library -->\n'))
 change('components/cards/LazyListBookCard.vue',
-       ('        <p v-if="numEpisodesIncomplete" class="truncate', '        ' + MARKS + ' inline />\n\n        <p v-if="numEpisodesIncomplete" class="truncate'))
+       ('        <p v-if="numEpisodesIncomplete" class="truncate', '        ' + MARKS + ' :width="width - coverWidth - 60" inline />\n\n        <p v-if="numEpisodesIncomplete" class="truncate'))
 change('components/cards/LazySeriesCard.vue',
-       ('    <div v-if="seriesPercentInProgress > 0"', '    <free-library-card-marks v-if="series" :items="books.map((book) => book.id)" :library-id="currentLibraryId" series :subseries="series.subseries || 0" :size="Math.min(1, sizeMultiplier)" />\n\n    <div v-if="seriesPercentInProgress > 0"'))
+       ('    <div v-if="seriesPercentInProgress > 0"', '    <free-library-card-marks v-if="series" :items="books.map((book) => book.id)" :library-id="currentLibraryId" series :subseries="series.subseries || 0" :size="Math.min(1, sizeMultiplier)" :width="width" />\n\n    <div v-if="seriesPercentInProgress > 0"'))
 change('components/cards/AuthorCard.vue',
        ('{{ numBooks }} {{ $strings.LabelBooks }}</p>\n', '{{ numBooks }} {{ $strings.LabelBooks }}</p>\n        <free-library-author-mark :name="name" :library-id="_author.libraryId || $store.state.libraries.currentLibraryId" :size="sizeMultiplier" />\n'))
 change('components/modals/OrderModal.vue',

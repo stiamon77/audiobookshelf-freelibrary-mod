@@ -1,33 +1,38 @@
 <template>
-  <div v-if="shown" class="pointer-events-none" :class="inline ? 'flex items-center' : 'absolute inset-x-0 bottom-0 z-20'" :style="{ fontSize: `${inline ? 0.8 : Math.max(0.7, 0.85 * size)}rem` }">
-    <div v-if="percent !== null && !inline" class="bg-black/80 text-white text-center" style="padding: 0.3em 0.5em 0.6em">
+  <div v-if="shown" class="pointer-events-none" :class="inline ? 'flex items-center' : 'absolute inset-0 z-10'" :style="{ fontSize: `${font}px`, gap: '0.5em' }">
+    <!-- the upper left corner: is it on the server, how many recordings; the right one belongs to Audiobookshelf -->
+    <div class="flex" :class="inline ? '' : 'absolute left-0 top-0'" :style="{ gap: inline ? '0.5em' : '0.25em', padding: inline ? 0 : '0.4em', fontSize: inline ? null : `${pillFont}px` }">
+      <span v-if="card && card.audio !== null" role="img" :aria-label="card.audio ? $strings.FreeLibraryCardAudio : $strings.FreeLibraryCardStub" :class="[pill, card.audio ? 'text-green-400' : '']">
+        <span class="material-symbols" :class="card.audio ? 'fill' : ''" style="font-size: 1.15em; line-height: 1" aria-hidden="true">{{ card.audio ? 'cloud_done' : 'cloud_off' }}</span>
+      </span>
+      <span v-if="card && card.voices > 1" role="img" :aria-label="$getString('FreeLibraryVoicesCount', [card.voices])" :class="pill">
+        <span class="material-symbols fill" style="font-size: 1.1em; line-height: 1" aria-hidden="true">mic</span>{{ card.voices }}
+      </span>
+      <span v-if="subseries" role="img" :aria-label="$getString('FreeLibrarySubseries', [subseries])" :class="pill">
+        <span class="material-symbols" style="font-size: 1.15em; line-height: 1" aria-hidden="true">account_tree</span><span class="pl-0.5">{{ subseries }}</span>
+      </span>
+    </div>
+
+    <!-- below: what is being downloaded, or the ratings in a line -->
+    <div v-if="percent !== null && !inline" class="absolute bg-black/70 text-white text-center" style="left: 0.35em; right: 0.35em; bottom: 0.55em; border-radius: 0.8em; padding: 0.25em 0.7em 0.45em">
       <p class="truncate leading-tight">{{ percent < 0 ? $strings.FreeLibraryCardQueued : $getString('FreeLibraryCardLoading', [percent]) }}</p>
       <div class="rounded-full bg-white/30 overflow-hidden" style="height: 0.3em; margin-top: 0.25em"><div class="h-full bg-success" :style="{ width: Math.max(0, percent) + '%' }" /></div>
     </div>
-    <div v-else class="flex items-end justify-between" :class="inline ? '' : 'flex-wrap-reverse'" :style="inline ? { gap: '0.5em' } : { gap: '0.25em', padding: '0.4em 0.35em 0.55em' }">
-      <div class="flex" style="gap: 0.25em">
-        <span v-if="card && card.audio !== null" role="img" :aria-label="card.audio ? $strings.FreeLibraryCardAudio : $strings.FreeLibraryCardStub" :class="[pill, card.audio ? 'text-green-400' : '']">
-          <span class="material-symbols" :class="card.audio ? 'fill' : ''" style="font-size: 1.15em; line-height: 1" aria-hidden="true">{{ card.audio ? 'cloud_done' : 'cloud_off' }}</span>
+    <div v-else-if="marks.length" class="flex" :class="inline ? '' : 'absolute inset-x-0 bottom-0 justify-between'" :style="inline ? { gap: '0.5em' } : { padding: '0 0.35em 0.55em' }">
+      <span v-for="mark in marks" :key="mark.kind" role="img" :aria-label="`${mark.name}: ${$getString('FreeLibraryOfTen', [$freeLibrary.number(mark.value)])}`" :class="pill" class="whitespace-nowrap tabular-nums" style="gap: 0.1em">
+        <span class="material-symbols fill opacity-80" style="font-size: 1.2em; line-height: 1" aria-hidden="true">{{ mark.icon }}</span>
+        <span v-if="stars" class="relative block" style="font-size: 1.05em; line-height: 1" dir="ltr" aria-hidden="true">
+          <span class="material-symbols fill block opacity-30" style="font-size: inherit; line-height: 1">star</span>
+          <span class="absolute inset-y-0 left-0 overflow-hidden text-yellow-400" :style="{ width: `${10 + mark.value * 8}%` }"><span class="material-symbols fill block" style="font-size: inherit; line-height: 1">star</span></span>
         </span>
-        <span v-if="card && card.voices > 1" role="img" :aria-label="$getString('FreeLibraryVoicesCount', [card.voices])" :class="pill">
-          <span class="material-symbols fill" style="font-size: 1.1em; line-height: 1" aria-hidden="true">mic</span>{{ card.voices }}
-        </span>
-        <span v-if="subseries" role="img" :aria-label="$getString('FreeLibrarySubseries', [subseries])" :class="pill">
-          <span class="material-symbols" style="font-size: 1.15em; line-height: 1" aria-hidden="true">account_tree</span><span class="pl-0.5">{{ subseries }}</span>
-        </span>
-      </div>
-      <span v-if="mark" role="img" :aria-label="`${mark.name}: ${$getString('FreeLibraryOfTen', [$freeLibrary.number(mark.value)])}`" :class="pill" class="tabular-nums">
-        <span v-if="mark.icon" class="material-symbols fill opacity-80" style="font-size: 1.1em; line-height: 1" aria-hidden="true">{{ mark.icon }}</span>
-        <span class="material-symbols fill text-yellow-400" style="font-size: 1.1em; line-height: 1" aria-hidden="true">star</span>{{ $freeLibrary.number(mark.value) }}
+        {{ $freeLibrary.number(mark.value) }}
       </span>
     </div>
   </div>
 </template>
 
 <script>
-const PLACES = { community: 0, book: 1, voice: 2 }
-
-/** On the cover of a book or a series: are the files on the server, how many recordings there are, and a rating. */
+/** On the cover of a book or a series: are the files on the server, how many recordings there are, and the ratings, as in the browser. */
 export default {
   props: {
     items: { type: Array, default: () => [] }, // one book, or the books of a series
@@ -35,7 +40,8 @@ export default {
     series: Boolean,
     subseries: { type: Number, default: 0 },
     size: { type: Number, default: 1 },
-    sort: { type: String, default: '' },
+    /** The room for this, in pixels */
+    width: { type: Number, default: 160 },
     inline: Boolean
   },
   watch: {
@@ -51,7 +57,7 @@ export default {
       return this.$freeLibrary.state
     },
     shown() {
-      return this.$freeLibrary.isOurs(this.libraryId) && (this.card || this.mark || this.subseries || this.percent !== null)
+      return this.$freeLibrary.isOurs(this.libraryId) && (this.card || this.marks.length || this.subseries || this.percent !== null)
     },
     card() {
       return this.series ? null : this.state.cards[this.items[0]] || null
@@ -59,19 +65,34 @@ export default {
     percent() {
       return this.series ? null : this.state.loading[this.items[0]] ?? null
     },
-    /** The rating the shelf is sorted by; otherwise the community's, or this server's if there is none. */
-    mark() {
-      const by = this.sort.startsWith('freeLibrary.') ? this.sort.slice(12) : null
-      const names = { community: this.$strings.FreeLibraryCommunityShort, book: this.$strings.FreeLibraryServerBook, voice: this.$strings.FreeLibraryServerVoice }
-      const icons = { community: by ? 'groups' : '', book: 'person', voice: 'mic' }
-      for (const kind of by ? [by] : ['community', 'book']) {
-        const value = this.average(PLACES[kind])
-        if (value) return { value, name: names[kind], icon: icons[kind] }
-      }
-      return null
+    /** The community; the book and the recording as rated on this server. Only what is there. */
+    marks() {
+      return [
+        { kind: 'community', icon: 'groups', name: this.$strings.FreeLibraryCommunityShort },
+        { kind: 'book', icon: 'person', name: this.$strings.FreeLibraryServerBook },
+        { kind: 'voice', icon: 'mic', name: this.$strings.FreeLibraryServerVoice }
+      ]
+        .map((mark, place) => ({ ...mark, value: this.average(place) }))
+        .filter((mark) => mark.value)
+    },
+    pillFont() {
+      return 16 * Math.max(0.7, 0.85 * this.size)
+    },
+    /** How many letters wide the line is, with the small stars and without them */
+    line() {
+      const [before, more] = this.inline ? [6, 0.5] : [0.7, 0.8]
+      return { full: before + (4.1 + more) * this.marks.length, short: before + (3 + more) * this.marks.length }
+    },
+    /** Where the cover is too narrow, the icons and the numbers stay */
+    stars() {
+      return this.width / this.line.full >= 10
+    },
+    font() {
+      const most = this.inline ? 12.8 : 0.9 * this.pillFont
+      return Math.max(9, Math.min(most, this.width / (this.stars ? this.line.full : this.line.short)))
     },
     pill() {
-      return this.inline ? 'inline-flex items-center' : 'inline-flex items-center rounded-full bg-black/80 text-white leading-none h-[1.6em] px-[0.4em]'
+      return this.inline ? 'inline-flex items-center' : 'inline-flex items-center rounded-full bg-black/70 text-white leading-none h-[1.6em] px-[0.35em]'
     }
   },
   methods: {

@@ -13,8 +13,6 @@
   "FreeLibraryCardStub": "Files are not on the server yet",
   "FreeLibraryVoicesCount": "Recordings: {0}",
   "FreeLibraryCommunityShort": "Community",
-  "FreeLibraryMineBook": "Mine: book",
-  "FreeLibraryMineVoice": "Mine: recording",
   "FreeLibraryMyBook": "My rating of the book",
   "FreeLibraryMyVoice": "My rating of the recording",
   "FreeLibraryOfTen": "{0} of 10",
@@ -88,5 +86,6 @@
   "FreeLibraryModuleOk": "The module on the server works.",
   "FreeLibraryModuleOld": "The module on the server is too old to answer the app. It needs the version 0.11.2 or newer: open the server in a browser, Settings, Free Library, check for updates.",
   "FreeLibraryModuleOldShort": "Update the module on the server",
-  "FreeLibraryModuleNone": "This server has no Free Library module, so the app works as the ordinary Audiobookshelf."
+  "FreeLibraryModuleNone": "This server has no Free Library module, so the app works as the ordinary Audiobookshelf.",
+  "FreeLibraryMine": "My rating"
 }
