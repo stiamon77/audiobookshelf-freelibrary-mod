@@ -37,7 +37,14 @@ export function useFreeLibraryMenu({ itemId, libraryId, title, author, items, on
     if (!library || !card) return items
     const own: MediaCardMoreMenuItem[] = []
     if (library.stops || library.stops_common) {
-      const choices = stopChoices({ own: library.stops, forAll: library.stops_common, count: 1, author })
+      const choices = stopChoices({
+        own: library.stops,
+        forAll: library.stops_common,
+        count: 1,
+        author,
+        narrator: card.narrators.join(', ') || null,
+        genres: card.genres
+      })
       own.push({ text: t('FreeLibraryAddToStopList'), subitems: choices.map((choice) => ({ ...choice, func: 'freeLibraryHide' })) })
     }
     if (!card.audio && !loading && library.can_download) own.push({ text: t('FreeLibraryLoadToServer'), func: 'freeLibraryLoad' })

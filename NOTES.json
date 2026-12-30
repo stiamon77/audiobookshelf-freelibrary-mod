@@ -1,6 +1,6 @@
 {
-  "0.8.2": {
-    "en": "Adding to a stop list looks the same everywhere: tick the author and the book, for yourself and for all listeners, and press Apply. The shelf, series and authors can be sorted by ratings. “Network and VPN” is a line of its own in the settings.",
-    "ru": "Добавление в стоп-лист везде одинаковое: отметьте автора и книгу, у себя и у всех слушателей, и нажмите «Применить». Полку, серии и авторов можно сортировать по оценкам. «Сеть и VPN» — отдельная строка настроек."
+  "0.8.3": {
+    "en": "The narrator and the genres are back in the stop list form, next to the author and the book. The form stays inside a low screen.",
+    "ru": "В форму стоп-листа вернулись чтец и жанры, рядом с автором и книгой. На невысоком экране форма целиком остаётся на виду. Список чтецов на карточке называется «Другая озвучка»."
   }
 }

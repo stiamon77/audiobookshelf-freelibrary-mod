@@ -50,11 +50,14 @@ export interface CardInfo {
   /** the files are on the server */
   audio: boolean
   size: number
+  narrators: string[]
+  /** id and name, the narrower ones first */
+  genres: [number, string][]
 }
 
 export type RatingSort = 'community' | 'book' | 'voice'
 
-export type HideKind = 'book' | 'author'
+export type HideKind = 'book' | 'author' | 'narrator' | `genre:${number}`
 
 export interface FilesResult {
   done: number

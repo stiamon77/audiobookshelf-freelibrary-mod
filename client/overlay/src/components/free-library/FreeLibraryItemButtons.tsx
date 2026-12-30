@@ -10,7 +10,7 @@ import { mergeClasses } from '@/lib/merge-classes'
 import { useRouter } from 'next/navigation'
 import { useRef, useState } from 'react'
 import { useFreeLibrary } from './activity'
-import { getItem, type ItemInfo } from './api'
+import { getItem, type ItemInfo, type StopKind } from './api'
 import { type StopPick, StopPopover, useStopChoices } from './FreeLibraryStopForm'
 import { useItemInfo } from './itemInfo'
 import { useBookCommands, useSize } from './useBookCommands'
@@ -65,8 +65,15 @@ export default function FreeLibraryItemButtons({ itemId, libraryId, title }: Fre
 
   if (!info) return null
 
-  const authors = info.hide.filter(({ kind }) => kind === 'author').map(({ name }) => name)
-  const choices = library ? stopChoices({ own: library.stops, forAll: library.stops_common, count: 1, author: authors.join(', ') || null }) : []
+  const names = (wanted: StopKind) =>
+    info.hide
+      .filter(({ kind }) => kind === wanted)
+      .map(({ name }) => name)
+      .join(', ') || null
+  const genres = info.hide.filter(({ kind }) => kind === 'genre').map(({ id, name }): [number, string] => [id, name])
+  const choices = library
+    ? stopChoices({ own: library.stops, forAll: library.stops_common, count: 1, author: names('author'), narrator: names('narrator'), genres })
+    : []
   const applyStops = async (pick: StopPick) => {
     setBusy(true)
     const done = await hide([itemId], pick)

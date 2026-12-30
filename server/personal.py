@@ -78,11 +78,9 @@ class Personal:
             mine = self.st.q('select value from ratings where user=? and kind=? and id=?', me['id'], kind, target)
             a = self.average(kind, target)
             return dict(mine=mine[0]['value'] if mine else 0, average=round(a[0], 1) if a else None, votes=a[1] if a else 0)
-        names = tr.get('genres', {})
-        genres = list(dict.fromkeys(g for link in b['links'] for g in reversed(link) if g))
         hide = [dict(kind='book', id=b['id'], name=b['title'])] + [dict(kind='author', id=a, name=self.cat.people[a]) for a in b['authors'][:5]] \
             + [dict(kind='narrator', id=n, name=self.cat.readers[n]) for n in e['reader_ids'][:5]] \
-            + [dict(kind='genre', id=g, name=names.get(self.cat.genre_names[g], self.cat.genre_names[g])) for g in genres]
+            + [dict(kind='genre', id=g, name=name) for g, name in self.genres_of(b, tr)]
         return dict(
             state=state, place=waiting.index(i) + 1 if state == 'queued' else 0,
             current=self.now(now) if state == 'loading' else None, error=row['error'] if state == 'stub' else None,
@@ -150,6 +148,11 @@ class Personal:
         return [dict(item=ids[x], rating=rating and rating(x), rated=bool(rating), narrators=E[x]['readers'], seconds=E[x]['seconds'], lang=langs.get(E[x]['code'], E[x]['lang']) if E[x]['code'] != e['code'] or x == i else None)
                 for x in out]
 
+    def genres_of(self, b, tr):
+        """[(genre, its name)] of a book, the narrower ones first"""
+        names = tr.get('genres', {})
+        return [(g, names.get(self.cat.genre_names[g], self.cat.genre_names[g])) for g in dict.fromkeys(g for link in b['links'] for g in reversed(link) if g)]
+
     def known(self, me, abs_ids, limit=200):
         """[(recording, abs item, state)] of the asked items that belong to the module"""
         p = me.get('permissions') or {}
@@ -161,14 +164,15 @@ class Personal:
         return [(r['id'], r['abs_id'], r['state']) for r in rows if r['id'] in self.cat.editions]
 
     def cards(self, me, x):
-        """{abs item: ratings (community, the book and the recording on this server), is the audio here, its size} for the cards on the screen"""
-        out = {}
+        """{abs item: ratings (community, the book and the recording on this server), is the audio here, its size, whom and what a stop list can take} for the cards on the screen"""
+        out, tr = {}, self.tr()
         marks_of = self.marks()
         rows = self.known(me, x['items'])
         disk = {r['item']: r['s'] for r in self.st.q(f"select item,sum(size) s from files where item in ({','.join(str(i) for i, _, state in rows if state == 'audio') or 'null'}) group by item")}
         for i, abs_id, state in rows:
             e, marks = self.cat.editions[i], marks_of(i)
-            out[abs_id] = dict(book=e['book']['id'], rating=[round(x, 1) if x else None for x in marks], audio=state == 'audio', size=round(disk.get(i) or self.cat.size(e)))
+            out[abs_id] = dict(book=e['book']['id'], rating=[round(x, 1) if x else None for x in marks], audio=state == 'audio', size=round(disk.get(i) or self.cat.size(e)),
+                               narrators=[self.cat.readers[n] for n in e['reader_ids'][:5]], genres=self.genres_of(e['book'], tr))
         return out
 
     def marks(self):
@@ -353,17 +357,20 @@ class Personal:
         return {e['book']['id']: e['book']['title'] for e in self.cat.editions.values()}
 
     def hide(self, me, x):
-        """Put the books themselves, their authors or both on the listener's own list, the common one or both.
+        """Put the books themselves, their authors, their narrators and named genres ("genre:7") on the listener's own list, the common one or both.
         Answers which items this hides from him, and how many from the listeners."""
         kinds, owners = set(x['kinds']), [ALL if common else me['id'] for common in sorted({bool(c) for c in x.get('common', [False])})]
         if me['id'] in self.blocked and me['id'] in owners or not all(self.may_list(me)[o == ALL] for o in owners):
             raise self.Fail('forbidden')
-        if not owners or not kinds or kinds - {'book', 'author'}:
+        genres = {int(k[6:]) for k in kinds if k.startswith('genre:') and k[6:].isdigit()}
+        if not owners or not kinds or kinds - {'book', 'author', 'narrator'} - {f'genre:{g}' for g in genres} or genres - set(self.cat.genre_names if self.cat else ()):
             raise self.Fail('internal')
         before = {o: self.hidden(o) for o in owners}
         for i, _, _ in self.known(me, x['items']):
-            b = self.cat.editions[i]['book']
-            rows = [('book', b['id'], b['title'])] * ('book' in kinds) + [('author', a, self.cat.people[a]) for a in b['authors'] if 'author' in kinds]
+            e = self.cat.editions[i]
+            b = e['book']
+            rows = [('book', b['id'], b['title'])] * ('book' in kinds) + [('author', a, self.cat.people[a]) for a in b['authors'] if 'author' in kinds] \
+                + [('narrator', n, self.cat.readers[n]) for n in e['reader_ids'] if 'narrator' in kinds] + [('genre', g, name) for g, name in self.genres_of(b, self.tr()) if g in genres]
             for row in rows:
                 for o in owners:
                     self.st.q('insert or replace into stops values (?,?,?,?)', o, *row)

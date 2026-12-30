@@ -62,7 +62,10 @@ export function useFreeLibraryBatch(selectedItems: readonly SelectedMediaItem[],
   }
 
   const stopChoices = useStopChoices()
-  const choices = library ? stopChoices({ own: library.stops, forAll: library.stops_common, count: cards.length }) : []
+  // of the genres only those all the selected books have: a tick must not hide more than it seems to
+  const genres = cards.length ? cards[0].card.genres.filter(([id]) => cards.every(({ card }) => card.genres.some(([other]) => other === id))) : []
+  const narrator = cards.some(({ card }) => card.narrators.length) ? undefined : null
+  const choices = library ? stopChoices({ own: library.stops, forAll: library.stops_common, count: cards.length, narrator, genres }) : []
 
   /** On a phone the bar has no room for more icons, so there the commands are in its menu. */
   const menuItems: ContextMenuDropdownItem[] = []
