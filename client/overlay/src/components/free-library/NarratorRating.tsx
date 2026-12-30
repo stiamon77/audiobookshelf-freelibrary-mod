@@ -3,33 +3,19 @@ import { useLocale } from 'next-intl'
 import type { Voice } from './api'
 import StarIcon from './StarIcon'
 
-/** The general rating of a narrator: the average of all ratings of all his recordings. `short`: one star and the number, inside a line. */
-export default function NarratorRating({ rating, short = false }: { rating: Voice['rating']; short?: boolean }) {
+/** The general rating of a narrator, the average of all ratings of all his recordings: microphone, star, number. */
+export default function NarratorRating({ rating }: { rating: Voice['rating'] }) {
   const t = useTypeSafeTranslations()
   const locale = useLocale()
-  const average = rating?.average ?? 0
-  const number = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(average)
-  const label = rating ? t('FreeLibraryNarratorRating', { rating: number, votes: rating.votes }) : t('FreeLibraryNarratorNoRating')
-  if (short) {
-    return (
-      <span role="img" aria-label={label} title={label} className="ms-1 inline-flex items-center gap-0.5 align-middle text-sm">
-        <span className="flex text-base">
-          <StarIcon fill={average / 10} />
-        </span>
-        <span className="tabular-nums">{number}</span>
-      </span>
-    )
-  }
+  const number = rating && new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(rating.average)
+  const label = rating && number ? t('FreeLibraryNarratorRating', { rating: number, votes: rating.votes }) : t('FreeLibraryNarratorNoRating')
   return (
-    <span role="img" aria-label={label} className="flex shrink-0 flex-col items-end">
-      <span className="flex text-base">
-        {[0, 2, 4, 6, 8].map((below) => (
-          <StarIcon key={below} fill={Math.min(1, Math.max(0, (average - below) / 2))} />
-        ))}
+    <span role="img" aria-label={label} title={label} className="inline-flex shrink-0 items-center gap-1 align-middle text-sm">
+      <span className="material-symbols fill text-foreground-muted text-base leading-none">mic</span>
+      <span className="flex text-lg">
+        <StarIcon fill={(rating?.average ?? 0) / 10} />
       </span>
-      <span className="text-xs tabular-nums opacity-90">
-        {rating ? t('FreeLibraryNarratorShort', { rating: number, votes: rating.votes }) : t('FreeLibraryNoVotesShort')}
-      </span>
+      <span className="min-w-[1.6em] text-start tabular-nums">{number ?? '–'}</span>
     </span>
   )
 }

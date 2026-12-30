@@ -118,8 +118,8 @@ export default function FreeLibraryItemPanel({ itemId, libraryId, title }: { ite
       {confirmState && <ConfirmDialog {...confirmState} title={t('FreeLibraryRemoveTitle')} onClose={() => setConfirmState(null)} />}
       {info.book && info.voice && (
         <div className="flex flex-wrap gap-x-10 gap-y-3">
-          <MyStars itemId={itemId} kind="book" mark={info.book} withAverage size="-ms-1 text-4xl md:text-3xl" />
-          <MyStars itemId={itemId} kind="voice" mark={info.voice} withAverage size="-ms-1 text-4xl md:text-3xl" />
+          <MyStars itemId={itemId} kind="book" mark={info.book} withAverage size="text-4xl md:text-3xl" />
+          <MyStars itemId={itemId} kind="voice" mark={info.voice} withAverage size="text-4xl md:text-3xl" />
         </div>
       )}
       {info.hide.length > 0 && (

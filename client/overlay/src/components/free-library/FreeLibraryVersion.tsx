@@ -60,7 +60,7 @@ export default function FreeLibraryVersion({ newServer, variant }: FreeLibraryVe
         type="button"
         aria-haspopup="dialog"
         onClick={() => setOpen(true)}
-        className={`${line} ${mod.latest ? 'text-warning' : 'text-foreground-muted'} hover:text-foreground cursor-pointer text-start underline`}
+        className={`${line} ${mod.latest ? 'text-warning' : 'text-foreground-muted'} hover:text-foreground cursor-pointer underline ${row ? 'text-start' : ''}`}
       >
         {version}
       </button>

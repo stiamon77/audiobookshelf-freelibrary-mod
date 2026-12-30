@@ -41,7 +41,11 @@ export default function FreeLibraryOtherVoices({ itemId, ...book }: VoiceBook & 
                   {name}
                 </Link>
                 {details && <span className="text-foreground-muted text-sm whitespace-nowrap"> ({details})</span>}
-                {voice.rating && <NarratorRating rating={voice.rating} short />}
+                {voice.rated && (
+                  <span className="ms-2">
+                    <NarratorRating rating={voice.rating} />
+                  </span>
+                )}
               </span>
             </span>
           )

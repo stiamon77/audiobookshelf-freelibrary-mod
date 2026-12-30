@@ -1,6 +1,6 @@
 {
-  "0.7.6": {
-    "en": "The progress of the work is shown under the steps, next to the button that started it.",
-    "ru": "Ход работы виден под шагами, рядом с кнопкой, которая его запустила."
+  "0.7.7": {
+    "en": "Ratings have icons: the community, me, the narrator. In the list of recordings a narrator has one star and a number. The progress of the work is shown under the steps.",
+    "ru": "У оценок есть значки: сообщество, я, чтец. В списке озвучек у чтеца одна звезда и балл. Ход работы виден под шагами."
   }
 }
