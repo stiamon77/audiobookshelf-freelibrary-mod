@@ -42,7 +42,7 @@ export default function ({ app, store }) {
   const asked = {}
 
   /** What the cards on the screen show. It is watched by them. */
-  const state = Vue.observable({ library: null, cards: {}, loading: {}, nested: false, update: null, module: null })
+  const state = Vue.observable({ library: null, cards: {}, loading: {}, nested: false, update: null, updateShown: false, module: null })
 
   const forget = () => {
     Object.keys(asked).forEach((id) => delete asked[id])
@@ -100,8 +100,9 @@ export default function ({ app, store }) {
     },
     /** Updates of the app itself; the work is done by Android's side. */
     updater: registerPlugin('FreeLibraryUpdater'),
-    /** A tap on the notification "new version" opens the settings; `router` comes when the app is ready. */
+    /** Follows the updates of the app; a tap on a notification opens the window or the settings. `router` comes when the app is ready. */
     async watchUpdates(router) {
+      const bus = app.$eventBus
       // at the start of the app its own way to the shelves may come after ours and win
       const settings = async () => {
         for (let i = 0; i < 5 && router.currentRoute.path !== '/settings'; i++) {
@@ -109,10 +110,17 @@ export default function ({ app, store }) {
           await new Promise((resolve) => setTimeout(resolve, 3000))
         }
       }
+      const open = ({ what }) => (what === 'update' ? bus.$emit('free-library-update-window') : settings())
       const status = await this.updateStatus()
       if (!status) return // not Android
-      this.updater.addListener('open', settings)
-      if (status.open) settings()
+      this.updater.addListener('open', open)
+      this.updater.addListener('update', (now) => {
+        state.update = now
+        bus.$emit('free-library-update')
+      })
+      if (status.open === 'settings') await settings()
+      state.updateShown = true // the window may come now
+      if (status.open === 'update') Vue.nextTick(() => open({ what: 'update' }))
     },
     async updateStatus() {
       state.update = await this.updater.status().catch(() => null)

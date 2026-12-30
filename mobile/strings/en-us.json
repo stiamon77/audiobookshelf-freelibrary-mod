@@ -78,7 +78,7 @@
   "FreeLibraryUpdateAutoHelp": "A few times a day, over Wi-Fi. A new version is installed by itself when the app is closed and nothing plays.",
   "FreeLibraryUpdateAutoOld": "A few times a day, over Wi-Fi. This version of Android wants you to confirm: a notification will come.",
   "FreeLibraryUpdateAllow": "Allow installing",
-  "FreeLibraryUpdateAllowHelp": "For updates the app needs your permission to install apps. Android will open the page.",
+  "FreeLibraryUpdateAllowHelp": "Android will ask for your permission once: turn it on and come back here.",
   "FreeLibraryUpdateError_offline": "GitHub did not answer. Try again later.",
   "FreeLibraryUpdateError_file": "The file was damaged on the way. Try again.",
   "FreeLibraryUpdateError_space": "There is not enough room on the phone.",
@@ -87,5 +87,9 @@
   "FreeLibraryModuleOld": "The module on the server is too old to answer the app. It needs the version 0.11.2 or newer: open the server in a browser, Settings, Free Library, check for updates.",
   "FreeLibraryModuleOldShort": "Update the module on the server",
   "FreeLibraryModuleNone": "This server has no Free Library module, so the app works as the ordinary Audiobookshelf.",
-  "FreeLibraryMine": "My rating"
+  "FreeLibraryMine": "My rating",
+  "FreeLibraryUpdateOut": "Version {0} is out",
+  "FreeLibraryUpdateNow": "You have {0}",
+  "FreeLibraryUpdateLater": "Later",
+  "FreeLibraryUpdateDo": "Install"
 }

@@ -1,4 +1,4 @@
-**New:** covers show all three ratings in a line, as in the browser: the community, the book and the recording as rated on this server. The cloud has moved to the upper left corner, the number of recordings stands over the ratings. On the page of a book the ratings have their stars back.
+**New:** the app tells you about a new version. A window opens with what is new and "Install"; a notification comes when the app is closed; the menu button has a yellow dot. If installing is not allowed yet, the window asks for it and goes on by itself.
 
 ## About the app
 
@@ -8,7 +8,7 @@ Install: download the `.apk` on the phone and open it. Android asks once for the
 
 ---
 
-**Новое:** на обложках в одну линию все три оценки, как в браузере: сообщество, книга и озвучка по оценкам этого сервера. Облачко переехало в верхний левый угол, число озвучек стоит над оценками. На странице книги к оценкам вернулись звёзды.
+**Новое:** приложение сообщает о новых версиях. При открытии появляется окно: что нового и кнопка «Установить». Если приложение закрыто, приходит уведомление, а на кнопке меню горит жёлтая точка. Разрешение на установку окно спросит само и продолжит.
 
 ## О приложении
 

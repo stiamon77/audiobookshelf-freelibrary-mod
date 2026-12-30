@@ -26,6 +26,14 @@ P
   adb shell input tap "$x" "$y"
 }
 wait_for() { for _ in $(seq 40); do [ "$(version)" = "$1" ] && return; sleep 2; done; fail "The version is $(version), not $1"; }
+confirm() { # so soon after the last installation Android asks; later it does not
+  for _ in $(seq 20); do
+    [ "$(version)" = "$new" ] && return
+    screen question
+    if grep -q 'text="Do you want to update this app?"' ui.xml; then tap 'text="Update"'; return; fi
+    sleep 2
+  done
+}
 start() { adb shell monkey -p "$id" -c android.intent.category.LAUNCHER 1 >/dev/null; }
 
 # ---------- the app itself ----------
@@ -77,27 +85,41 @@ adb shell input keyevent HOME; sleep 2
 job 7303
 wait_for "$new"
 sleep 5
+adb shell dumpsys notification --noredact | grep -q "Updated to version $new" || fail 'Nobody says that it has updated itself'
 adb shell dumpsys jobscheduler "$id" | grep -q '/7302' || fail 'After the update nothing looks for the next one'
 start; sleep 12
 adb shell pidof "$id" || fail 'The updated app has stopped'
 echo "OK: updated itself to $new without a question"
 adb uninstall "$id"
 
+# ---------- without the permission: a notification, and the window that asks for it ----------
+adb install -r -g try-old.apk
+start; sleep 12
+adb shell input keyevent HOME; sleep 2
+job 7302; sleep 15
+adb shell dumpsys notification --noredact | grep -q "Version $new is out" || fail 'No notification about the new version'
+echo 'OK: a notification about the new version'
+adb shell am start -n "$id/com.audiobookshelf.app.MainActivity" --es freeLibraryOpen update >/dev/null
+see "Version $new is out" window
+grep -q 'New in English' ui.xml || fail 'The window does not say what is new'
+tap 'text="Install"'
+see 'Allow from this source' permission
+adb shell appops set "$id" REQUEST_INSTALL_PACKAGES allow
+adb shell input keyevent BACK
+confirm
+wait_for "$new"
+echo "OK: the window asked for the permission and installed $new"
+adb uninstall "$id"
+
 # ---------- the same by hand, in the settings ----------
 old
-adb shell am start -n "$id/com.audiobookshelf.app.MainActivity" --ez freeLibrarySettings true >/dev/null
+adb shell am start -n "$id/com.audiobookshelf.app.MainActivity" --es freeLibraryOpen settings >/dev/null
 see 'Check for an update' settings
 tap 'Check for an update'
 see "Version $new is available" found
 tap "Install $new"
-# so soon after the last installation Android asks; later it does not
-for _ in $(seq 20); do
-  [ "$(version)" = "$new" ] && break
-  screen question
-  if grep -q 'text="Do you want to update this app?"' ui.xml; then tap 'text="Update"'; break; fi
-  sleep 2
-done
+confirm
 wait_for "$new"
 echo "OK: installed $new from the settings"
-adb shell am start -n "$id/com.audiobookshelf.app.MainActivity" --ez freeLibrarySettings true >/dev/null
+adb shell am start -n "$id/com.audiobookshelf.app.MainActivity" --es freeLibraryOpen settings >/dev/null
 see "Version $new" updated

@@ -49,11 +49,12 @@ import org.json.JSONObject
  */
 object FreeLibraryUpdates {
   private const val TAG = "FreeLibraryUpdates"
-  private const val CHANNEL = "free_library_update"
+  private const val CHANNEL = "free_library_updates"
   private const val NOTIFICATION = 7301
   const val JOB_CHECK = 7302
   private const val JOB_LATER = 7303
-  const val OPEN_SETTINGS = "freeLibrarySettings"
+  /** What a tap on a notification opens: "update", the window, or "settings" */
+  const val OPEN = "freeLibraryOpen"
 
   /** What went wrong, in the words of the strings FreeLibraryUpdateError_... */
   class Failure(val code: String, cause: Throwable? = null) : Exception(code, cause)
@@ -99,6 +100,7 @@ object FreeLibraryUpdates {
       put("version", version(context))
       put("latest", latest ?: JSONObject.NULL)
       put("notes", if (latest == null) "" else store.getString("notes", ""))
+      put("news", if (store.getString("installed", null) == version(context)) store.getString("news", "") else "")
       put("checked", store.getLong("checked", 0))
       put("auto", auto(context))
       put("quiet", quiet)
@@ -302,6 +304,7 @@ object FreeLibraryUpdates {
     worker.execute {
       try {
         if (look) check(context)
+        changed?.invoke()
         val latest = latest(context)
         if (latest != null && auto(context)) {
           if (quiet && allowed(context)) {
@@ -311,7 +314,10 @@ object FreeLibraryUpdates {
               val free = idle(context)
               worker.execute {
                 try {
-                  if (free) install(context) else later(context)
+                  if (free) {
+                    store(context).edit().putBoolean("silent", true).apply()
+                    install(context)
+                  } else later(context)
                 } catch (problem: Exception) {
                   Log.w(TAG, "Not installed", problem)
                 } finally {
@@ -321,7 +327,7 @@ object FreeLibraryUpdates {
             }
             return@execute
           }
-          notify(context, latest)
+          announce(context, latest)
         }
       } catch (problem: Exception) { // next time
         Log.w(TAG, "Not updated", problem)
@@ -331,36 +337,52 @@ object FreeLibraryUpdates {
     }
   }
 
-  /** Where Android wants a tap: one notification for each version. It opens the settings of the app. */
-  fun notify(context: Context, latest: String) {
+  /** Where Android wants a tap, or permission: one notification for each version. It opens the window in the app. */
+  fun announce(context: Context, latest: String) {
     val store = store(context)
     if (visible || store.getString("told", null) == latest) return
     store.edit().putString("told", latest).apply()
-    val russian = Locale.getDefault().language == "ru"
-    val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      manager.createNotificationChannel(
-        NotificationChannel(CHANNEL, if (russian) "Обновление приложения" else "Updates of the app", NotificationManager.IMPORTANCE_LOW)
-      )
-    }
-    val open = Intent(context, MainActivity::class.java).putExtra(OPEN_SETTINGS, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    manager.notify(
-      NOTIFICATION,
-      NotificationCompat.Builder(context, CHANNEL)
-        .setSmallIcon(R.drawable.icon)
-        .setContentTitle("Free Library $latest")
-        .setContentText(if (russian) "Нажмите, чтобы установить новую версию" else "Tap to install the new version")
-        .setContentIntent(PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
-        .setAutoCancel(true)
-        .build()
-    )
+    if (russian) notify(context, "update", "Вышла версия $latest", "Нажмите, чтобы посмотреть, что нового, и установить", "Установить")
+    else notify(context, "update", "Version $latest is out", "Tap to see what is new and to install it", "Install")
   }
 
-  /** The new version has started: the file is not needed any more. */
+  private val russian get() = Locale.getDefault().language == "ru"
+
+  private fun notify(context: Context, what: String, title: String, text: String, button: String?) {
+    val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      // of the usual importance, or Android hides it among the silent ones; but without a sound
+      val channel = NotificationChannel(CHANNEL, if (russian) "Обновление приложения" else "Updates of the app", NotificationManager.IMPORTANCE_DEFAULT)
+      channel.setSound(null, null)
+      channel.enableVibration(false)
+      manager.createNotificationChannel(channel)
+    }
+    val open = Intent(context, MainActivity::class.java).putExtra(OPEN, what).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val tap = PendingIntent.getActivity(context, NOTIFICATION, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    val builder = NotificationCompat.Builder(context, CHANNEL)
+      .setSmallIcon(R.drawable.fl_notification)
+      .setContentTitle(title)
+      .setContentText(text)
+      .setContentIntent(tap)
+      .setAutoCancel(true)
+    if (button != null) builder.addAction(0, button, tap)
+    manager.notify(NOTIFICATION, builder.build())
+  }
+
+  /** The new version has started: the file is not needed any more. If nobody has asked for it, say that it is here. */
   fun updated(context: Context) {
     file(context).delete()
-    store(context).edit().remove("latest").remove("notes").remove("told").apply()
     (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTIFICATION)
+    val store = store(context)
+    val version = version(context)
+    val edit = store.edit()
+    if (store.getString("latest", null) == version) edit.putString("installed", version).putString("news", store.getString("notes", ""))
+    val silent = store.getBoolean("silent", false)
+    edit.remove("latest").remove("notes").remove("told").remove("silent").apply()
+    if (silent) {
+      if (russian) notify(context, "settings", "Обновлено до версии $version", "Нажмите, чтобы узнать, что нового", null)
+      else notify(context, "settings", "Updated to version $version", "Tap to see what is new", null)
+    }
     schedule(context)
   }
 }
@@ -373,7 +395,7 @@ class FreeLibraryUpdateReceiver : BroadcastReceiver() {
       PackageInstaller.STATUS_PENDING_USER_ACTION -> {
         @Suppress("DEPRECATION") val question = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
         if (FreeLibraryUpdates.visible && question != null) context.startActivity(question.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        else FreeLibraryUpdates.latest(context)?.let { FreeLibraryUpdates.notify(context, it) }
+        else FreeLibraryUpdates.latest(context)?.let { FreeLibraryUpdates.announce(context, it) }
       }
       PackageInstaller.STATUS_SUCCESS -> Unit
       PackageInstaller.STATUS_FAILURE_ABORTED -> Unit // the person said no
@@ -397,7 +419,7 @@ class FreeLibraryUpdateJob : JobService() {
 
 @CapacitorPlugin(name = "FreeLibraryUpdater")
 class FreeLibraryUpdater : Plugin() {
-  private var open = false
+  private var open: String? = null
 
   override fun load() {
     FreeLibraryUpdates.changed = { notifyListeners("update", FreeLibraryUpdates.status(context)) }
@@ -407,7 +429,20 @@ class FreeLibraryUpdater : Plugin() {
     }
     look(activity.intent)
     FreeLibraryUpdates.schedule(context)
-    // the job waits for Wi-Fi and for its hour; when the app is opened, it looks at once
+  }
+
+  /** Was the app opened from the notification about a new version? */
+  private fun look(intent: Intent?) {
+    val what = intent?.getStringExtra(FreeLibraryUpdates.OPEN) ?: return
+    intent.removeExtra(FreeLibraryUpdates.OPEN)
+    if (hasListeners("open")) notifyListeners("open", JSObject().put("what", what)) else open = what
+  }
+
+  override fun handleOnNewIntent(intent: Intent) = look(intent)
+
+  override fun handleOnStart() {
+    FreeLibraryUpdates.visible = true
+    // the job waits for Wi-Fi and for its hour; whenever the app is opened, it looks at once
     val age = System.currentTimeMillis() - FreeLibraryUpdates.store(context).getLong("checked", 0)
     if (FreeLibraryUpdates.auto(context) && age > TimeUnit.HOURS.toMillis(1)) {
       FreeLibraryUpdates.worker.execute {
@@ -415,20 +450,6 @@ class FreeLibraryUpdater : Plugin() {
         FreeLibraryUpdates.changed?.invoke()
       }
     }
-  }
-
-  /** Was the app opened from the notification about a new version? */
-  private fun look(intent: Intent?) {
-    if (intent?.getBooleanExtra(FreeLibraryUpdates.OPEN_SETTINGS, false) != true) return
-    intent.removeExtra(FreeLibraryUpdates.OPEN_SETTINGS)
-    open = true
-    notifyListeners("open", JSObject())
-  }
-
-  override fun handleOnNewIntent(intent: Intent) = look(intent)
-
-  override fun handleOnStart() {
-    FreeLibraryUpdates.visible = true
   }
 
   override fun handleOnStop() {
@@ -457,15 +478,18 @@ class FreeLibraryUpdater : Plugin() {
 
   @PluginMethod
   fun status(call: PluginCall) {
-    call.resolve(FreeLibraryUpdates.status(context).put("open", open))
-    open = false
+    call.resolve(FreeLibraryUpdates.status(context).put("open", open ?: JSONObject.NULL))
+    open = null
   }
 
   @PluginMethod
   fun check(call: PluginCall) = run(call) { FreeLibraryUpdates.check(context) }
 
   @PluginMethod
-  fun install(call: PluginCall) = run(call) { FreeLibraryUpdates.install(context) }
+  fun install(call: PluginCall) = run(call) {
+    FreeLibraryUpdates.store(context).edit().remove("silent").apply()
+    FreeLibraryUpdates.install(context)
+  }
 
   @PluginMethod
   fun setAuto(call: PluginCall) {
