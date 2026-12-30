@@ -14,10 +14,19 @@ export default function FreeLibraryBadge({ itemId, libraryId }: { itemId: string
   const card = useCard(ours ? itemId : null)
 
   if (loading !== null) {
+    // the button with three dots stands in the same corner: it goes above the bar
     const percent = loading === 'queued' ? 0 : loading
     const text = loading === 'queued' ? t('FreeLibraryCardQueued') : t('FreeLibraryCardLoading', { n: percent })
     return (
-      <div cy-id="freeLibraryLoading" className="absolute inset-x-0 bottom-0 z-10 bg-black/80 text-white" style={{ padding: '0.3em 0.5em 0.5em' }}>
+      <div
+        data-free-library-loading
+        cy-id="freeLibraryLoading"
+        className="absolute inset-x-0 bottom-0 z-10 bg-black/80 text-white"
+        style={{ padding: '0.3em 0.5em 0.5em' }}
+      >
+        <style href="free-library-loading" precedence="default">
+          {`[cy-id='MediaCard']:has([data-free-library-loading]) [cy-id='moreButton'] { bottom: 2.5em; }`}
+        </style>
         <p className="truncate text-center" style={{ fontSize: '0.75em' }}>
           {text}
         </p>

@@ -66,6 +66,7 @@ insert(ITEM + 'LibraryItemClient.tsx',
 insert(ITEM + 'LibraryItemActionButtons.tsx',
        ("'use client'\n\n", "import FreeLibraryRatings from '@/components/free-library/FreeLibraryRatings'\n"),
        ('            menuWidth={148}\n', '            autoWidth\n'),
+       ("        action: item.func ?? '',\n", '        ...(item.own && { own: true }),\n'),
        ('            className="bg-primary mx-0.5 h-9 w-9 border border-gray-600"\n          />\n        )}\n', '\n        <FreeLibraryRatings itemId={libraryItem.id} />\n'))
 insert(ITEM + 'LibraryItemDetails.tsx',
        ("'use client'\n\n", "import FreeLibraryOtherVoices from '@/components/free-library/FreeLibraryOtherVoices'\n"),
@@ -90,6 +91,41 @@ insert('components/widgets/media-card/MediaCard.tsx',
         />
       )}
 """))
+# the module's items in a menu are told from the stock ones; the submenu is placed by its own item, not by counting rows
+insert('components/ui/ContextMenu.tsx',
+       ("import { createPortal } from 'react-dom'\n", "import FreeLibraryMenuItem from '@/components/free-library/FreeLibraryMenuItem'\n"),
+       ('  tooltip?: string\n  subitems?: ContextMenuSubitem<T>[]\n', '  /** FreeLibrary: an item of the module */\n  own?: boolean\n'),
+       ('    item.subitems ? (\n      <div key={index}>\n', '    item.subitems ? (\n      <div key={index} className="relative">\n', 'instead'),
+       ('              top: `${index * 28}px`, // index * (text-xs line-height + py-1.5)\n', "              top: '-5px', // the padding and the border of the submenu: its first line stands level with this item\n              ...(submenuBelow !== null && { top: '100%', right: 'auto', left: `${submenuBelow}px`, maxWidth: 'calc(100vw - 8px)' }),\n", 'instead'),
+       ("  const [menuActualWidth, setMenuActualWidth] = useState(menuWidth)\n", "  // FreeLibrary: on a phone a wide submenu fits on neither side; then it opens under its item, this far from the item's edge\n  const [submenuBelow, setSubmenuBelow] = useState<number | null>(null)\n"),
+       ("    if (submenuEl) {\n", """      const width = submenuEl.offsetWidth
+      const fits = width <= Math.max(window.innerWidth - boundingRect.right, boundingRect.left) - 4
+      const left = Math.max(4, Math.min(boundingRect.right - width, window.innerWidth - 4 - width))
+      setSubmenuBelow(fits ? null : left - boundingRect.left - 1)
+"""),
+       ("<p className={mergeClasses(autoWidth && 'whitespace-nowrap')}>{subitem.text}</p>", "<p className={mergeClasses('text-start', autoWidth && (submenuBelow === null ? 'whitespace-nowrap' : 'whitespace-normal'))}>{subitem.text}</p>", 'instead'),
+       ('      {menuItems}\n', '''      {menuItems.map((node, index) =>
+        items[index].own ? (
+          <FreeLibraryMenuItem
+            key={index}
+            first={!items[index - 1]?.own}
+            last={!items[index + 1]?.own}
+            top={index === 0}
+            bottom={index === items.length - 1}
+          >
+            {node}
+          </FreeLibraryMenuItem>
+        ) : (
+          node
+        )
+      )}
+''', 'instead'))
+insert('components/ui/ContextMenuDropdown.tsx',
+       ('  tooltip?: string\n  subitems?: ContextMenuDropdownSubitem<T>[]\n', '  /** FreeLibrary: an item of the module */\n  own?: boolean\n'),
+       ('    tooltip: item.tooltip,\n', '    own: item.own,\n'))
+insert('components/widgets/media-card/MediaCardMoreMenu.tsx',
+       ('  func?: string\n', '  /** FreeLibrary: an item of the module */\n  own?: boolean\n'),
+       ("    action: item.func ?? '',\n", '    own: item.own,\n'))
 insert('components/widgets/media-card/MediaCardDetailView.tsx',
        ("'use client'\n\n", "import FreeLibraryCardRatings from '@/components/free-library/FreeLibraryCardRatings'\n"),
        ('className="relative inset-s-0 z-50 mt-2 mb-2 w-full">\n',

@@ -109,7 +109,7 @@ export function useFreeLibraryBatch(selectedItems: readonly SelectedMediaItem[],
     busy,
     confirmState,
     closeConfirm: () => setConfirmState(null),
-    menuItems,
+    menuItems: menuItems.map((item) => ({ ...item, own: true })),
     handleMenu,
     ...handlers
   }

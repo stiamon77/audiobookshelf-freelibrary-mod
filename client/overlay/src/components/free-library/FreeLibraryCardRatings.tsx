@@ -8,7 +8,7 @@ import { useMemo } from 'react'
 import { useFreeLibrary } from './activity'
 import type { CardInfo } from './api'
 import { useCard, useCards } from './cards'
-import StarIcon from './StarIcon'
+import RatingIcon from './RatingIcon'
 
 const NOTHING: string[] = []
 type Rating = CardInfo['rating']
@@ -35,10 +35,7 @@ function averages(cards: { card: CardInfo }[]): Rating {
   return [of(0, book), of(1, book), of(2, (_, i) => i)]
 }
 
-/**
- * Under a small cover: a star for the community on the left; on the right the book (star) and the narrator (microphone)
- * as rated on this server.
- */
+/** Under a small cover: the community on the left; on the right the book and the narrator as rated on this server. */
 export default function FreeLibraryCardRatings({ itemId, series, isSkeleton = false }: FreeLibraryCardRatingsProps) {
   const t = useTypeSafeTranslations()
   const locale = useLocale()
@@ -51,33 +48,25 @@ export default function FreeLibraryCardRatings({ itemId, series, isSkeleton = fa
   const rating = series ? averages(many) : one?.rating
   if (!ours) return null
 
-  const star = (value: number | null | undefined, label: string, voice = false) => {
+  const star = (value: number | null | undefined, label: string, icon: 'groups' | 'person' | 'mic') => {
     if (!value) return null
     const number = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(value)
     const text = t(series ? 'FreeLibraryOfTenSeries' : 'FreeLibraryOfTen', { label, n: number })
     return (
       <Tooltip text={text} position="bottom" lazy>
-        <span role="img" aria-label={text} className="flex items-center gap-[0.2em]">
-          <span className="flex" style={{ fontSize: '1.35em' }}>
-            {voice ? (
-              <span className="material-symbols fill leading-none text-yellow-400" style={{ fontSize: '1em' }} aria-hidden="true">
-                mic
-              </span>
-            ) : (
-              <StarIcon fill={value / 10} />
-            )}
-          </span>
+        <span role="img" aria-label={text} className="flex items-center gap-[0.1em]">
+          <RatingIcon icon={icon} fill={value / 10} />
           <span className="tabular-nums">{number}</span>
         </span>
       </Tooltip>
     )
   }
   return (
-    <div cy-id="freeLibraryRatings" className="flex items-center justify-between" style={{ fontSize: '0.8em', height: '1.6em' }}>
-      <span>{star(rating?.[0], t('FreeLibraryCommunityShort'))}</span>
-      <span className="flex items-center gap-[0.6em]">
-        {star(rating?.[1], t('FreeLibraryServerBook'))}
-        {star(rating?.[2], t('FreeLibraryServerVoice'), true)}
+    <div cy-id="freeLibraryRatings" className="@container flex items-center justify-between" style={{ fontSize: '0.8em', height: '1.6em' }}>
+      <span className="flex items-center">{star(rating?.[0], t('FreeLibraryCommunityShort'), 'groups')}</span>
+      <span className="flex items-center gap-[0.5em]">
+        {star(rating?.[1], t('FreeLibraryServerBook'), 'person')}
+        {star(rating?.[2], t('FreeLibraryServerVoice'), 'mic')}
       </span>
     </div>
   )

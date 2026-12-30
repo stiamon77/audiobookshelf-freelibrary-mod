@@ -1,6 +1,6 @@
 {
-  "0.7.7": {
-    "en": "Ratings have icons: the community, me, the narrator. In the list of recordings a narrator has one star and a number. The progress of the work is shown under the steps.",
-    "ru": "У оценок есть значки: сообщество, я, чтец. В списке озвучек у чтеца одна звезда и балл. Ход работы виден под шагами."
+  "0.7.8": {
+    "en": "Items of the module are marked in the menus of books. Small cards show whose rating it is: the community, this server, the narrator; next to the icon is a star filled by the rating. On a phone the submenu no longer leaves the screen.",
+    "ru": "Пункты модуля в меню книги выделены и стоят выше. На карточках видно, чья оценка: сообщества, этого сервера или чтеца; рядом со значком звезда, закрашенная по баллу. На телефоне подменю больше не уходит за край экрана."
   }
 }

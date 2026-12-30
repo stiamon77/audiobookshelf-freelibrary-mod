@@ -8,6 +8,9 @@ import type { HideKind } from './api'
 import { useCard } from './cards'
 import { useBookCommands } from './useBookCommands'
 
+/** Stock items the module's own come after. */
+const ABOVE = ['openCollections', 'openPlaylists', 'openShare']
+
 interface UseFreeLibraryMenuProps {
   itemId: string
   libraryId: string
@@ -53,8 +56,11 @@ export function useFreeLibraryMenu({ itemId, libraryId, title, author, items, on
     if (card.audio && library.can_remove) own.push({ text: t('FreeLibraryRemoveFiles'), func: 'freeLibraryRemove' })
     // without the files "Download" would save a silent track
     const stock = card.audio ? items : items.filter((item) => item.func !== 'download')
-    const end = stock.findIndex((item) => item.func === 'deleteLibraryItem')
-    return end < 0 ? [...stock, ...own] : [...stock.slice(0, end), ...own, ...stock.slice(end)]
+    // next to the other "Add to …"; without them above the tools and the deletion
+    const at =
+      stock.findLastIndex((item) => ABOVE.includes(item.func ?? '')) + 1 || stock.findIndex((item) => item.subitems || item.func === 'deleteLibraryItem')
+    const place = at < 0 ? stock.length : at
+    return [...stock.slice(0, place), ...own.map((item) => ({ ...item, own: true })), ...stock.slice(place)]
   }, [author, canCancel, card, items, library, loading, t])
 
   const handleMoreAction = useCallback(
