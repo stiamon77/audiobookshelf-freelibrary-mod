@@ -16,7 +16,8 @@ export interface Mark {
 }
 
 export interface ItemInfo {
-  state: 'audio' | 'stub' | 'queued' | 'loading'
+  /** own: somebody has put the book here himself, its files are not the module's business */
+  state: 'audio' | 'stub' | 'queued' | 'loading' | 'own'
   place: number
   current: { done: number; total: number; speed: number; eta: number | null } | null
   error: string | null
@@ -71,8 +72,8 @@ export interface CardInfo {
   main: [boolean, boolean]
   /** community; the book and the recording on this server */
   rating: [number | null, number | null, number | null]
-  /** the files are on the server */
-  audio: boolean
+  /** the files are on the server; null: a book somebody has put here himself */
+  audio: boolean | null
   size: number
   narrators: string[]
   /** id and name, the narrower ones first */

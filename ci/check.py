@@ -220,4 +220,19 @@ css = re.findall(r'href="([^"]+\.css[^"]*)"', call('GET', '/settings/free-librar
 ok('styles load', bool(css) and bool(web.open(urllib.parse.urljoin(base, css[0])).read()))
 page('choice', sel)
 job()
+
+# a book of one's own, sent through the usual form
+media = call('GET', f"/api/items/{items()['Second check book']['id']}?expanded=1", token=token)
+track = web.open(urllib.request.Request(f"{base}/api/items/{media['id']}/file/{media['media']['audioFiles'][0]['ino']}/download", headers={'Authorization': 'Bearer ' + token})).read()
+place = call('GET', '/api/libraries/' + s['library_id'], token=token)['folders'][0]['id']
+line = 'freelibcheck'
+parts = ''.join(f'--{line}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n' for k, v in (('title', 'My own book'), ('author', 'Own Author'), ('library', s['library_id']), ('folder', place)))
+body = parts.encode() + f'--{line}\r\nContent-Disposition: form-data; name="0"; filename="1.mp3"\r\nContent-Type: audio/mpeg\r\n\r\n'.encode() + track + f'\r\n--{line}--\r\n'.encode()
+web.open(urllib.request.Request(base + '/api/upload', body, {'Authorization': 'Bearer ' + token, 'Content-Type': 'multipart/form-data; boundary=' + line})).read()
+mine = page('my/uploaded', {'library': s['library_id'], 'books': [{'folder': 'Own Author/My own book', 'title': 'My own book', 'author': 'Own Author'}]})
+own = mine['items'][0]['item'] if mine['items'] else None
+info = own and page('my/item?id=' + own)
+ok('a book of one\'s own can be rated and hidden, its files are left alone', info and info['state'] == 'own' and info['book'] and info['hide'] and not info['can_download'] and not info['can_remove'], (mine, info))
+ok('and its rating is kept', page('my/rate', {'item': own, 'kind': 'book', 'value': 8})['book']['mine'] == 8)
+call('DELETE', f'/api/items/{own}?hard=1', token=token)
 print('All checks passed')

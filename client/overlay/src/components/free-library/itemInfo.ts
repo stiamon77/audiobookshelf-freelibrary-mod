@@ -40,7 +40,7 @@ export function useItemInfo(itemId: string) {
         load()
         reloads.set(key, load)
         entry.timer = setInterval(() => {
-          if (!document.hidden && entry.info && entry.info.state !== 'audio') load()
+          if (!document.hidden && entry.info && entry.info.state !== 'audio' && entry.info.state !== 'own') load()
         }, 4000)
       }
       entry.listeners.add(listener)

@@ -28,7 +28,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from catalog import BadCatalog, Catalog  # noqa: E402
-from own import Own  # noqa: E402
+from own import OWN_TABLES, Own  # noqa: E402
 from personal import TABLES, WORKER, Personal  # noqa: E402
 from stub import voices, write_stub  # noqa: E402
 
@@ -130,6 +130,7 @@ DEFAULTS = {
     'p2p': {'port': 0, 'up_mb': 0, 'down_mb': 0, 'dht': False, 'interface': '', 'proxy_host': '', 'proxy_port': 1080, 'proxy_user': '', 'proxy_password': '', 'at_once': 50},
     'extras': {'ratings': True, 'community': True, 'own': True, 'stops': True, 'stops_own': True, 'stops_common': True},  # stops: at least one of the two
     'one_card': True,  # a book with several recordings stands on the shelves once
+    'own_next': -1,  # the next free number for them, counted down
     'own_seen': '',  # books that people have put into the folder themselves, as of the last scan
     'nested_series': True,  # a series that is part of another one stands inside it
     'key_id': None, 'work_key': None, 'made_keys': None, 'stop_tags': {},
@@ -152,7 +153,7 @@ class State:
               asked integer, evicted integer not null default 0, gone integer not null default 0, error text, error_at integer, got_at integer, meta text,
               uploaded integer not null default 0, stop text not null default '[]', asked_by text);
             create table if not exists files (item integer, n integer, name text, title text, sec real, size integer, primary key (item, n));
-        ''' + TABLES)
+        ''' + TABLES + OWN_TABLES)
         have = {r['name'] for r in self.q('pragma table_info(items)')}
         for name, kind in {'meta': 'text', 'uploaded': 'integer not null default 0', 'stop': "text not null default '[]'", 'asked_by': 'text'}.items():  # made by an earlier version
             if name not in have:
@@ -502,6 +503,7 @@ class Module(Personal, Own):
                 done = set(self.st.get('done')) - {5}
                 try:
                     if again:
+                        self.keep_own_folder(path)
                         self.set_folder(path)
                 except Fail:  # it holds files of somebody else now: another one is needed
                     done.discard(2)

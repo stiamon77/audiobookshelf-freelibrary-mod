@@ -20,7 +20,7 @@ A module for [Audiobookshelf](https://github.com/advplyr/audiobookshelf). You co
 - Choose by recording language, genre, subgenre, author or single book. You see how many books it makes and how much space they take.
 - With a link, the catalog is checked every 6 hours, and new books of the chosen genres are added by themselves. With a file, upload a newer one.
 - Your own corrections in the cards are not overwritten by catalog updates.
-- Books of your own fit in too: upload them through the usual form or copy them into the folder, and they appear by themselves. They are never shared with other servers and have no ratings or stop list of the module.
+- Books of your own fit in too: upload them through the usual form or copy them into the folder, and they appear by themselves. Ratings, stop lists and the choice of a recording work for them too, and a book the catalog already has gets your recording as one more voice. They are never shared with other servers, and the module does not delete their files.
 
 ### Downloads on demand
 

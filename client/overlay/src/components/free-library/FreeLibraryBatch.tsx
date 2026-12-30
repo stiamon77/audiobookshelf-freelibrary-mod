@@ -27,7 +27,7 @@ export function useFreeLibraryBatch(selectedItems: readonly SelectedMediaItem[],
   const [busy, setBusy] = useState(false)
   const [confirmState, setConfirmState] = useState<ConfirmState | null>(null)
 
-  const away = cards.filter(({ id, card }) => !card.audio && !downloading.includes(id))
+  const away = cards.filter(({ id, card }) => card.audio === false && !downloading.includes(id))
   const here = cards.filter(({ card }) => card.audio)
   const sum = (part: typeof cards) => size(part.reduce((all, { card }) => all + card.size, 0))
 

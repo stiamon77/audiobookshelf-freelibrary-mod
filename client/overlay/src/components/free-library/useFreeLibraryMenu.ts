@@ -58,11 +58,11 @@ export function useFreeLibraryMenu({ itemId, libraryId, title, author, items, on
       })
       own.push({ text: t('FreeLibraryAddToStopList'), subitems: choices.map((choice) => ({ ...choice, func: 'freeLibraryHide' })) })
     }
-    if (!card.audio && !loading && library.can_download) own.push({ text: t('FreeLibraryLoadToServer'), func: 'freeLibraryLoad' })
+    if (card.audio === false && !loading && library.can_download) own.push({ text: t('FreeLibraryLoadToServer'), func: 'freeLibraryLoad' })
     if (loading && canCancel) own.push({ text: t('FreeLibraryCancel'), func: 'freeLibraryCancel' })
     if (card.audio && library.can_remove) own.push({ text: t('FreeLibraryRemoveFiles'), func: 'freeLibraryRemove' })
     // without the files "Download" would save a silent track
-    const stock = card.audio ? items : items.filter((item) => item.func !== 'download')
+    const stock = card.audio !== false ? items : items.filter((item) => item.func !== 'download')
     // next to the other "Add to …"; without them above the tools and the deletion
     const at =
       stock.findLastIndex((item) => ABOVE.includes(item.func ?? '')) + 1 || stock.findIndex((item) => item.subitems || item.func === 'deleteLibraryItem')

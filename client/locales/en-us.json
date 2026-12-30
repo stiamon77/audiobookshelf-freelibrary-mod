@@ -24,7 +24,7 @@
   "FreeLibraryKeyReady": "Key accepted, user {user}",
   "FreeLibraryByLink": "Link",
   "FreeLibraryByFile": "Upload a file",
-  "FreeLibraryUploadHelp": "You can add a book of your own too: it appears on the shelves by itself. Only this server has it, it is not shared with others. Such books have no ratings and no stop list.",
+  "FreeLibraryUploadHelp": "You can add a book of your own too: it appears on the shelves by itself. Only this server has it, it is not shared with others. Ratings, stop lists and the choice of a recording work for it too.",
   "FreeLibraryUploadAdding": "Adding to the library…",
   "FreeLibraryUploadAdded": "On the shelves now:",
   "FreeLibraryUploadLater": "Uploaded. The library is busy, the book appears on the shelves by itself in a few minutes.",

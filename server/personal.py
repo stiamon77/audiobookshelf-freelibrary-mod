@@ -63,8 +63,8 @@ class Personal:
         p = me.get('permissions') or {}
         if me.get('type') == 'guest' or not p.get('accessAllLibraries') and self.st.get('library_id') not in (me.get('librariesAccessible') or p.get('librariesAccessible') or []):
             raise self.Fail('forbidden')
-        r = self.st.q('select id from items where abs_id=?', abs_id)
-        e = self.cat.editions.get(r[0]['id']) if r and self.cat else None
+        r = self.st.q('select id from cards where abs_id=?', abs_id)
+        e = self.whole.editions.get(r[0]['id']) if r and self.whole else None
         if not e:
             raise self.Fail('not_found')
         return r[0]['id'], e
@@ -76,23 +76,23 @@ class Personal:
         except self.Fail:
             return None  # another library, a podcast, a guest
         tr, x, b = self.tr(lang), self.st.get('extras'), e['book']
-        row = self.st.q('select state,error,asked,asked_by from items where id=?', i)[0]
+        row = next(iter(self.st.q('select state,error,asked,asked_by from items where id=?', i)), None) or dict(state='own', error=None, asked=None, asked_by=None)
         waiting, now = [x for x in self.waiting() if x not in self.loading], self.loading.get(i)
-        state = 'audio' if row['state'] == 'audio' else 'loading' if now else 'queued' if i in waiting else 'stub'
+        state = row['state'] if row['state'] in ('audio', 'own') else 'loading' if now else 'queued' if i in waiting else 'stub'
 
         def mark(kind, target):
             mine = self.st.q('select value from ratings where user=? and kind=? and id=?', me['id'], kind, target)
             a = self.average(kind, target)
             return dict(mine=mine[0]['value'] if mine else 0, average=round(a[0], 1) if a else None, votes=a[1] if a else 0)
-        hide = [dict(kind='book', id=b['id'], name=b['title'])] + [dict(kind='author', id=a, name=self.cat.people[a]) for a in b['authors'][:5]] \
-            + [dict(kind='narrator', id=n, name=self.cat.readers[n]) for n in e['reader_ids'][:5]] \
+        hide = [dict(kind='book', id=b['id'], name=b['title'])] + [dict(kind='author', id=a, name=self.whole.people[a]) for a in b['authors'][:5]] \
+            + [dict(kind='narrator', id=n, name=self.whole.readers[n]) for n in e['reader_ids'][:5]] \
             + [dict(kind='genre', id=g, name=name) for g, name in self.genres_of(b, tr)]
         return dict(
             state=state, place=waiting.index(i) + 1 if state == 'queued' else 0,
             current=self.now(now) if state == 'loading' else None, error=row['error'] if state == 'stub' else None,
-            size=round((self.st.q('select sum(size) s from files where item=?', i)[0]['s'] if state == 'audio' else 0) or self.cat.size(e)),
-            can_cancel=state in ('loading', 'queued') and self.may_cancel(me, row['asked_by']), can_download=self.may_download(me), can_remove=self.may_remove(me),
-            community=dict(rating=round(rated[0], 1), votes=rated[1]) if (rated := x['ratings'] and x['community'] and self.cat.rating(e)) else None,
+            size=round((self.st.q('select sum(size) s from files where item=?', i)[0]['s'] if state == 'audio' else 0) or self.whole.size(e)),
+            can_cancel=state in ('loading', 'queued') and self.may_cancel(me, row['asked_by']), can_download=state != 'own' and self.may_download(me), can_remove=state != 'own' and self.may_remove(me),
+            community=dict(rating=round(rated[0], 1), votes=rated[1]) if (rated := x['ratings'] and x['community'] and self.whole.rating(e)) else None,
             book=mark('book', b['id']) if x['ratings'] and x['own'] else None, voice=mark('voice', i) if x['ratings'] and x['own'] else None,
             series=self.series_paths(b) if self.st.get('nested_series') else [],
             hide=hide if any(self.may_list(me)) else [])
@@ -105,13 +105,13 @@ class Personal:
         if x['own']:
             own = {r['id']: r['a'] for r in self.st.q("select id,avg(value) a from ratings where kind='book' group by id")}
         books = {}
-        for r in self.st.q('select id from items where gone=0'):
-            if e := self.cat.editions.get(r['id']):
+        for r in self.st.q('select id from cards where gone=0'):
+            if e := self.whole.editions.get(r['id']):
                 books[e['book']['id']] = e
         for b, e in books.items():
-            site = self.cat.rating(e) if x['community'] else None
+            site = self.whole.rating(e) if x['community'] else None
             for a in e['book']['authors']:
-                marks = out.setdefault(self.cat.people[a], ([], []))
+                marks = out.setdefault(self.whole.people[a], ([], []))
                 if site:
                     marks[0].append(site[0])
                 if b in own:
@@ -124,10 +124,10 @@ class Personal:
         if x['ratings'] and x['own']:
             for r in self.st.q("select id,value from ratings where kind='voice'"):
                 votes.setdefault(r['id'], []).append(r['value'])
-        readers = {i: set(self.cat.editions[i]['reader_ids']) for i in votes if i in self.cat.editions}
+        readers = {i: set(self.whole.editions[i]['reader_ids']) for i in votes if i in self.whole.editions}
 
         def of(i):
-            mine = set(self.cat.editions[i]['reader_ids'])
+            mine = set(self.whole.editions[i]['reader_ids'])
             all_ = [v for j, theirs in readers.items() if j == i or mine & theirs for v in votes[j]]
             return dict(average=round(sum(all_) / len(all_), 1), votes=len(all_)) if all_ else None
         return of if x['ratings'] and x['own'] else None
@@ -138,8 +138,8 @@ class Personal:
             i, e = self.item(me, abs_id)
         except self.Fail:
             return []
-        ids = {r['id']: r['abs_id'] for r in self.st.q('select id,abs_id from items where abs_id is not null')}  # also those left on the disk after the choice was changed
-        out = [x for x, y in self.cat.editions.items() if y['book']['id'] == e['book']['id'] and x in ids]
+        ids = {r['id']: r['abs_id'] for r in self.st.q('select id,abs_id from cards where abs_id is not null')}  # also those left on the disk after the choice was changed
+        out = [x for x, y in self.whole.editions.items() if y['book']['id'] == e['book']['id'] and x in ids]
         hidden = self.hidden_for(me)
         out = [x for x in out if x not in hidden]
         p = me.get('permissions') or {}
@@ -148,7 +148,7 @@ class Personal:
             tags = {x['id']: set(x['media'].get('tags') or []) for x in self.api('POST', '/api/items/batch/get', {'libraryItemIds': [ids[x] for x in out]})['libraryItems']}
             deny = p.get('selectedTagsNotAccessible')
             out = [x for x in out if bool(tags.get(ids[x], set()) & chosen) != bool(deny)]
-        E = self.cat.editions
+        E = self.whole.editions
         out.sort(key=lambda x: (x != i, E[x]['code'] != e['code'], ', '.join(E[x]['readers'])))
         langs, rating, main = self.tr().get('langs', {}), self.narrator_ratings(), self.main_of(me)
         return [dict(item=ids[x], main=main(x), rating=rating and rating(x), rated=bool(rating), narrators=E[x]['readers'], seconds=E[x]['seconds'], lang=langs.get(E[x]['code'], E[x]['lang']) if E[x]['code'] != e['code'] or x == i else None)
@@ -157,7 +157,7 @@ class Personal:
     def genres_of(self, b, tr):
         """[(genre, its name)] of a book, the narrower ones first"""
         names = tr.get('genres', {})
-        return [(g, names.get(self.cat.genre_names[g], self.cat.genre_names[g])) for g in dict.fromkeys(g for link in b['links'] for g in reversed(link) if g)]
+        return [(g, names.get(self.whole.genre_names[g], self.whole.genre_names[g])) for g in dict.fromkeys(g for link in b['links'] for g in reversed(link) if g)]
 
     def known(self, me, abs_ids, limit=200):
         """[(recording, abs item, state)] of the asked items that belong to the module"""
@@ -166,23 +166,23 @@ class Personal:
         if me['type'] == 'guest' or not mine or not self.cat:
             return []
         asked = [str(i) for i in abs_ids][:limit]
-        rows = self.st.q(f"select id,abs_id,state from items where abs_id in ({','.join('?' * len(asked))})", *asked)
-        return [(r['id'], r['abs_id'], r['state']) for r in rows if r['id'] in self.cat.editions]
+        rows = self.st.q(f"select id,abs_id,state from cards where abs_id in ({','.join('?' * len(asked))})", *asked)
+        return [(r['id'], r['abs_id'], r['state']) for r in rows if r['id'] in self.whole.editions]
 
     def cards(self, me, x, token):
         """{abs item: ratings (community, the book and the recording on this server), is the audio here, its size, whom and what a stop list can take} for the cards on the screen"""
         out, tr = {}, self.tr()
         marks_of, main, hidden, voices = self.marks(), self.main_of(me), self.hidden_for(me), {}
         seen = self.visible(me, token)
-        for r in self.st.q('select id,abs_id from items where abs_id is not null'):
-            if (e := self.cat and self.cat.editions.get(r['id'])) and r['id'] not in hidden and (seen is None or r['abs_id'] in seen):
+        for r in self.st.q('select id,abs_id from cards where abs_id is not null'):
+            if (e := self.whole and self.whole.editions.get(r['id'])) and r['id'] not in hidden and (seen is None or r['abs_id'] in seen):
                 voices[e['book']['id']] = voices.get(e['book']['id'], 0) + 1
         rows = self.known(me, x['items'])
         disk = {r['item']: r['s'] for r in self.st.q(f"select item,sum(size) s from files where item in ({','.join(str(i) for i, _, state in rows if state == 'audio') or 'null'}) group by item")}
         for i, abs_id, state in rows:
-            e, marks = self.cat.editions[i], marks_of(i)
-            out[abs_id] = dict(book=e['book']['id'], voices=voices.get(e['book']['id'], 1), main=main(i), rating=[round(x, 1) if x else None for x in marks], audio=state == 'audio', size=round(disk.get(i) or self.cat.size(e)),
-                               narrators=[self.cat.readers[n] for n in e['reader_ids'][:5]], genres=self.genres_of(e['book'], tr))
+            e, marks = self.whole.editions[i], marks_of(i)
+            out[abs_id] = dict(book=e['book']['id'], voices=voices.get(e['book']['id'], 1), main=main(i), rating=[round(x, 1) if x else None for x in marks], audio=None if state == 'own' else state == 'audio', size=round(disk.get(i) or self.whole.size(e)),
+                               narrators=[self.whole.readers[n] for n in e['reader_ids'][:5]], genres=self.genres_of(e['book'], tr))
         return out
 
     def marks(self):
@@ -191,8 +191,8 @@ class Personal:
         own = {(r['kind'], r['id']): r['a'] for r in self.st.q('select kind,id,avg(value) a from ratings group by kind,id')} if x['ratings'] and x['own'] else {}
 
         def of(i):
-            e = self.cat.editions[i]
-            site = self.cat.rating(e) if x['ratings'] and x['community'] else None
+            e = self.whole.editions[i]
+            site = self.whole.rating(e) if x['ratings'] and x['community'] else None
             return site and site[0], own.get(('book', e['book']['id'])), own.get(('voice', i))
         return of
 
@@ -221,15 +221,15 @@ class Personal:
 
         What this person did himself goes first: chose it, rated its voice, listened to it. Then what the administrator
         chose for everybody, the ratings, the language, what is on the server already, and at last the alphabet."""
-        x, E = self.st.get('extras'), self.cat.editions
+        x, E = self.st.get('extras'), self.whole.editions
         rated = x['ratings'] and x['own']
         mains = {(r['owner'] == ALL, r['item']) for r in self.st.q('select owner,item from mains where owner in (?,?)', me['id'], ALL)}
         mine = {r['id']: r['value'] for r in self.st.q("select id,value from ratings where kind='voice' and user=?", me['id'])} if rated else {}
         votes = {r['id']: r['a'] for r in self.st.q("select id,avg(value) a from ratings where kind='voice' group by id")} if rated else {}
         general = self.narrator_ratings()
-        heard, rows = me.get('heard') or {}, self.st.q('select id,abs_id,state from items')
+        heard, rows = me.get('heard') or {}, self.st.q('select id,abs_id,state from cards')
         at = {r['id']: heard.get(r['abs_id'], 0) for r in rows}
-        here = {r['id'] for r in rows if r['state'] == 'audio'}
+        here = {r['id'] for r in rows if r['state'] in ('audio', 'own')}
         lang = self.language()
 
         def of(i):
@@ -276,8 +276,8 @@ class Personal:
         if not m or not self.cat or not lib or m[1] and m[1] != lib or me['type'] == 'guest' or not (one or by or nested):
             raise self.Fail('not_found')
         kind = m[2] or 'author'
-        ids = {r['abs_id']: r['id'] for r in self.st.q('select id,abs_id from items where abs_id is not null') if r['id'] in self.cat.editions}
-        E, place = self.cat.editions, self.chooser(me) if one else None
+        ids = {r['abs_id']: r['id'] for r in self.st.q('select id,abs_id from cards where abs_id is not null') if r['id'] in self.whole.editions}
+        E, place = self.whole.editions, self.chooser(me) if one else None
 
         def ask(q):
             return self.abs.call('GET', url.path + ('?' + urllib.parse.urlencode(q) if q else ''), token, timeout=120)
@@ -342,7 +342,7 @@ class Personal:
             for abs_id, i in ids.items():
                 if i not in hidden and (seen is None or abs_id in seen):
                     for a in E[i]['book']['authors']:
-                        books.setdefault(self.cat.people[a], set()).add(E[i]['book']['id'])
+                        books.setdefault(self.whole.people[a], set()).add(E[i]['book']['id'])
             return [dict(a, numBooks=len(books[a['name']])) if a.get('name') in books and 'numBooks' in a else a for a in rows]
 
         if kind == 'author':
@@ -423,7 +423,7 @@ class Personal:
         """"Continue series". Audiobookshelf takes another recording of the book just heard for the next one, and offers a book for every
         level of nested series, by the numbers, which the outer ones do not have. Here the next is another book, in the order of the tree."""
         def book(abs_id):
-            return self.cat.editions[ids[abs_id]]['book']['id'] if abs_id in ids else abs_id
+            return self.whole.editions[ids[abs_id]]['book']['id'] if abs_id in ids else abs_id
 
         def series_of(r):
             x = r['media']['metadata'].get('series')
@@ -435,14 +435,14 @@ class Personal:
         for r in rows:
             x = series_of(r)
             s = self.series_named(x.get('name')) if nested else None
-            order = self.reading_order(s) if s is not None and self.cat.series[s]['kids'] else {}
+            order = self.reading_order(s) if s is not None and self.whole.series[s]['kids'] else {}
             if order or one and book(r['id']) in heard:
                 if every is None:
                     every = {s['id']: s['books'] for s in self.kept(me, f"/api/libraries/{self.st.get('library_id')}/series?limit=1000000&minified=1", token)['results']}
                 books = sorted(every.get(x.get('id')) or [], key=lambda b: order.get(book(b['id']), len(order)))
                 last = max((n for n, b in enumerate(books) if book(b['id']) in heard), default=-1)
                 at = self.series_named(x.get('name'))
-                numbers = dict(self.cat.series[at]['books']) if at is not None else {}
+                numbers = dict(self.whole.series[at]['books']) if at is not None else {}
                 r = next(iter(books[last + 1:]), None)
                 if r:
                     n = numbers.get(book(r['id']))
@@ -455,7 +455,7 @@ class Personal:
         """{book: its place in the series, going through the series inside}"""
         out = {}
         for k in [s, *self.below(s)]:
-            for b, _ in self.cat.series[k]['books']:
+            for b, _ in self.whole.series[k]['books']:
                 out.setdefault(b, len(out))
         return out
 
@@ -463,13 +463,13 @@ class Personal:
     # Audiobookshelf knows only flat series, told apart by their names. A book gets all the levels, and here they are put into each other again.
     def series_named(self, name):
         """The series of the catalog; of several with this name the one with the most in it."""
-        return max(self.cat.series_by_name.get(name, []), key=lambda s: (len(self.cat.series[s]['kids']), len(self.cat.series[s]['books'])), default=None)
+        return max(self.whole.series_by_name.get(name, []), key=lambda s: (len(self.whole.series[s]['kids']), len(self.whole.series[s]['books'])), default=None)
 
     def inner(self, names):
         """Of these series those that are part of another one of them. One whose outer series is not there (a filter has left it out) stands for itself."""
-        S, out = self.cat.series, set()
+        S, out = self.whole.series, set()
         for name in names:
-            same = self.cat.series_by_name.get(name, [])
+            same = self.whole.series_by_name.get(name, [])
             if same and all(S[s]['parents'] or not (S[s]['kids'] or S[s]['books']) for s in same) \
                     and any(S[p]['name'] in names for s in same for way in self.ways_up(s) for p in way[:-1] if S[p]['name'] != name):
                 out.add(name)
@@ -477,17 +477,17 @@ class Personal:
 
     def below(self, s):
         out = []
-        for k in self.cat.series[s]['kids']:
+        for k in self.whole.series[s]['kids']:
             out += [k, *(x for x in self.below(k) if x not in out)] if k not in out else []
         return out
 
     def names_below(self, name):
         s = self.series_named(name)
-        return {self.cat.series[k]['name'] for k in self.below(s)} if s is not None else set()
+        return {self.whole.series[k]['name'] for k in self.below(s)} if s is not None else set()
 
     def ways_up(self, s):
         """All ways from the outermost series to this one: [[series, ...], ...]"""
-        up = self.cat.series[s]['parents']
+        up = self.whole.series[s]['parents']
         return [way + [s] for p in up for way in self.ways_up(p)] if up else [[s]]
 
     def series_paths(self, b):
@@ -495,7 +495,7 @@ class Personal:
         out = []
         for x in b['series']:
             for way in self.ways_up(x['id']):
-                names = [self.cat.series[s]['name'] for s in way]
+                names = [self.whole.series[s]['name'] for s in way]
                 if all(names != y['names'] for y in out):
                     out.append(dict(names=names, num=x['num']))
         return [x for x in out if not any(y is not x and y['names'][:len(x['names'])] == x['names'] for y in out)]
@@ -509,12 +509,12 @@ class Personal:
         out = {}
         for r in rows:
             if r['id'] in ids:
-                out.setdefault(self.cat.editions[ids[r['id']]]['book']['id'], []).append(r)
+                out.setdefault(self.whole.editions[ids[r['id']]]['book']['id'], []).append(r)
         return out
 
     def tree(self, s, rows, names):
         """A series with its books and the series inside; empty ones are left out. rows: cards by the number of the book, several when every recording has its own"""
-        x = self.cat.series[s]
+        x = self.whole.series[s]
         node = dict(id=names.get(x['name']), name=x['name'], items=[], series=[])
         for b, n in x['books']:
             for r in rows.get(b, []):
@@ -545,18 +545,18 @@ class Personal:
         names = self.series_ids(token)
         name = next((n for n, i in names.items() if i == x['id']), None)
         s = name and self.series_named(name)
-        if not s or not self.cat.series[s]['kids'] and not self.cat.series[s]['parents']:
+        if not s or not self.whole.series[s]['kids'] and not self.whole.series[s]['parents']:
             return None
-        ids = {r['abs_id']: r['id'] for r in self.st.q('select id,abs_id from items where abs_id is not null') if r['id'] in self.cat.editions}
+        ids = {r['abs_id']: r['id'] for r in self.st.q('select id,abs_id from cards where abs_id is not null') if r['id'] in self.whole.editions}
         chosen = urllib.parse.quote(base64.b64encode(x['id'].encode()).decode())
         rows = self.page(me, {'path': f'/api/libraries/{lib}/items?filter=series.{chosen}&limit=0&minified=1', 'whole': True}, token)['results']
         node = self.whole_tree(s, rows, ids, names)
         if not node:
             return None
         ways = []
-        for same in self.cat.series_by_name[name]:
+        for same in self.whole.series_by_name[name]:
             for way in self.ways_up(same):
-                way = [dict(id=names.get(self.cat.series[p]['name']), name=self.cat.series[p]['name']) for p in way[:-1]]
+                way = [dict(id=names.get(self.whole.series[p]['name']), name=self.whole.series[p]['name']) for p in way[:-1]]
                 if way and way not in ways:
                     ways.append(way)
         return dict(tree=node, above=ways)
@@ -571,7 +571,7 @@ class Personal:
             if r['name'] in inner:
                 continue
             s = self.series_named(r['name'])
-            if s is not None and self.cat.series[s]['kids'] and r.get('items'):
+            if s is not None and self.whole.series[s]['kids'] and r.get('items'):
                 node = self.whole_tree(s, r['items'], ids, names)
                 if node and node['series']:
                     r = dict(r, tree=node)
@@ -592,7 +592,7 @@ class Personal:
                 continue
             name = c['name']
             if name in inner:
-                name = next((n for way in self.ways_up(s) if (n := self.cat.series[way[0]]['name']) in every), name)
+                name = next((n for way in self.ways_up(s) if (n := self.whole.series[way[0]]['name']) in every), name)
             if name in seen:
                 continue
             seen.add(name)
@@ -631,7 +631,7 @@ class Personal:
                 votes = {}  # a book with several recordings counts once, as on the card
                 for i in (ids[b] for b in books if b in ids):
                     if m := marks_of(i)[place]:
-                        votes[i if by == 'voice' else self.cat.editions[i]['book']['id']] = round(m, 1)
+                        votes[i if by == 'voice' else self.whole.editions[i]['book']['id']] = round(m, 1)
                 return round(sum(votes.values()) / len(votes) + 1e-9, 1) if votes else None  # the number on the card
         order = sorted(((value(r), r) for r in rows), key=lambda p: (p[0] is None, (-p[0] if down else p[0]) if p[0] is not None else 0))
         return [r for _, r in order]
@@ -723,7 +723,7 @@ class Personal:
     def stops(self, me, lang=None):
         admin = me['type'] in ('root', 'admin')
         rows = {o: [dict(kind=r['kind'], id=r['id'], name=r['name']) for r in self.st.q('select * from stops where owner=? order by kind,name', o)] for o in (me['id'], ALL)}
-        have = {r['id'] for r in self.st.q('select id from items where gone=0')}
+        have = {r['id'] for r in self.st.q('select id from cards where gone=0')}
         own, common = self.may_list(me)
         return dict(enabled=own or common, own=own, common_on=common, admin=admin, mine=rows[me['id']], common=rows[ALL] if admin else None,
                     hidden=len(self.hidden(me['id']) & have), hidden_common=len(self.hidden(ALL) & have) if admin else None,
@@ -735,9 +735,9 @@ class Personal:
         if not self.cat or not words:
             return []
         names = self.tr(lang).get('genres', {})
-        genres = {i: names.get(n, n) for i, n in self.cat.genre_names.items()}
+        genres = {i: names.get(n, n) for i, n in self.whole.genre_names.items()}
         out = []
-        for kind, d in (('genre', genres), ('author', self.cat.people), ('narrator', self.cat.readers), ('book', self.books())):
+        for kind, d in (('genre', genres), ('author', self.whole.people), ('narrator', self.whole.readers), ('book', self.books())):
             found = [(not t.startswith(words[0]), n, i) for i, n in d.items() if all(w in (t := n.casefold().replace('ё', 'е')) for w in words)]
             out += [dict(kind=kind, id=i, name=n) for _, n, i in sorted(found)[:8]]
         return out
@@ -751,7 +751,7 @@ class Personal:
         if x['on']:
             if not self.cat:
                 raise self.Fail('no_catalog')
-            name = {'genre': self.cat.genre_names, 'author': self.cat.people, 'narrator': self.cat.readers, 'book': self.books()}[kind].get(i)
+            name = {'genre': self.whole.genre_names, 'author': self.whole.people, 'narrator': self.whole.readers, 'book': self.books()}[kind].get(i)
             if name is None:
                 raise self.Fail('not_found')
             if kind == 'genre':
@@ -763,7 +763,7 @@ class Personal:
         return self.stops(me)
 
     def books(self):
-        return {e['book']['id']: e['book']['title'] for e in self.cat.editions.values()}
+        return {e['book']['id']: e['book']['title'] for e in self.whole.editions.values()}
 
     def hide(self, me, x):
         """Put the books themselves, their authors, their narrators and named genres ("genre:7") on the listener's own list, the common one or both.
@@ -772,18 +772,18 @@ class Personal:
         if me['id'] in self.blocked and me['id'] in owners or not all(self.may_list(me)[o == ALL] for o in owners):
             raise self.Fail('forbidden')
         genres = {int(k[6:]) for k in kinds if k.startswith('genre:') and k[6:].isdigit()}
-        if not owners or not kinds or kinds - {'book', 'author', 'narrator'} - {f'genre:{g}' for g in genres} or genres - set(self.cat.genre_names if self.cat else ()):
+        if not owners or not kinds or kinds - {'book', 'author', 'narrator'} - {f'genre:{g}' for g in genres} or genres - set(self.whole.genre_names if self.cat else ()):
             raise self.Fail('internal')
         before = {o: self.hidden(o) for o in owners}
         for i, _, _ in self.known(me, x['items']):
-            e = self.cat.editions[i]
+            e = self.whole.editions[i]
             b = e['book']
-            rows = [('book', b['id'], b['title'])] * ('book' in kinds) + [('author', a, self.cat.people[a]) for a in b['authors'] if 'author' in kinds] \
-                + [('narrator', n, self.cat.readers[n]) for n in e['reader_ids'] if 'narrator' in kinds] + [('genre', g, name) for g, name in self.genres_of(b, self.tr()) if g in genres]
+            rows = [('book', b['id'], b['title'])] * ('book' in kinds) + [('author', a, self.whole.people[a]) for a in b['authors'] if 'author' in kinds] \
+                + [('narrator', n, self.whole.readers[n]) for n in e['reader_ids'] if 'narrator' in kinds] + [('genre', g, name) for g, name in self.genres_of(b, self.tr()) if g in genres]
             for row in rows:
                 for o in owners:
                     self.st.q('insert or replace into stops values (?,?,?,?)', o, *row)
-        here = self.st.q('select id,abs_id from items where abs_id is not null')
+        here = self.st.q('select id,abs_id from cards where abs_id is not null')
         fresh = {o: self.hidden(o) - before[o] for o in owners}
         new = {o: [r['abs_id'] for r in here if r['id'] in fresh[o]] for o in owners}
         self.due.set()
@@ -797,7 +797,7 @@ class Personal:
         if not self.cat or not any(s.values()):
             return set()
         out = set()
-        for i, e in self.cat.editions.items():
+        for i, e in self.whole.editions.items():
             b = e['book']
             if b['id'] in s['book'] or any(g in s['genre'] for link in b['links'] for g in link) \
                     or b['authors'] and s['author'].issuperset(b['authors']) or e['reader_ids'] and s['narrator'].issuperset(e['reader_ids']):
@@ -849,8 +849,8 @@ class Personal:
     def apply_stops(self):
         self.ensure_worker()
         want = self.stop_map()
-        rows = [r for r in self.st.q('select id,abs_id,stop from items where abs_id is not null') if r['stop'] != want.get(r['id'], '[]')]
-        tr = self.tr()
+        rows = [r for r in self.st.q('select id,abs_id,stop from cards where abs_id is not null') if r['stop'] != want.get(r['id'], '[]')]
+        tr, ours = self.tr(), {x['tag'] for x in self.st.get('stop_tags').values()}
         for n in range(0, len(rows), 50):
             part = {r['abs_id']: r for r in rows[n:n + 50]}
             with self.busy:
@@ -858,14 +858,15 @@ class Personal:
                 body = []
                 for x in got:
                     r = part[x['id']]
-                    keep = [t for t in x['media'].get('tags') or [] if t not in json.loads(r['stop'])]
+                    keep = [t for t in x['media'].get('tags') or [] if t not in ours]
                     body.append({'id': x['id'], 'mediaPayload': {'tags': keep + json.loads(want.get(r['id'], '[]'))}})
                 if body:
                     self.api('POST', '/api/items/batch/update', body, timeout=600)
                 for x in got:
                     i = part[x['id']]['id']
-                    self.st.q('update items set stop=? where id=?', want.get(i, '[]'), i)
-                    self.write_meta(i, tr)
+                    self.st.q(f"update {'items' if i > 0 else 'own'} set stop=? where id=?", want.get(i, '[]'), i)
+                    if i > 0:  # what lies beside a book of one's own is not the module's
+                        self.write_meta(i, tr)
         self.sync_users()
 
     released = False

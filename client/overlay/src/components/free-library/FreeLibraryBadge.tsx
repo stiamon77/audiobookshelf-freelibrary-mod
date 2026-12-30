@@ -45,22 +45,24 @@ export default function FreeLibraryBadge({ itemId, libraryId }: { itemId: string
       </div>
     )
   }
-  if (!card) return null
+  if (!card || (card.audio === null && card.voices < 2)) return null
   const text = t(card.audio ? 'FreeLibraryCardAudio' : 'FreeLibraryCardStub')
   const voices = t('FreeLibraryVoicesCount', { count: card.voices })
   return (
     <div className="absolute inset-s-[0.375em] bottom-[0.375em] z-20 flex gap-[0.3em]">
-      <Tooltip text={text} position="right" lazy>
-        <span cy-id="freeLibraryState" role="img" aria-label={text} className={mergeClasses(PILL, 'w-[1.5em]')}>
-          <span
-            aria-hidden="true"
-            className={mergeClasses('material-symbols', card.audio ? 'fill text-green-500' : 'text-gray-200')}
-            style={{ fontSize: '1em' }}
-          >
-            {card.audio ? 'cloud_done' : 'cloud_off'}
+      {card.audio !== null && (
+        <Tooltip text={text} position="right" lazy>
+          <span cy-id="freeLibraryState" role="img" aria-label={text} className={mergeClasses(PILL, 'w-[1.5em]')}>
+            <span
+              aria-hidden="true"
+              className={mergeClasses('material-symbols', card.audio ? 'fill text-green-500' : 'text-gray-200')}
+              style={{ fontSize: '1em' }}
+            >
+              {card.audio ? 'cloud_done' : 'cloud_off'}
+            </span>
           </span>
-        </span>
-      </Tooltip>
+        </Tooltip>
+      )}
       {card.voices > 1 && (
         <Tooltip text={voices} position="right" lazy>
           <span cy-id="freeLibraryVoices" role="img" aria-label={voices} className={mergeClasses(PILL, 'gap-[0.15em] px-[0.4em] text-gray-200')}>
