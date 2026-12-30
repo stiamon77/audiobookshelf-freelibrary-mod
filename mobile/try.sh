@@ -5,7 +5,7 @@ id=io.github.stiamon77.freelibrary
 new=$(cat mobile/VERSION)
 
 version() { adb shell dumpsys package "$id" | grep -m1 -o 'versionName=.*' | cut -d= -f2 | tr -d '\r'; }
-job() { adb shell cmd jobscheduler run -f -u 0 "$id" "$1"; } # 7302 once a day, 7303 when the app is free
+job() { adb shell cmd jobscheduler run -f -u 0 "$id" "$1"; } # 7302 a few times a day, 7303 when the app is free
 fail() { echo "::error::$1"; adb exec-out screencap -p > screen-failed.png; adb logcat -d | grep -E "FreeLibrary|PackageInstaller|AndroidRuntime|JobScheduler.*$id" | tail -60; exit 1; }
 screen() { # name: a picture, and the text as a screen reader gets it in ui.xml
   adb exec-out screencap -p > "screen-$1.png"
@@ -77,7 +77,7 @@ adb shell input keyevent HOME; sleep 2
 job 7303
 wait_for "$new"
 sleep 5
-adb shell dumpsys jobscheduler "$id" | grep -q '/7302' || fail 'After the update there is no daily check'
+adb shell dumpsys jobscheduler "$id" | grep -q '/7302' || fail 'After the update nothing looks for the next one'
 start; sleep 12
 adb shell pidof "$id" || fail 'The updated app has stopped'
 echo "OK: updated itself to $new without a question"

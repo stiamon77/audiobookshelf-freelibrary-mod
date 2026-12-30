@@ -51,7 +51,7 @@ object FreeLibraryUpdates {
   private const val TAG = "FreeLibraryUpdates"
   private const val CHANNEL = "free_library_update"
   private const val NOTIFICATION = 7301
-  const val JOB_DAILY = 7302
+  const val JOB_CHECK = 7302
   private const val JOB_LATER = 7303
   const val OPEN_SETTINGS = "freeLibrarySettings"
 
@@ -267,19 +267,19 @@ object FreeLibraryUpdates {
     return !visible && !sound && !downloads
   }
 
-  // ---------- once a day ----------
+  // ---------- by itself, a few times a day ----------
 
   fun schedule(context: Context) {
     val jobs = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
     if (!auto(context)) {
-      jobs.cancel(JOB_DAILY)
+      jobs.cancel(JOB_CHECK)
       jobs.cancel(JOB_LATER)
       return
     }
-    if (jobs.allPendingJobs.any { it.id == JOB_DAILY }) return
+    if (jobs.allPendingJobs.any { it.id == JOB_CHECK }) return
     jobs.schedule(
-      JobInfo.Builder(JOB_DAILY, ComponentName(context, FreeLibraryUpdateJob::class.java))
-        .setPeriodic(TimeUnit.HOURS.toMillis(24))
+      JobInfo.Builder(JOB_CHECK, ComponentName(context, FreeLibraryUpdateJob::class.java))
+        .setPeriodic(TimeUnit.HOURS.toMillis(6))
         .setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED)
         .setPersisted(true)
         .build()
@@ -298,10 +298,10 @@ object FreeLibraryUpdates {
   }
 
   /** The whole job; on the worker, `done` is called at the end if the app is still there. */
-  fun work(context: Context, daily: Boolean, done: () -> Unit) {
+  fun work(context: Context, look: Boolean, done: () -> Unit) {
     worker.execute {
       try {
-        if (daily) check(context)
+        if (look) check(context)
         val latest = latest(context)
         if (latest != null && auto(context)) {
           if (quiet && allowed(context)) {
@@ -323,7 +323,7 @@ object FreeLibraryUpdates {
           }
           notify(context, latest)
         }
-      } catch (problem: Exception) { // tomorrow again
+      } catch (problem: Exception) { // next time
         Log.w(TAG, "Not updated", problem)
       }
       progress = -1
@@ -388,11 +388,11 @@ class FreeLibraryUpdateReceiver : BroadcastReceiver() {
 
 class FreeLibraryUpdateJob : JobService() {
   override fun onStartJob(params: JobParameters): Boolean {
-    FreeLibraryUpdates.work(applicationContext, params.jobId == FreeLibraryUpdates.JOB_DAILY) { jobFinished(params, false) }
+    FreeLibraryUpdates.work(applicationContext, params.jobId == FreeLibraryUpdates.JOB_CHECK) { jobFinished(params, false) }
     return true
   }
 
-  override fun onStopJob(params: JobParameters) = false // no Wi-Fi any more: tomorrow again
+  override fun onStopJob(params: JobParameters) = false // no Wi-Fi any more: next time
 }
 
 @CapacitorPlugin(name = "FreeLibraryUpdater")
@@ -407,9 +407,9 @@ class FreeLibraryUpdater : Plugin() {
     }
     look(activity.intent)
     FreeLibraryUpdates.schedule(context)
-    // the daily job waits for Wi-Fi; a person without one learns about a new version here
+    // the job waits for Wi-Fi and for its hour; when the app is opened, it looks at once
     val age = System.currentTimeMillis() - FreeLibraryUpdates.store(context).getLong("checked", 0)
-    if (FreeLibraryUpdates.auto(context) && age > TimeUnit.HOURS.toMillis(24)) {
+    if (FreeLibraryUpdates.auto(context) && age > TimeUnit.HOURS.toMillis(1)) {
       FreeLibraryUpdates.worker.execute {
         runCatching { FreeLibraryUpdates.check(context) }
         FreeLibraryUpdates.changed?.invoke()

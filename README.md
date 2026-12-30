@@ -73,7 +73,7 @@ An observer without a VPN still sees that your server talks to many addresses.
 
 ### Updates and removal
 
-- The module checks for new versions every 6 hours and updates itself when nobody is listening. This can be switched off.
+- The module checks for new versions every hour and updates itself when nobody is listening. This can be switched off.
 - After an Audiobookshelf update, the matching build is installed. Until there is one, the server runs with its stock web client.
 - Builds are signed. One that does not start is rolled back.
 - The side menu shows the version of the module and whether it is ready for a new Audiobookshelf.

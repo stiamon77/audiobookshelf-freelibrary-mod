@@ -3,8 +3,8 @@ Description=Regular update check of the Free Library module
 
 [Timer]
 OnBootSec=10min
-OnUnitInactiveSec=6h
-RandomizedDelaySec=30min
+OnUnitInactiveSec=50min
+RandomizedDelaySec=10min
 
 [Install]
 WantedBy=timers.target

@@ -306,7 +306,7 @@ def check():
                     install(url, m, version, folder)
                     failed = None
                 except Stop as x:
-                    if str(x) == 'rolled_back':  # do not restart the server every six hours for the same build
+                    if str(x) == 'rolled_back':  # do not restart the server every hour for the same build
                         failed = this
                     raise
     except Stop as x:
