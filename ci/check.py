@@ -6,9 +6,12 @@ the module does not understand. A build is published only after this check has p
 
   check.py URL CATALOG FOLDER       e.g. check.py http://127.0.0.1:13378/audiobookshelf check.sqlite /audiobooks/check
   check.py URL removed              after the module was removed
+  check.py URL again                after it was installed again
+  check.py URL wiped FOLDER         after it was removed with everything
 """
 import http.cookiejar
 import json
+import os
 import re
 import sys
 import time
@@ -76,6 +79,12 @@ if catalog == 'removed':
     keys = [k['name'] for k in call('GET', '/api/api-keys', token=root)['apiKeys']]
     ok('and no API keys of the module', not any(k.startswith('Free Library') for k in keys), keys)
     sys.exit()
+if catalog == 'wiped':
+    ok('no library of the module', not any(x['name'] == 'Check library' for x in call('GET', '/api/libraries', token=token)['libraries']))
+    ok('no user of the module', not any(u['username'] == 'free-library' for u in call('GET', '/api/users', token=token)['users']))
+    ok('no API keys', not call('GET', '/api/api-keys', token=token)['apiKeys'])
+    ok('no folder', not os.path.exists(folder))
+    sys.exit()
 call('POST', '/internal-api/login', {'username': 'root', 'password': PASSWORD})
 ok('signed in through the web client', any(c.name == 'access_token' for c in jar))
 
@@ -88,12 +97,18 @@ for lang, title in (('ru', 'Семь шагов'), ('en-us', 'Seven steps')):
     ok(f'the settings page opens, language {lang}', title in html)
 ok('it is in the settings menu', 'settings/free-library' in call('GET', '/settings/general'))
 
+if catalog == 'again':  # installed again after a removal: a new key, the library is still there
+    page('key', {})
+    s = page('state')
+    ok('the library is remembered', bool(s['library_id']) and s['has_key'])
+    sys.exit()
 s = page('state')
 ok('the module supports this version', s['supported'])
 page('key', {})
 page('upload?name=check.sqlite', raw=open(catalog, 'rb').read())
 s = job()
 ok('catalog accepted', s['catalog']['voices'] == 2)
+ok('a folder with files is refused', call('POST', '/internal-api/free-library/folder', {'path': '/etc'})['error'] in ('folder_not_empty', 'folder_not_writable'))
 page('source', {'kind': 'file', 'path': folder})
 page('library', dict(s['library'], name='Check library'))
 sel = page('choice?lang=en')['sel']
@@ -152,7 +167,8 @@ def settled():
 settled()
 text = call('GET', f'/api/items/{item}', token=token)['media']['metadata']['description']
 ok('the average is in the description', '8.0' in text or '8,0' in text, text)
-ok('icons and ratings for the cards', page('my/cards', {'items': [item, 'none']}) == {item: {'rating': [None, 8.0], 'audio': False, 'size': info['size']}}, page('my/cards', {'items': [item]}))
+ok('icons and ratings for the cards', page('my/cards', {'items': [item, 'none']}) == {item: {'book': 1, 'rating': [None, 8.0, None], 'audio': False, 'size': info['size']}}, page('my/cards', {'items': [item]}))
+ok('the average of an author', page('my/authors').get('Ann Author') == [None, 8.0], page('my/authors'))
 note = page('my/version')
 ok('the version line', note['version'] == page('state')['module']['version'] and note['servers'], note)
 ok('what the menu may offer', [page('my/active')[k] for k in ('stops', 'can_download', 'can_remove')] == [True] * 3)
