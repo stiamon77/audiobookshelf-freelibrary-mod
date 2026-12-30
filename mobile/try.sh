@@ -90,6 +90,13 @@ see 'Check for an update' settings
 tap 'Check for an update'
 see "Version $new is available" found
 tap "Install $new"
+# so soon after the last installation Android asks; later it does not
+for _ in $(seq 20); do
+  [ "$(version)" = "$new" ] && break
+  screen question
+  if grep -q 'text="Do you want to update this app?"' ui.xml; then tap 'text="Update"'; break; fi
+  sleep 2
+done
 wait_for "$new"
 echo "OK: installed $new from the settings"
 adb shell am start -n "$id/com.audiobookshelf.app.MainActivity" --ez freeLibrarySettings true >/dev/null
