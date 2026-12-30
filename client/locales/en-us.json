@@ -365,5 +365,7 @@
   "FreeLibraryNarratorShort": "{rating} · votes {votes}",
   "FreeLibraryNoVotesShort": "no ratings",
   "FreeLibraryServerShort": "On this server",
-  "FreeLibraryOfTenAuthor": "{label}, average of the author's books: {n} of 10"
+  "FreeLibraryOfTenAuthor": "{label}, average of the author's books: {n} of 10",
+  "FreeLibraryBuilding": "The library is being created…",
+  "FreeLibraryRebuilding": "The library is being matched to the choice…"
 }

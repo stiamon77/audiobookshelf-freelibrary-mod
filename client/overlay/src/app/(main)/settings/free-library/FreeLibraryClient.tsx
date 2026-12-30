@@ -96,6 +96,7 @@ export default function FreeLibraryClient() {
   const [choosingFolder, setChoosingFolder] = useState(false)
   const [more, setMore] = useState(false)
   const moduleRef = useRef<HTMLElement>(null)
+  const statusRef = useRef<HTMLDivElement>(null)
   /** is the folder on the page good: null while it is being asked */
   const [folder, setFolder] = useState<{ path: string; problem: string | null } | null>(null)
 
@@ -196,6 +197,12 @@ export default function FreeLibraryClient() {
     }
   }, [askFolder, folderPath, errorText])
 
+  // the library is being made: show how it goes, if it is not on the screen
+  const building = state?.job?.kind === 'build' && isRunning(state.job)
+  useEffect(() => {
+    if (building) statusRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [building])
+
   // "what version is it" at the bottom of the menu leads here
   const ready = !!state
   useEffect(() => {
@@ -291,9 +298,11 @@ export default function FreeLibraryClient() {
     4: chosenBooks === null ? t('FreeLibraryStep4Help') : t('FreeLibraryChosenShort', { books: chosenBooks.books, voices: chosenBooks.voices }),
     5: state.library_missing
       ? t('FreeLibraryLibraryMissing')
-      : state.library_id
-        ? t('FreeLibraryLibraryReady', { n: state.counts.n })
-        : t('FreeLibraryStep5Help'),
+      : building
+        ? t(state.done.includes(5) ? 'FreeLibraryRebuilding' : 'FreeLibraryBuilding')
+        : state.library_id
+          ? t('FreeLibraryLibraryReady', { n: state.counts.n })
+          : t('FreeLibraryStep5Help'),
     6: download.all
       ? download.fresh
         ? t('FreeLibraryModeAllFresh')
@@ -599,8 +608,58 @@ export default function FreeLibraryClient() {
 
   return (
     <SettingsContent title={t('HeaderFreeLibrary')} description={t('FreeLibraryDescription')} className="max-w-6xl">
+      <ol>
+        {STEPS.map((n, index) => {
+          const done = state.done.includes(n)
+          const isOpen = open === n
+          return (
+            <li key={n} className="flex gap-3">
+              <div aria-hidden="true" className="flex w-8 shrink-0 flex-col items-center">
+                <div
+                  className={mergeClasses(
+                    'flex h-8 w-8 items-center justify-center rounded-full border-2 font-semibold',
+                    done ? 'border-success bg-darkgreen text-white' : isOpen ? 'border-success bg-primary' : 'border-foreground-subdued bg-primary'
+                  )}
+                >
+                  {done ? <span className="material-symbols text-xl">check</span> : index + 1}
+                </div>
+                {index < STEPS.length - 1 && <div className={mergeClasses('w-0.5 grow', done ? 'bg-success' : 'bg-border')} />}
+              </div>
+              <section className="min-w-0 grow pb-4">
+                <h2>
+                  <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    aria-controls={`${fieldId}-${n}`}
+                    onClick={() => setOpen(isOpen ? null : n)}
+                    className="hover:bg-table-row-bg-hover -mt-1 flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-md px-2 py-1 text-start"
+                  >
+                    <span className="min-w-0 grow">
+                      <span className="block text-lg font-semibold">
+                        {t(`FreeLibraryStep${n}`)}
+                        {done && <span className="sr-only"> ({t('FreeLibraryDone')})</span>}
+                      </span>
+                      <span className="text-foreground-muted block text-sm break-words">{summaries[n]}</span>
+                    </span>
+                    <span className="material-symbols text-2xl" aria-hidden="true">
+                      {isOpen ? 'expand_less' : 'expand_more'}
+                    </span>
+                  </button>
+                </h2>
+                {isOpen && (
+                  <div id={`${fieldId}-${n}`} className="border-border bg-primary/40 mt-2 flex flex-col gap-4 rounded-md border p-3 sm:p-4">
+                    {content[n]}
+                  </div>
+                )}
+              </section>
+            </li>
+          )
+        })}
+      </ol>
+
+      {/* below the steps: whoever has pressed the button of the last one looks here */}
       {(failure || running || job?.error || state.module.available || !state.supported || state.low_space || state.counts.failed > 0 || state.library_id) && (
-        <div className="border-border bg-primary/40 mb-5 flex flex-col gap-3 rounded-md border p-3">
+        <div ref={statusRef} cy-id="freeLibraryStatus" className="border-border bg-primary/40 mb-5 flex flex-col gap-3 rounded-md border p-3">
           {failure && (
             <Note icon="error" tone="text-error">
               {errorText(failure)}
@@ -659,55 +718,6 @@ export default function FreeLibraryClient() {
           )}
         </div>
       )}
-
-      <ol>
-        {STEPS.map((n, index) => {
-          const done = state.done.includes(n)
-          const isOpen = open === n
-          return (
-            <li key={n} className="flex gap-3">
-              <div aria-hidden="true" className="flex w-8 shrink-0 flex-col items-center">
-                <div
-                  className={mergeClasses(
-                    'flex h-8 w-8 items-center justify-center rounded-full border-2 font-semibold',
-                    done ? 'border-success bg-darkgreen text-white' : isOpen ? 'border-success bg-primary' : 'border-foreground-subdued bg-primary'
-                  )}
-                >
-                  {done ? <span className="material-symbols text-xl">check</span> : index + 1}
-                </div>
-                {index < STEPS.length - 1 && <div className={mergeClasses('w-0.5 grow', done ? 'bg-success' : 'bg-border')} />}
-              </div>
-              <section className="min-w-0 grow pb-4">
-                <h2>
-                  <button
-                    type="button"
-                    aria-expanded={isOpen}
-                    aria-controls={`${fieldId}-${n}`}
-                    onClick={() => setOpen(isOpen ? null : n)}
-                    className="hover:bg-table-row-bg-hover -mt-1 flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-md px-2 py-1 text-start"
-                  >
-                    <span className="min-w-0 grow">
-                      <span className="block text-lg font-semibold">
-                        {t(`FreeLibraryStep${n}`)}
-                        {done && <span className="sr-only"> ({t('FreeLibraryDone')})</span>}
-                      </span>
-                      <span className="text-foreground-muted block text-sm break-words">{summaries[n]}</span>
-                    </span>
-                    <span className="material-symbols text-2xl" aria-hidden="true">
-                      {isOpen ? 'expand_less' : 'expand_more'}
-                    </span>
-                  </button>
-                </h2>
-                {isOpen && (
-                  <div id={`${fieldId}-${n}`} className="border-border bg-primary/40 mt-2 flex flex-col gap-4 rounded-md border p-3 sm:p-4">
-                    {content[n]}
-                  </div>
-                )}
-              </section>
-            </li>
-          )
-        })}
-      </ol>
 
       <TransfersSection run={run} busy={busy} formatSize={formatSize} formatTime={formatTime} errorText={errorText} open={more} onToggle={() => setMore(!more)}>
         <section ref={moduleRef} aria-labelledby={`${fieldId}-module`} className="border-border flex flex-col gap-3 border-t pt-4">

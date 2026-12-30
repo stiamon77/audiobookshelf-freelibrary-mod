@@ -365,5 +365,7 @@
   "FreeLibraryNarratorShort": "{rating} · голосов {votes}",
   "FreeLibraryNoVotesShort": "оценок нет",
   "FreeLibraryServerShort": "На этом сервере",
-  "FreeLibraryOfTenAuthor": "{label}, среднее по книгам автора: {n} из 10"
+  "FreeLibraryOfTenAuthor": "{label}, среднее по книгам автора: {n} из 10",
+  "FreeLibraryBuilding": "Библиотека создаётся…",
+  "FreeLibraryRebuilding": "Библиотека сверяется с выбором…"
 }
