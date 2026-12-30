@@ -215,7 +215,6 @@
   "FreeLibraryStopsOpen": "Открыть стоп-листы",
   "FreeLibraryCardQueued": "В очереди",
   "FreeLibraryCardLoading": "Скачивается {n} %",
-  "FreeLibraryItemStub": "Файлы ещё не скачаны.",
   "FreeLibraryItemFailed": "Скачать не получилось. Попробуйте ещё раз.",
   "FreeLibraryItemQueued": "В очереди на скачивание: {n}-я.",
   "FreeLibraryItemLoadingLeft": "Скачивается {n} %, осталось около {minutes} мин.",
@@ -224,10 +223,9 @@
   "FreeLibraryMyBook": "Моя оценка книги",
   "FreeLibraryMyVoice": "Моя оценка озвучки",
   "FreeLibraryAverage": "средняя на сервере {rating}, голосов {votes}",
-  "FreeLibraryHide": "Не показывать мне…",
-  "FreeLibraryHide_book": "Эту книгу",
-  "FreeLibraryHide_author": "Автор: {name}",
-  "FreeLibraryHide_narrator": "Чтец: {name}",
+  "FreeLibraryHide_book": "Книгу",
+  "FreeLibraryHide_author": "Автора: {name}",
+  "FreeLibraryHide_narrator": "Чтеца: {name}",
   "FreeLibraryHide_genre": "Жанр: {name}",
   "FreeLibraryHidden": "Скрыто: {name}",
   "FreeLibraryStopsLinkHelp": "Жанры, авторы, чтецы и книги, которые вы не хотите видеть.",
@@ -260,7 +258,6 @@
   "FreeLibraryOtherVoices": "Читают также:",
   "FreeLibraryChooseVoice": "Чью озвучку слушать",
   "FreeLibraryCommunityShort": "Сообщество",
-  "FreeLibraryItemAudio": "Файлы на сервере.",
   "FreeLibraryRemoveFiles": "Удалить файлы с сервера",
   "FreeLibraryRemoveTitle": "Удаление файлов книги",
   "FreeLibraryRemoveConfirm": "Удалить файлы книги «{title}» с сервера? Освободится {size}.",
@@ -364,5 +361,6 @@
   "FreeLibraryServerShort": "На этом сервере",
   "FreeLibraryOfTenAuthor": "{label}, среднее по книгам автора: {n} из 10",
   "FreeLibraryBuilding": "Библиотека создаётся…",
-  "FreeLibraryRebuilding": "Библиотека сверяется с выбором…"
+  "FreeLibraryRebuilding": "Библиотека сверяется с выбором…",
+  "FreeLibraryAllListeners": "У всех слушателей"
 }

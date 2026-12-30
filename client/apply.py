@@ -57,17 +57,15 @@ ITEM = 'app/(main)/library/[library]/item/[item]/'
 insert(ITEM + 'LibraryItemClient.tsx',
        ("import { clearPodcastDownloadQueueAction } from '@/app/actions/mediaActions'\n",
         "import { withoutRatings } from '@/components/free-library/description'\n"
-        "import FreeLibraryBookStars from '@/components/free-library/FreeLibraryBookStars'\n"
-        "import FreeLibraryItemPanel from '@/components/free-library/FreeLibraryItemPanel'\n"),
+        "import FreeLibraryBookStars from '@/components/free-library/FreeLibraryBookStars'\n"),
        ('shrink-0 items-start justify-center md:w-52 md:max-w-52 md:justify-start">', 'shrink-0 flex-col items-stretch gap-3 md:w-52 md:max-w-52">', 'instead'),
        ('                onPlay={handlePlay}\n              />\n            </div>\n', '                onPlay={handlePlay}\n              />\n              <FreeLibraryBookStars itemId={libraryItem.id} />\n            </div>\n', 'instead'),
-       ('                onSelectBookmark={handleSelectBookmark}\n              />\n', '\n              <FreeLibraryItemPanel itemId={libraryItem.id} libraryId={library.id} title={metadata.title ?? \'\'} />\n'),
        ('{description && <ExpandableHtml html={description} ', '{withoutRatings(description) && <ExpandableHtml html={withoutRatings(description)} ', 'instead'))
 insert(ITEM + 'LibraryItemActionButtons.tsx',
-       ("'use client'\n\n", "import FreeLibraryRatings from '@/components/free-library/FreeLibraryRatings'\n"),
+       ("'use client'\n\n", "import FreeLibraryItemButtons from '@/components/free-library/FreeLibraryItemButtons'\n"),
        ('            menuWidth={148}\n', '            autoWidth\n'),
        ("        action: item.func ?? '',\n", '        ...(item.own && { own: true }),\n'),
-       ('            className="bg-primary mx-0.5 h-9 w-9 border border-gray-600"\n          />\n        )}\n', '\n        <FreeLibraryRatings itemId={libraryItem.id} />\n'))
+       ('            className="bg-primary mx-0.5 h-9 w-9 border border-gray-600"\n          />\n        )}\n', "\n        <FreeLibraryItemButtons itemId={libraryItem.id} libraryId={libraryItem.libraryId} title={libraryItem.media.metadata.title ?? ''} />\n"))
 insert(ITEM + 'LibraryItemDetails.tsx',
        ("'use client'\n\n", "import FreeLibraryOtherVoices from '@/components/free-library/FreeLibraryOtherVoices'\n"),
        ('value={bookMetadata.narrators} filterKey="narrators" libraryId={libraryItem.libraryId} />\n', '          <FreeLibraryOtherVoices itemId={libraryItem.id} libraryId={libraryItem.libraryId} title={bookMetadata.title ?? \'\'} author={(bookMetadata.authors ?? []).map((author) => author.name).join(\', \')} />\n'))
@@ -96,7 +94,7 @@ insert('components/ui/ContextMenu.tsx',
        ("import { createPortal } from 'react-dom'\n", "import FreeLibraryMenuItem from '@/components/free-library/FreeLibraryMenuItem'\n"),
        ('  tooltip?: string\n  subitems?: ContextMenuSubitem<T>[]\n', '  /** FreeLibrary: an item of the module */\n  own?: boolean\n'),
        ('    item.subitems ? (\n      <div key={index}>\n', '    item.subitems ? (\n      <div key={index} className="relative">\n', 'instead'),
-       ('              top: `${index * 28}px`, // index * (text-xs line-height + py-1.5)\n', "              top: '-5px', // the padding and the border of the submenu: its first line stands level with this item\n              ...(submenuBelow !== null && { top: '100%', right: 'auto', left: `${submenuBelow}px`, maxWidth: 'calc(100vw - 8px)' }),\n", 'instead'),
+       ('              top: `${index * 28}px`, // index * (text-xs line-height + py-1.5)\n', "              top: '-5px', // the padding and the border of the submenu: its first line stands level with this item\n              ...(submenuBelow !== null && { top: '100%', right: 'auto', left: `${submenuBelow}px`, width: 'max-content', maxWidth: 'calc(100vw - 8px)' }),\n", 'instead'),
        ("  const [menuActualWidth, setMenuActualWidth] = useState(menuWidth)\n", "  // FreeLibrary: on a phone a wide submenu fits on neither side; then it opens under its item, this far from the item's edge\n  const [submenuBelow, setSubmenuBelow] = useState<number | null>(null)\n"),
        ("    if (submenuEl) {\n", """      const width = submenuEl.offsetWidth
       const fits = width <= Math.max(window.innerWidth - boundingRect.right, boundingRect.left) - 4
@@ -121,6 +119,10 @@ insert('components/ui/ContextMenu.tsx',
       )}
 ''', 'instead'))
 insert('components/ui/ContextMenuDropdown.tsx',
+       ("  isOpen?: boolean\n  onAction?: (params", "  isOpen?: boolean\n  /** FreeLibrary: another icon and name of the button */\n  icon?: string\n  label?: string\n  onAction?: (params", 'instead'),
+       ("  isOpen: isOpenProp,\n", "  icon = 'more_vert',\n  label,\n"),
+       ("ariaLabel={t('LabelMoreOptions')}", "ariaLabel={label ?? t('LabelMoreOptions')}", 'instead'),
+       ("          more_vert\n", "          {icon}\n", 'instead'),
        ('  tooltip?: string\n  subitems?: ContextMenuDropdownSubitem<T>[]\n', '  /** FreeLibrary: an item of the module */\n  own?: boolean\n'),
        ('    tooltip: item.tooltip,\n', '    own: item.own,\n'))
 insert('components/widgets/media-card/MediaCardMoreMenu.tsx',

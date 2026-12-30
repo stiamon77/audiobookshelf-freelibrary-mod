@@ -19,10 +19,24 @@ function useNumber() {
   return (value: number) => new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(value)
 }
 
-function Row({ icon, label, value, children }: { icon: string; label: string; value: number; children: ReactNode }) {
+function Row({
+  icon,
+  label,
+  value,
+  note,
+  tip,
+  children
+}: {
+  icon: string
+  label: string
+  value: number
+  note?: string | false
+  tip?: string
+  children: ReactNode
+}) {
   const number = useNumber()
   return (
-    <div>
+    <div title={tip}>
       <p className="text-foreground-muted text-sm">{label}</p>
       <div className="flex items-center gap-2">
         <span aria-hidden="true" className="material-symbols fill text-foreground-muted block text-2xl leading-none md:text-xl">
@@ -33,6 +47,7 @@ function Row({ icon, label, value, children }: { icon: string; label: string; va
           {value ? number(value) : '–'}
         </span>
       </div>
+      {note && <p className="text-foreground-muted text-xs">{note}</p>}
     </div>
   )
 }
@@ -41,22 +56,20 @@ interface MyStarsProps {
   itemId: string
   kind: 'book' | 'voice'
   mark: Mark
-  /** Next to the name: how the others on this server rated. */
-  withAverage?: boolean
-  size?: string
 }
 
-/** "My rating of the book" or "of the recording": the same in both places of the page, a press in one changes the other. */
-export function MyStars({ itemId, kind, mark, withAverage = false, size = SIZE }: MyStarsProps) {
+/** "My rating of the book" or "of the recording". Below: the average of this server, once somebody else has rated too. */
+function MyStars({ itemId, kind, mark }: MyStarsProps) {
   const t = useTypeSafeTranslations()
   const number = useNumber()
   const { showToast } = useGlobalToast()
   const { run } = useItemInfo(itemId)
   const [preview, setPreview] = useState<number | null>(null)
   const name = t(kind === 'book' ? 'FreeLibraryMyBook' : 'FreeLibraryMyVoice')
-  const label = withAverage && mark.average ? `${name} · ${t('FreeLibraryAverage', { rating: number(mark.average), votes: mark.votes })}` : name
+  const others = mark.votes > (mark.mine ? 1 : 0)
+  const note = others && mark.average !== null && t('FreeLibraryAverage', { rating: number(mark.average), votes: mark.votes })
   return (
-    <Row icon={kind === 'book' ? 'person' : 'mic'} label={label} value={preview ?? mark.mine}>
+    <Row icon={kind === 'book' ? 'person' : 'mic'} label={name} value={preview ?? mark.mine} note={note}>
       <Stars
         label={name}
         value={mark.mine}
@@ -69,7 +82,7 @@ export function MyStars({ itemId, kind, mark, withAverage = false, size = SIZE }
             .catch(() => showToast(t('FreeLibraryError_internal'), { type: 'error' }))
         }
         onPreview={setPreview}
-        className={size}
+        className={SIZE}
       />
     </Row>
   )
@@ -78,6 +91,7 @@ export function MyStars({ itemId, kind, mark, withAverage = false, size = SIZE }
 /** Under the cover: what the community thinks of the book, what I think of it and of the narrator. */
 export default function FreeLibraryBookStars({ itemId }: { itemId: string }) {
   const t = useTypeSafeTranslations()
+  const number = useNumber()
   const { info } = useItemInfo(itemId)
   if (!info?.community && !info?.book) return null
   const { community, book, voice } = info
@@ -85,7 +99,12 @@ export default function FreeLibraryBookStars({ itemId }: { itemId: string }) {
   return (
     <div className="mx-auto flex w-max max-w-full flex-col gap-2 md:mx-0">
       {community && (
-        <Row icon="groups" label={t('FreeLibraryCommunityShort')} value={community.rating}>
+        <Row
+          icon="groups"
+          label={t('FreeLibraryCommunityShort')}
+          value={community.rating}
+          tip={t('FreeLibraryCommunityMark', { rating: number(community.rating), votes: community.votes })}
+        >
           <span className={mergeClasses('flex', SIZE)}>
             {[0, 2, 4, 6, 8].map((below) => (
               <StarIcon key={below} fill={Math.min(1, Math.max(0, (community.rating - below) / 2))} />

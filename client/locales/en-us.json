@@ -215,7 +215,6 @@
   "FreeLibraryStopsOpen": "Open stop lists",
   "FreeLibraryCardQueued": "In the queue",
   "FreeLibraryCardLoading": "Downloading {n}%",
-  "FreeLibraryItemStub": "The files are not downloaded yet.",
   "FreeLibraryItemFailed": "The download failed. Try again.",
   "FreeLibraryItemQueued": "Place in the download queue: {n}.",
   "FreeLibraryItemLoadingLeft": "Downloading {n}%, about {minutes} min left.",
@@ -224,7 +223,6 @@
   "FreeLibraryMyBook": "My rating of the book",
   "FreeLibraryMyVoice": "My rating of the recording",
   "FreeLibraryAverage": "server average {rating}, votes: {votes}",
-  "FreeLibraryHide": "Do not show me…",
   "FreeLibraryHide_book": "This book",
   "FreeLibraryHide_author": "Author: {name}",
   "FreeLibraryHide_narrator": "Narrator: {name}",
@@ -260,7 +258,6 @@
   "FreeLibraryOtherVoices": "Also read by:",
   "FreeLibraryChooseVoice": "Choose a recording",
   "FreeLibraryCommunityShort": "Community",
-  "FreeLibraryItemAudio": "The files are on the server.",
   "FreeLibraryRemoveFiles": "Delete files from server",
   "FreeLibraryRemoveTitle": "Delete the files of a book",
   "FreeLibraryRemoveConfirm": "Delete the files of “{title}” from the server? This frees {size}.",
@@ -364,5 +361,6 @@
   "FreeLibraryServerShort": "On this server",
   "FreeLibraryOfTenAuthor": "{label}, average of the author's books: {n} of 10",
   "FreeLibraryBuilding": "The library is being created…",
-  "FreeLibraryRebuilding": "The library is being matched to the choice…"
+  "FreeLibraryRebuilding": "The library is being matched to the choice…",
+  "FreeLibraryAllListeners": "For all listeners"
 }
