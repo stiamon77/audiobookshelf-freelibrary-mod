@@ -76,6 +76,9 @@ def pack_release(o):
     shutil.copy(HERE / 'NOTES.json', HERE / 'server/NOTES.json')
     notes = json.loads((HERE / 'NOTES.json').read_text(encoding='utf-8'))
     m = dict(module=MODULE, notes=notes.get(MODULE, {}), clients={})
+    public = subprocess.run(['openssl', 'pkey', '-in', o.key, '-pubout'], check=True, capture_output=True, text=True).stdout.strip()
+    text = (HERE / 'install.sh.in').read_text(encoding='utf-8').replace('@REPO@', o.repo).replace('@KEY@', public)
+    (HERE / 'system/install.sh').write_text(text, encoding='utf-8')  # the updater puts it in the place of the command
     old = pathlib.Path(o.old) / 'manifest.json' if o.old else None
     old = json.loads(old.read_text()) if old and old.exists() else dict(module=None, clients={})
     if old['module'] == MODULE:  # only a new Audiobookshelf: the module itself stays exactly the same
@@ -90,8 +93,6 @@ def pack_release(o):
         m['clients'][v] = x
     (out / 'manifest.json').write_text(json.dumps(m, ensure_ascii=False, indent=1))
     run('openssl', 'pkeyutl', '-sign', '-inkey', o.key, '-rawin', '-in', str(out / 'manifest.json'), '-out', str(out / 'manifest.sig'))
-    public = subprocess.run(['openssl', 'pkey', '-in', o.key, '-pubout'], check=True, capture_output=True, text=True).stdout.strip()
-    text = (HERE / 'install.sh.in').read_text(encoding='utf-8').replace('@REPO@', o.repo).replace('@KEY@', public)
     (out / 'install.sh').write_text(text, encoding='utf-8')
     os.chmod(out / 'install.sh', 0o755)
     print(*sorted(f'{x.name} {x.stat().st_size}' for x in out.iterdir()), sep='\n')

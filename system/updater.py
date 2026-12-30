@@ -246,6 +246,19 @@ def read(path):
         return ''
 
 
+def command():
+    """The command abs-free-library, also the one behind the button "Delete the module", is as new as the module."""
+    try:
+        text = open(f'{ROOT}/current/system/install.sh', encoding='utf-8').read()
+        if os.path.exists(CLI) and open(CLI, encoding='utf-8').read() != text:
+            with open(CLI + '.new', 'w', encoding='utf-8') as f:
+                f.write(text)
+            os.chmod(CLI + '.new', 0o755)
+            os.replace(CLI + '.new', CLI)
+    except OSError as x:
+        print('command:', x)
+
+
 def leave(purge):
     """The button "Delete the module": the same as the command, in a unit of its own, because it removes this one."""
     os.remove(REQUEST)
@@ -260,6 +273,7 @@ def leave(purge):
 
 
 def check():
+    command()
     asked = read(REQUEST)
     if asked in ('uninstall', 'purge'):
         return leave(asked == 'purge')

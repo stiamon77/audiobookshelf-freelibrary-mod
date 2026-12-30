@@ -96,6 +96,9 @@ class Catalog:
                     E[r['e']]['reader_ids'].append(r['id'])
                     self.readers[r['id']] = person(r)
         self.series = self._series(q, books)
+        self.series_by_name = {}  # Audiobookshelf makes one series of all those with the same name
+        for s, x in self.series.items():
+            self.series_by_name.setdefault(x['name'], []).append(s)
         self._genres(q, books)
         for r in q("select x.entity_id e,l.name from entity_labels x join labels l on l.id=x.label_id where x.entity_type='edition' order by x.id"):
             if r['e'] in E:

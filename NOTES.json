@@ -1,6 +1,6 @@
 {
-  "0.10.0": {
-    "en": "Series inside series: the shelf shows the outermost ones, the others open inside them, each with its books. The page of a book and of an author show where a series belongs.",
-    "ru": "Серии внутри серий: на полке только верхние, подсерии открываются внутри них, каждая со своими книгами. На странице книги и автора видно, что во что входит."
+  "0.10.1": {
+    "en": "Fixes: books put into a series by hand are back on its page; \"Finished\" and other filters no longer lose series; numbers and sorting count books, not recordings; \"Continue series\" offers the next book, not the same one in another voice.",
+    "ru": "Исправления: книги, добавленные в серию вручную, снова видны на её странице; фильтры «Прослушано» и другие больше не теряют серии; числа и сортировка считают книги, а не озвучки; «Продолжить серию» предлагает следующую книгу, а не ту же в другой озвучке."
   }
 }

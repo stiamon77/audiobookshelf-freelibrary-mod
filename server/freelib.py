@@ -1527,7 +1527,7 @@ def handler(mod):
             except (OSError, urllib.error.HTTPError) as x:
                 log.warning('%s: %s', self.path, x)
                 self.reply(200, {'ok': False, 'error': 'abs_down', 'params': {}})
-            except (KeyError, ValueError, TypeError):
+            except Exception:
                 log.exception('%s', self.path)
                 self.reply(200, {'ok': False, 'error': 'internal', 'params': {}})
 
@@ -1576,7 +1576,7 @@ def handler(mod):
                 self.close_connection = True
                 return self.reply(413, {'error': 'too_big'})
             raw = self.rfile.read(int(n))
-            mine = {'/my/rate': mod.rate, '/my/stop': mod.stop, '/my/download': mod.want, '/my/cancel': mod.cancel, '/my/cards': mod.cards, '/my/remove': mod.remove_files, '/my/hide': mod.hide,
+            mine = {'/my/rate': mod.rate, '/my/stop': mod.stop, '/my/download': mod.want, '/my/cancel': mod.cancel, '/my/cards': lambda me, x: mod.cards(me, x, token), '/my/remove': mod.remove_files, '/my/hide': mod.hide,
                     '/my/main': mod.main, '/my/page': lambda me, x: mod.page(me, x, token), '/my/series': lambda me, x: mod.series_page(me, x, token)}.get(self.path)
             token = self.token
             self.run(lambda: mine(me, json.loads(raw or b'{}')) if mine else mod.command(self.path.strip('/'), json.loads(raw or b'{}'), token))
