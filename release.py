@@ -75,6 +75,8 @@ def pack_release(o):
     (HERE / 'server/VERSION').write_text(MODULE + '\n')
     shutil.copy(HERE / 'NOTES.json', HERE / 'server/NOTES.json')
     notes = json.loads((HERE / 'NOTES.json').read_text(encoding='utf-8'))
+    if not notes.get(MODULE):
+        sys.exit(f'NOTES.json says nothing about {MODULE}')
     m = dict(module=MODULE, notes=notes.get(MODULE, {}), clients={})
     public = subprocess.run(['openssl', 'pkey', '-in', o.key, '-pubout'], check=True, capture_output=True, text=True).stdout.strip()
     text = (HERE / 'install.sh.in').read_text(encoding='utf-8').replace('@REPO@', o.repo).replace('@KEY@', public)

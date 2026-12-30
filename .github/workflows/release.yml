@@ -39,6 +39,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          python3 -c "import json; json.load(open('NOTES.json', encoding='utf-8'))[open('VERSION').read().strip()]"
           mkdir old
           gh release download --pattern 'manifest.json' --dir old || echo 'no release yet'
           python3 ci/publish.py plan old | tee -a "$GITHUB_OUTPUT"
