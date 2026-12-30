@@ -463,6 +463,7 @@ class Module(Personal, Own):
                         shutil.rmtree(os.path.join(full, n))
                 if not os.listdir(full):
                     os.rmdir(full)
+        self.sweep_own(path)
         shutil.rmtree(os.path.join(path, MARK))
         if os.listdir(path):
             return 'left'

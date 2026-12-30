@@ -146,6 +146,15 @@ class Own:
                         self.st.q(f'delete from {table} where {column}=? {more}', old)
             self.own_whole = cat, m
 
+    def sweep_own(self, path):
+        """Audiobookshelf deletes the folder of a book and leaves the empty one of its author. Only empty folders go."""
+        for d in {r['path'].split('/')[0] for r in self.st.q('select path from own')} - {'', '.', '..'}:
+            for at, _, _ in os.walk(os.path.join(path, d), topdown=False):
+                try:
+                    os.rmdir(at)
+                except OSError:  # it has something in it
+                    pass
+
     def keep_own_folder(self, path):
         """The library was deleted and only books that people have put here themselves are left: the folder can be used again."""
         ours = {r['path'].split('/')[0] for r in self.st.q('select path from own')}
