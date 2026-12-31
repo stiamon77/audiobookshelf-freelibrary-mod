@@ -54,8 +54,9 @@ export function useVoiceText() {
   const t = useTypeSafeTranslations()
   return useCallback(
     (voice: Voice) => ({
-      name:
-        voice.narrators.length > NAMES
+      name: voice.text
+        ? t('FreeLibraryOnlyText')
+        : voice.narrators.length > NAMES
           ? t('FreeLibraryAndMore', { names: voice.narrators.slice(0, NAMES).join(', '), n: voice.narrators.length - NAMES })
           : voice.narrators.join(', ') || t('FreeLibraryUnknownNarrator'),
       details: [voice.lang, voice.seconds ? formatDuration(voice.seconds, t) : null].filter(Boolean).join(', ')

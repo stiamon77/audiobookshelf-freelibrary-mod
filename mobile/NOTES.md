@@ -1,4 +1,6 @@
-**Fixed:** the page of a book left quickly went on asking the server in the background; marks on covers come back sooner after a lost connection.
+**New:** two big buttons on the page of a book, “Listen” and “Read”, each with the place where you have stopped. A text that is not on the server yet is downloaded and opens by itself. Reading needs the module 0.12.0. On the covers headphones mean that the book can be listened to, a book that it can be read: colored when it is on the server, white when it has to be downloaded. Lengths are written in your language.
+
+**Fixed:** the page of a book says when the server has no room for it, and comes back by itself after a lost connection.
 
 ## About the app
 
@@ -8,7 +10,9 @@ Install: download the `.apk` on the phone and open it. Android asks once for the
 
 ---
 
-**Исправлено:** быстро закрытая страница книги продолжала в фоне опрашивать сервер; после обрыва связи значки на обложках возвращаются быстрее.
+**Новое:** на странице книги две большие кнопки, «Слушать» и «Читать», в каждой видно, где вы остановились. Текст, которого ещё нет на сервере, скачивается и открывается сам. Для чтения нужен модуль 0.12.0. На обложках наушники значат, что книгу можно слушать, а книга – что читать: цветной значок – уже на сервере, белый – надо скачать. Длительность написана по-русски.
+
+**Исправлено:** страница книги сообщает, если на сервере нет места, и сама восстанавливается после обрыва связи.
 
 ## О приложении
 

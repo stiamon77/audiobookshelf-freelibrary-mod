@@ -25,19 +25,40 @@ export default function FreeLibraryOtherVoices({ itemId, ...book }: VoiceBook & 
           const label = t(isPlaying(voice) ? 'FreeLibraryPauseVoice' : 'FreeLibraryListenTo', { name })
           return (
             <li key={voice.item} className="flex items-center gap-1">
-              <Tooltip text={label} position="top" className="flex shrink-0">
-                <button
-                  type="button"
-                  aria-label={label}
-                  disabled={starting !== null}
-                  onClick={() => play(voice)}
-                  className="text-success hover:bg-primary-hover -ms-2.5 flex h-11 w-11 cursor-pointer items-center justify-center rounded-md disabled:cursor-wait md:-ms-1 md:h-8 md:w-8"
+              {voice.text ? (
+                <span
+                  className="material-symbols text-foreground-muted -ms-2.5 flex h-11 w-11 items-center justify-center text-2xl md:-ms-1 md:h-8 md:w-8"
+                  aria-hidden="true"
                 >
-                  <span className="material-symbols fill text-2xl" aria-hidden="true">
-                    {isPlaying(voice) ? 'pause' : 'play_arrow'}
-                  </span>
-                </button>
-              </Tooltip>
+                  menu_book
+                </span>
+              ) : voice.sound === 'away' ? (
+                <Tooltip text={t('FreeLibraryOpenVoice', { name })} position="top" className="flex shrink-0">
+                  <Link
+                    href={`/library/${book.libraryId}/item/${voice.item}`}
+                    aria-label={t('FreeLibraryOpenVoice', { name })}
+                    className="text-foreground-muted hover:bg-primary-hover -ms-2.5 flex h-11 w-11 items-center justify-center rounded-md md:-ms-1 md:h-8 md:w-8"
+                  >
+                    <span className="material-symbols text-2xl" aria-hidden="true">
+                      cloud_download
+                    </span>
+                  </Link>
+                </Tooltip>
+              ) : (
+                <Tooltip text={label} position="top" className="flex shrink-0">
+                  <button
+                    type="button"
+                    aria-label={label}
+                    disabled={starting !== null}
+                    onClick={() => play(voice)}
+                    className="text-success hover:bg-primary-hover -ms-2.5 flex h-11 w-11 cursor-pointer items-center justify-center rounded-md disabled:cursor-wait md:-ms-1 md:h-8 md:w-8"
+                  >
+                    <span className="material-symbols fill text-2xl" aria-hidden="true">
+                      {isPlaying(voice) ? 'pause' : 'play_arrow'}
+                    </span>
+                  </button>
+                </Tooltip>
+              )}
               <span className="min-w-0 flex-1 leading-tight">
                 <Link href={`/library/${book.libraryId}/item/${voice.item}`} className="text-foreground link-underline">
                   {name}
@@ -45,7 +66,7 @@ export default function FreeLibraryOtherVoices({ itemId, ...book }: VoiceBook & 
                 {details && <span className="text-foreground-muted text-sm"> ({details})</span>}
                 {pins && !voice.main[0] && voice.main[1] && <span className="text-foreground-muted text-sm">, {t('FreeLibraryMainByAdmin')}</span>}
               </span>
-              {voice.rated && <NarratorRating rating={voice.rating} />}
+              {voice.rated && !voice.text && <NarratorRating rating={voice.rating} />}
               {pins && <PinButton item={voice.item} libraryId={book.libraryId} main={voice.main} />}
             </li>
           )

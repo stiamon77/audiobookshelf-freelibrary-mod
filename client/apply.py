@@ -62,14 +62,20 @@ insert(ITEM + 'LibraryItemClient.tsx',
        ("import { clearPodcastDownloadQueueAction } from '@/app/actions/mediaActions'\n",
         "import { withoutRatings } from '@/components/free-library/description'\n"
         "import FreeLibraryBookStars from '@/components/free-library/FreeLibraryBookStars'\n"
+        "import FreeLibraryProgress from '@/components/free-library/FreeLibraryProgress'\n"
         "import FreeLibrarySeriesLine from '@/components/free-library/FreeLibrarySeriesLine'\n"),
        ('                {bookSeries.length > 0 && (\n                  <div>\n', '                {bookSeries.length > 0 && (\n                  <FreeLibrarySeriesLine itemId={libraryItem.id} libraryId={library.id} series={bookSeries}>\n                  <div>\n', 'instead'),
        ('                      )\n                    })}\n                  </div>\n                )}\n', '                      )\n                    })}\n                  </div>\n                  </FreeLibrarySeriesLine>\n                )}\n', 'instead'),
+       ('          <div className="flex flex-col gap-6 md:flex-row md:gap-8">\n', '          <div className="free-library-page flex flex-col gap-6 md:flex-row md:gap-8">\n', 'instead'),
        ('shrink-0 items-start justify-center md:w-52 md:max-w-52 md:justify-start">', 'shrink-0 flex-col items-stretch gap-3 md:w-52 md:max-w-52">', 'instead'),
        ('                onPlay={handlePlay}\n              />\n            </div>\n', '                onPlay={handlePlay}\n              />\n              <FreeLibraryBookStars itemId={libraryItem.id} />\n            </div>\n', 'instead'),
+       ('              {showProgressPanel && userProgress && (\n                <LibraryItemProgressPanel\n', '              {showProgressPanel && userProgress && (\n                <FreeLibraryProgress itemId={libraryItem.id}>\n                <LibraryItemProgressPanel\n', 'instead'),
+       ("                  dateFormat={serverSettings?.dateFormat ?? 'MM/dd/yyyy'}\n                />\n              )}\n", "                  dateFormat={serverSettings?.dateFormat ?? 'MM/dd/yyyy'}\n                />\n                </FreeLibraryProgress>\n              )}\n", 'instead'),
        ('{description && <ExpandableHtml html={description} ', '{withoutRatings(description) && <ExpandableHtml html={withoutRatings(description)} ', 'instead'))
 insert(ITEM + 'LibraryItemActionButtons.tsx',
-       ("'use client'\n\n", "import FreeLibraryItemButtons from '@/components/free-library/FreeLibraryItemButtons'\n"),
+       ("'use client'\n\n", "import FreeLibraryItemButtons from '@/components/free-library/FreeLibraryItemButtons'\nimport FreeLibraryMainButtons from '@/components/free-library/FreeLibraryMainButtons'\n"),
+       ('      <div className="flex flex-wrap items-center justify-start gap-1 pt-4">\n', '        <FreeLibraryMainButtons libraryItem={libraryItem} canPlay={showPlayButton} isPlaying={isItemPlaying} onPlay={onPlay} onRead={handleReadEBook}>\n'),
+       ('        {showQueueBtn && (\n', '        </FreeLibraryMainButtons>\n\n        {showQueueBtn && (\n', 'instead'),
        ('            menuWidth={148}\n', '            autoWidth\n'),
        ("        action: item.func ?? '',\n", '        ...(item.own && { own: true }),\n'),
        ('            className="bg-primary mx-0.5 h-9 w-9 border border-gray-600"\n          />\n        )}\n', "\n        <FreeLibraryItemButtons itemId={libraryItem.id} libraryId={libraryItem.libraryId} title={libraryItem.media.metadata.title ?? ''} />\n"))

@@ -16,6 +16,8 @@ NEEDED = {
 }
 FORMATS = {'1'}
 NARRATOR, TRANSLATOR = 3, 4
+TEXTS = ('.epub', '.pdf', '.mobi', '.azw3', '.cbz', '.cbr')  # what Audiobookshelf can open
+COVER = r'covers/[\w./-]{1,200}\.(?:jpe?g|png|webp)'
 MARK = '\u2063'  # an invisible sign: our page shows ratings elsewhere and leaves these lines out of the description
 
 
@@ -35,6 +37,10 @@ class BadCatalog(Exception):
 
 def person(row):
     return ' '.join(x for x in (row['first_name'], row['last_name']) if x).strip()
+
+
+def is_text(name):
+    return name.lower().endswith(TEXTS)
 
 
 def num(x):
@@ -74,7 +80,8 @@ class Catalog:
 
     def _load(self, db):
         q = db.execute
-        books = {b['id']: dict(id=b['id'], title=b['title'], subtitle=b['subtitle'], year=b['first_publish_year'],
+        covers = self._covers(q)
+        books = {b['id']: dict(id=b['id'], title=b['title'], subtitle=b['subtitle'], year=b['first_publish_year'], cover=covers.get(('book', b['id'])),
                                description=b['description'], authors=[], series=[], links=[], ratings={}) for b in q('select * from books')}
         E = self.editions = {}
         for e in q("select e.id,e.book_id,e.duration_seconds,e.bitrate_kbps,l.name lang,l.code from editions e "
@@ -82,7 +89,8 @@ class Catalog:
             if e['book_id'] in books:
                 E[e['id']] = dict(id=e['id'], book=books[e['book_id']], seconds=e['duration_seconds'], kbps=e['bitrate_kbps'],
                                   lang=e['lang'], code=(e['code'] or '').upper(), readers=[], reader_ids=[], translators=[], labels=[], files=[],
-                                  archive=[], magnets=[])
+                                  publisher=None, magnets=[], kind='audio', text=None, cover=covers.get(('edition', e['id'])))
+        self._texts(db, books, covers)
         self.people, self.readers = {}, {}
         for r in q('select x.book_id b,p.id,p.first_name,p.last_name from book_people x join people p on p.id=x.person_id '
                    'where x.role_id in (1,2) order by x.role_id,x.id'):
@@ -106,23 +114,58 @@ class Catalog:
         for r in q("select entity_id b,source,rating,votes_count v from ratings where entity_type='book' and roles_id=0 and rating is not null"):
             if r['b'] in books:
                 books[r['b']]['ratings'][r['source']] = (float(r['rating']), r['v'] or 0)
-        shared = {}
         for r in q("select edition_id e,source_name s,external_id x,item_no i,part_no p,out_api o,out_api_essence j from book_resources "
-                   "where source_name in ('archive','magnet') and edition_id is not null order by part_no,id"):
-            if r['s'] == 'archive':
-                shared[r['x']] = shared.get(r['x'], 0) + 1
+                   "where source_name in ('magnet','magnet_internal','librivox') and edition_id is not null order by part_no,id"):
             if r['e'] not in E:
                 continue
-            if r['s'] == 'archive':
-                E[r['e']]['archive'].append(dict(id=r['x'], item=r['i']))
+            if r['s'] == 'librivox':
+                E[r['e']]['publisher'] = None if r['e'] in self.text_ids else 'LibriVox'
             elif r['o'] and not self._replaced(r['j']):
-                E[r['e']]['magnets'].append(dict(link=r['o'], part=r['p']))
-        for e in E.values():
-            for a in e['archive']:
-                a['of'] = shared[a['id']]
+                E[r['e']]['magnets'].append(dict(link=r['o'], part=r['p'], own=r['s'] == 'magnet_internal'))
         for f in q('select edition_id e,file_path,title,duration_seconds s,file_size_bytes size from files order by edition_id,sort_order,id'):
-            if f['e'] in E and f['file_path']:
+            if f['e'] in E and f['e'] not in self.text_ids and f['file_path']:
                 E[f['e']]['files'].append(dict(name=f['file_path'].replace('\\', '/').rsplit('/', 1)[-1], title=f['title'], sec=f['s'], size=f['size']))
+
+    @staticmethod
+    def _covers(q):
+        """{(what, id): path inside the covers folder}. The path comes from a file made elsewhere, so only a plain one is taken."""
+        out = {}
+        for what, table in (('book', 'books'), ('edition', 'editions')):
+            if any(r[1] == 'cover_path' for r in q(f'pragma table_info({table})')):
+                for r in q(f'select id,cover_path c from {table} where cover_path is not null'):
+                    if re.fullmatch(COVER, r['c']) and '..' not in r['c']:
+                        out[what, r['id']] = r['c']
+        return out
+
+    def _texts(self, db, books, covers):
+        """Texts, editions of the format "ebook" or "text". A recording gets the one in its own language; where there is no recording in
+        the language, the text is a card of its own. A text is an edition like a recording and has a link of its own, wherever its file lies.
+        sources: ordinary links, the module does not use them; an add-on may."""
+        q, E = db.execute, self.editions
+        pages = 'e.page_count' if any(r[1] == 'page_count' for r in q('pragma table_info(editions)')) else 'null'
+        size = {r['e']: r['s'] for r in q('select edition_id e,sum(file_size_bytes) s from files group by edition_id')}
+        name = {r['e']: r['f'].replace('\\', '/').rsplit('/', 1)[-1] for r in q('select edition_id e,file_path f from files where file_path is not null')}
+        T = {e['id']: dict(id=e['id'], book=e['book_id'], code=(e['code'] or '').upper(), lang=e['lang'], pages=e['p'], size=size.get(e['id']), name=name.get(e['id']), sources=[], magnets=[]) for e in q(
+            f"select e.id,e.book_id,{pages} p,l.name lang,l.code from editions e left join langs l on l.id=e.lang_id where e.format_type in ('ebook','text') order by e.id") if e['book_id'] in books}
+        self.text_ids = set(T)
+        for r in q("select edition_id e,source_name s,external_id x,out_api o,out_api_essence j from book_resources where edition_id is not null order by source_name='magnet_internal' desc,part_no,id"):
+            if r['e'] in T and not self._replaced(r['j']):
+                if re.match(r'https?://', r['o'] or ''):
+                    T[r['e']]['sources'].append(dict(url=r['o']))
+                elif r['s'] in ('magnet', 'magnet_internal') and r['o']:
+                    T[r['e']]['magnets'].append(dict(link=r['o'], part=None, own=r['s'] == 'magnet_internal'))
+        first = {}
+        for t in T.values():
+            first.setdefault((t['book'], t['code']), t)
+        heard = set()
+        for e in E.values():
+            key = e['book']['id'], e['code']
+            e['text'] = first.get(key)
+            heard.add(key)
+        for key, t in first.items():
+            if key not in heard:
+                E[t['id']] = dict(id=t['id'], book=books[t['book']], seconds=None, kbps=None, lang=t['lang'], code=t['code'], readers=[], reader_ids=[], translators=[], labels=[],
+                                  files=[], publisher=None, magnets=[], kind='text', text=t, cover=covers.get(('edition', t['id'])))
 
     @staticmethod
     def _replaced(essence):
@@ -243,7 +286,7 @@ class Catalog:
         return dict(tags=tags, chapters=chapters if files and all(f['sec'] for f in files) else [], title=b['title'],
                     subtitle=sub if sub and sub != b['title'] else '', authors=[self.people[a] for a in b['authors']], narrators=e['readers'],
                     series=series, genres=self.genres_of(e, tr), publishedYear=str(b['year']) if b['year'] else None,
-                    publisher='LibriVox' if e['archive'] else None, description='\n'.join(text), isbn=None, asin=None,
+                    publisher=e['publisher'], description='\n'.join(text), isbn=None, asin=None,
                     language=tr.get('langs', {}).get(e['code'], e['lang']), explicit=False, abridged=False)
 
     def fingerprint(self, e):
@@ -280,15 +323,19 @@ class Catalog:
         return out
 
     def size(self, e):
+        if e['kind'] == 'text':
+            return e['text']['size'] or 0
         return sum(f['size'] or 0 for f in e['files']) or int((e['seconds'] or 0) * (e['kbps'] or 64) * 125)
 
-    def for_page(self, tr):
+    def for_page(self, tr, shown=lambda i: True):
         names, langs = tr.get('genres', {}), {}
         books = {}
-        for e in self.editions.values():
+        for i, e in self.editions.items():
+            if not shown(i):
+                continue
             b = books.setdefault(e['book']['id'], [e['book']['id'], e['book']['title'], e['book']['authors'], e['book']['links'], {}])
             v = b[4].setdefault(e['code'], [0, 0])
-            v[0] += 1
+            v[0] += e['kind'] == 'audio'
             v[1] += round(self.size(e) / 1e6)
             langs[e['code']] = tr.get('langs', {}).get(e['code'], e['lang']) or e['code']
         used = {i for b in books.values() for x in b[3] for i in x if i}

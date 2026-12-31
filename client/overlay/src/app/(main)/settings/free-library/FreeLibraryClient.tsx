@@ -19,6 +19,7 @@ import SettingsContent from '../SettingsContent'
 import { SHOW_UPDATE, UPDATE_HASH } from '@/components/free-library/events'
 import FreeLibraryIcon from '@/components/free-library/FreeLibraryIcon'
 import { withBasePath } from '@/lib/basePath'
+import AddonsSection from './AddonsSection'
 import ChoiceStep from './ChoiceStep'
 import FoldButton from './FoldButton'
 import TransfersSection from './TransfersSection'
@@ -534,7 +535,7 @@ export default function FreeLibraryClient() {
               </>
             ) : (
               <div className="flex flex-wrap items-center gap-3">
-                <FileInput accept=".sqlite,.gz" onChange={(file) => run(() => upload(file))}>
+                <FileInput accept=".sqlite,.gz,.tar" onChange={(file) => run(() => upload(file))}>
                   {t('FreeLibraryPickFile')}
                 </FileInput>
                 <span className="text-foreground-muted min-w-0 break-words">{state.source.file ?? t('FreeLibraryFileHelp')}</span>
@@ -704,6 +705,12 @@ export default function FreeLibraryClient() {
           onChange={(listen) => setDownload({ ...download, listen })}
         />
         <SwitchRow
+          label={t('FreeLibraryTexts')}
+          help={t(state.catalog?.texts ? 'FreeLibraryTextsHelp' : 'FreeLibraryTextsNone')}
+          value={download.texts}
+          onChange={(texts) => setDownload({ ...download, texts })}
+        />
+        <SwitchRow
           label={t('FreeLibrarySpace')}
           help={t('FreeLibrarySpaceHelp')}
           value={download.space}
@@ -770,7 +777,8 @@ export default function FreeLibraryClient() {
       )}
       {state.library_id && (
         <p>
-          {t('FreeLibraryDownloaded', { audio: state.counts.audio, n: state.counts.n })}
+          {t('FreeLibraryDownloaded', { audio: state.counts.audio, n: state.counts.n })}{' '}
+          {state.texts.total > 0 && t('FreeLibraryTextsDownloaded', { here: state.texts.here, n: state.texts.total })}
           {state.disk && (
             <span className="text-foreground-muted"> {t('FreeLibraryDisk', { free: number(state.disk.free, 1), total: number(state.disk.total) })}</span>
           )}
@@ -1044,6 +1052,22 @@ export default function FreeLibraryClient() {
       >
         {!settled && moduleBlock}
       </TransfersSection>
+
+      <AddonsSection
+        errorText={errorText}
+        ask={(message, action, label) =>
+          setConfirm({
+            isOpen: true,
+            message,
+            yesButtonText: label,
+            yesButtonClassName: 'bg-error text-error-foreground',
+            onConfirm: () => {
+              setConfirm(null)
+              action()
+            }
+          })
+        }
+      />
 
       {confirm && <ConfirmDialog {...confirm} onClose={() => setConfirm(null)} />}
       <Modal isOpen={choosingFolder} onClose={() => setChoosingFolder(false)}>

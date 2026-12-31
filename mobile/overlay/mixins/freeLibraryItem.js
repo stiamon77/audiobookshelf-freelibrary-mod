@@ -10,6 +10,8 @@ export default {
       flCards: {},
       flBusy: false,
       flTimer: null,
+      flReading: false, // "Read" was pressed: the text opens as soon as it is on the server
+      flLost: false, // the last question about the book got no answer
       showRatings: false,
       showStops: false
     }
@@ -23,20 +25,87 @@ export default {
     }
   },
   computed: {
-    /** The files are not on the server yet: instead of "Play" the book can be asked for. */
-    flAway() {
-      if (!this.fl || this.hasLocal) return false
-      return ['queued', 'loading'].includes(this.fl.state) || (this.fl.state === 'stub' && this.fl.can_download)
-    },
     /** Only silence is there: nothing to save on the phone */
     flStub() {
-      return !!this.fl && !['audio', 'own'].includes(this.fl.state)
+      return !!this.fl && !['audio', 'own', 'text'].includes(this.fl.state)
+    },
+    /** The same of a book that is only a text */
+    flNothingToSave() {
+      return this.flStub || (this.fl?.state === 'text' && this.fl.text?.state !== 'here')
+    },
+    /** For the headphones on the cover */
+    flSound() {
+      return !this.fl || !this.numTracks || this.fl.state === 'text' ? null : this.flStub ? 'away' : 'here'
+    },
+    /** The big button "Listen"; null: the book is only a text */
+    flListen() {
+      const { $strings, $getString, $freeLibrary, fl } = this
+      if (!fl || fl.state === 'text' || !this.numTracks) return null
+      const tile = { icon: 'play_arrow', title: $strings.FreeLibraryListen, details: '', progress: 0, loading: -1, busy: false, disabled: false }
+      const length = this.$elapsedPretty(this.duration)
+      if (this.flStub && !this.hasLocal) {
+        if (fl.state === 'stub') return { ...tile, icon: 'cloud_download', details: `${$strings.FreeLibraryToLoad} · ${$freeLibrary.size(fl.size)}`, disabled: this.flBusy || !fl.can_download }
+        const { done, total } = fl.current || {}
+        const percent = total ? Math.min(99, Math.floor((100 * done) / total)) : 0
+        const wait = fl.state === 'queued' || !total
+        return {
+          ...tile,
+          icon: fl.can_cancel ? 'close' : 'cloud_download',
+          title: wait ? $strings.FreeLibraryCardQueued : $getString('FreeLibraryLoadingShort', [percent]),
+          details: wait ? `${length} · ${$freeLibrary.size(fl.size)}` : $getString('FreeLibraryLoadingOf', [$freeLibrary.size(done), $freeLibrary.size(total)]),
+          label: fl.can_cancel ? `${$strings.FreeLibraryCancelShort}. ${$getString('FreeLibraryLoadingShort', [percent])}` : null,
+          loading: percent,
+          disabled: this.flBusy || !fl.can_cancel
+        }
+      }
+      const progress = this.userItemProgress?.progress || 0
+      return {
+        ...tile,
+        icon: this.playerIsPlaying ? 'pause' : 'play_arrow',
+        title: this.playerIsPlaying ? $strings.ButtonPause : $strings.FreeLibraryListen,
+        details: this.userIsFinished ? $strings.FreeLibraryListened : progress > 0 ? $getString('FreeLibraryLeft', [this.$elapsedPretty(this.userTimeRemaining)]) : length,
+        progress: this.userIsFinished ? 1 : progress,
+        busy: this.playerIsStartingForThisMedia
+      }
+    },
+    /** The card where the reading goes on: every recording has the same text, but the place is kept with one card */
+    flReadCard() {
+      const cards = this.fl?.text?.cards || []
+      const place = ({ item }) => {
+        const progress = this.$store.getters['user/getUserMediaProgress'](item)
+        return progress?.ebookProgress > 0 ? { item, progress: progress.ebookProgress, at: progress.lastUpdate || 0 } : null
+      }
+      const begun = cards.map(place).filter(Boolean).sort((a, b) => b.at - a.at)[0]
+      const item = begun?.item || this.serverLibraryItemId
+      return { item, progress: begun?.progress || 0, state: cards.find((card) => card.item === item)?.state || this.fl?.text?.state }
+    },
+    /** 'here': can be read at once, 'away', 'queued', 'loading'; null: there is no text */
+    flTextState() {
+      if (this.localLibraryItem?.media?.ebookFile) return 'here'
+      if (this.fl?.text) return this.flReadCard.state
+      return this.ebookFile ? 'here' : null
+    },
+    /** The big button "Read"; null: there is no text */
+    flRead() {
+      const { $strings, $getString, $freeLibrary } = this
+      if (!this.fl || !this.flTextState) return null
+      const text = this.fl.text
+      const own = this.userItemProgress?.ebookProgress || 0
+      const progress = Math.min(1, text ? this.flReadCard.progress || own : own)
+      const size = text?.size ? $freeLibrary.size(text.size) : ''
+      const length = text?.pages ? $getString('FreeLibraryPages', [text.pages]) : size
+      const tile = { icon: 'menu_book', title: $strings.FreeLibraryRead, details: length || (this.ebookFormat || '').toUpperCase(), progress, loading: -1, busy: false, disabled: false }
+      if (this.flTextState === 'here') return { ...tile, ...(progress > 0 && { details: progress > 0.995 ? $strings.FreeLibraryReadDone : $getString('FreeLibraryReadPart', [Math.max(1, Math.round(100 * progress))]) }) }
+      if (this.flTextState === 'away') return { ...tile, icon: 'cloud_download', details: [$strings.FreeLibraryToLoad, size].filter(Boolean).join(' · '), disabled: this.flBusy || !text.can_load }
+      return { ...tile, icon: 'close', title: this.flTextState === 'queued' ? $strings.FreeLibraryCardQueued : $getString('FreeLibraryLoadingShort', [text.percent]), details: this.flReading ? $strings.FreeLibraryOpensItself : '', label: $strings.FreeLibraryCancelShort, loading: text.percent, disabled: this.flBusy }
     },
     flNote() {
+      if (this.fl?.text?.error && this.flTextState === 'away') return this.fl.text.error === 'low_space' ? this.$strings.FreeLibraryNoRoomNote : this.$strings.FreeLibraryTextFailed
       if (!this.fl || this.hasLocal) return ''
       if (this.fl.state === 'loading') return this.$strings.FreeLibraryLoadingNote
       if (this.fl.state === 'queued') return this.$getString('FreeLibraryQueuedNote', [this.fl.place])
       if (this.fl.state !== 'stub') return ''
+      if (this.fl.error === 'low_space') return this.$strings.FreeLibraryNoRoomNote
       return this.fl.error ? this.$strings.FreeLibraryFailedNote : this.fl.can_download ? '' : this.$strings.FreeLibraryAwayNote
     },
     flOthers() {
@@ -57,14 +126,21 @@ export default {
       this.flLibrary = await this.$freeLibrary.library()
       if (!this.flLibrary) return
       await this.flRefresh()
-      if (!this.fl || this._isDestroyed) return // the page may be closed already: nobody would stop the timer
-      this.flLoadVoices()
-      if (!this.flTimer) this.flTimer = setInterval(() => !document.hidden && this.flStub && !this.flBusy && this.flRefresh(), POLL_MS)
+      if ((!this.fl && !this.flLost) || this._isDestroyed) return // the page may be closed already: nobody would stop the timer
+      if (this.fl) this.flLoadVoices()
+      if (!this.flTimer) this.flTimer = setInterval(() => !document.hidden && (this.flStub || this.flLost) && !this.flBusy && this.flRefresh(), POLL_MS)
     },
     async flRefresh() {
       const wasAway = this.flStub
-      this.fl = await this.$freeLibrary.item(this.serverLibraryItemId).catch(() => this.fl)
+      const before = this.fl
+      let lost = false
+      this.fl = await this.$freeLibrary.item(this.serverLibraryItemId).catch(() => {
+        lost = true
+        return this.fl
+      })
+      this.flLost = lost
       if (this._isDestroyed) return
+      if (!before && this.fl && this.flTimer) this.flLoadVoices() // the connection is back
       if (wasAway && this.fl?.state === 'audio' && !this.isLocal) this.loadServerLibraryItem() // real tracks instead of silence
     },
     async flLoadVoices() {
@@ -83,6 +159,34 @@ export default {
       } finally {
         this.flBusy = false
       }
+    },
+    flListenPress() {
+      if (!this.flStub || this.hasLocal) return this.playClick()
+      return this.fl.state === 'stub' ? this.flDownload() : this.flCancel()
+    },
+    async flReadPress() {
+      if (this.flTextState === 'here') return this.flOpenText()
+      await this.$hapticsImpact()
+      const load = this.flTextState === 'away'
+      const { item } = this.flReadCard
+      this.flReading = load
+      if (!(await this.flRun(() => this.$freeLibrary.text(item, load ? 'load' : 'cancel')))) this.flReading = false
+      await this.flRefresh()
+      while (this.flReading && !this._isDestroyed && ['queued', 'loading'].includes(this.flTextState)) {
+        await new Promise((resolve) => setTimeout(resolve, 1000))
+        await this.flRefresh()
+      }
+      const open = this.flReading && !this._isDestroyed && this.flTextState === 'here'
+      this.flReading = false
+      if (open) this.flOpenText()
+    },
+    async flOpenText() {
+      const { item } = this.flReadCard
+      if (this.localLibraryItem?.media?.ebookFile || !this.fl?.text) return this.readBook()
+      const book = await this.flRun(() => this.$nativeHttp.get(`/api/items/${item}?expanded=1`))
+      if (!book || this._isDestroyed) return
+      if (item === this.serverLibraryItemId && !this.isLocal) this.libraryItem = book
+      this.$store.commit('showReader', { libraryItem: book, keepProgress: true })
     },
     async flDownload() {
       await this.$hapticsImpact()

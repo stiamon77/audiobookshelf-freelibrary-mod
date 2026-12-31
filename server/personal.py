@@ -78,7 +78,7 @@ class Personal:
         tr, x, b = self.tr(lang), self.st.get('extras'), e['book']
         row = next(iter(self.st.q('select state,error,asked,asked_by from items where id=?', i)), None) or dict(state='own', error=None, asked=None, asked_by=None)
         waiting, now = [x for x in self.waiting() if x not in self.loading], self.loading.get(i)
-        state = row['state'] if row['state'] in ('audio', 'own') else 'loading' if now else 'queued' if i in waiting else 'stub'
+        state = row['state'] if row['state'] in ('audio', 'own', 'text') else 'loading' if now else 'queued' if i in waiting else 'stub'
 
         def mark(kind, target):
             mine = self.st.q('select value from ratings where user=? and kind=? and id=?', me['id'], kind, target)
@@ -89,11 +89,12 @@ class Personal:
             + [dict(kind='genre', id=g, name=name) for g, name in self.genres_of(b, tr)]
         return dict(
             state=state, place=waiting.index(i) + 1 if state == 'queued' else 0,
-            current=self.now(now) if state == 'loading' else None, error=row['error'] if state == 'stub' else None,
+            current=self.now(now) if state == 'loading' else None, error=row['error'] if state == 'stub' and (row['error'] != 'low_space' or self.low_space) else None,
             size=round((self.st.q('select sum(size) s from files where item=?', i)[0]['s'] if state == 'audio' else 0) or self.whole.size(e)),
-            can_cancel=state in ('loading', 'queued') and self.may_cancel(me, row['asked_by']), can_download=state != 'own' and self.may_download(me), can_remove=state != 'own' and self.may_remove(me),
+            text=self.text_info(me, i, e),
+            can_cancel=state in ('loading', 'queued') and self.may_cancel(me, row['asked_by']), can_download=state not in ('own', 'text') and self.may_download(me), can_remove=state not in ('own', 'text') and self.may_remove(me),
             community=dict(rating=round(rated[0], 1), votes=rated[1]) if (rated := x['ratings'] and x['community'] and self.whole.rating(e)) else None,
-            book=mark('book', b['id']) if x['ratings'] and x['own'] else None, voice=mark('voice', i) if x['ratings'] and x['own'] else None,
+            book=mark('book', b['id']) if x['ratings'] and x['own'] else None, voice=mark('voice', i) if x['ratings'] and x['own'] and state != 'text' else None,
             series=self.series_paths(b) if self.st.get('nested_series') else [],
             hide=hide if any(self.may_list(me)) else [])
 
@@ -138,7 +139,8 @@ class Personal:
             i, e = self.item(me, abs_id)
         except self.Fail:
             return []
-        ids = {r['id']: r['abs_id'] for r in self.st.q('select id,abs_id from cards where abs_id is not null')}  # also those left on the disk after the choice was changed
+        rows = self.st.q('select id,abs_id,state from cards where abs_id is not null')
+        state, ids = {r['id']: r['state'] for r in rows}, {r['id']: r['abs_id'] for r in rows}  # also those left on the disk after the choice was changed
         out = [x for x, y in self.whole.editions.items() if y['book']['id'] == e['book']['id'] and x in ids]
         hidden = self.hidden_for(me)
         out = [x for x in out if x not in hidden]
@@ -151,7 +153,7 @@ class Personal:
         E = self.whole.editions
         out.sort(key=lambda x: (x != i, E[x]['code'] != e['code'], ', '.join(E[x]['readers'])))
         langs, rating, main = self.tr().get('langs', {}), self.narrator_ratings(), self.main_of(me)
-        return [dict(item=ids[x], main=main(x), rating=rating and rating(x), rated=bool(rating), narrators=E[x]['readers'], seconds=E[x]['seconds'], lang=langs.get(E[x]['code'], E[x]['lang']) if E[x]['code'] != e['code'] or x == i else None)
+        return [dict(item=ids[x], text=E[x].get('kind') == 'text', sound=self.sound_of(E[x], state[x]), main=main(x), rating=rating and rating(x), rated=bool(rating), narrators=E[x]['readers'], seconds=E[x]['seconds'], lang=langs.get(E[x]['code'], E[x]['lang']) if E[x]['code'] != e['code'] or x == i else None)
                 for x in out]
 
     def genres_of(self, b, tr):
@@ -176,14 +178,22 @@ class Personal:
         seen = self.visible(me, token)
         for r in self.st.q('select id,abs_id from cards where abs_id is not null'):
             if (e := self.whole and self.whole.editions.get(r['id'])) and r['id'] not in hidden and (seen is None or r['abs_id'] in seen):
-                voices[e['book']['id']] = voices.get(e['book']['id'], 0) + 1
+                voices[e['book']['id']] = voices.get(e['book']['id'], 0) + (e.get('kind') != 'text')
         rows = self.known(me, x['items'])
         disk = {r['item']: r['s'] for r in self.st.q(f"select item,sum(size) s from files where item in ({','.join(str(i) for i, _, state in rows if state == 'audio') or 'null'}) group by item")}
+        texts = {r['item'] for r in self.st.q("select item from texts where state='here'")}
         for i, abs_id, state in rows:
             e, marks = self.whole.editions[i], marks_of(i)
-            out[abs_id] = dict(book=e['book']['id'], voices=voices.get(e['book']['id'], 1), main=main(i), rating=[round(x, 1) if x else None for x in marks], audio=None if state == 'own' else state == 'audio', size=round(disk.get(i) or self.whole.size(e)),
+            out[abs_id] = dict(book=e['book']['id'], voices=voices.get(e['book']['id'], 1), main=main(i), rating=[round(x, 1) if x else None for x in marks], audio=None if state in ('own', 'text') else state == 'audio', sound=self.sound_of(e, state), text=('here' if i in texts else 'away') if e.get('text') else 'here' if e.get('own_text') else None, size=round(disk.get(i) or self.whole.size(e)),
                                narrators=[self.whole.readers[n] for n in e['reader_ids'][:5]], genres=self.genres_of(e['book'], tr))
         return out
+
+    @staticmethod
+    def sound_of(e, state):
+        """'here', 'away' (to be downloaded) or None: nobody reads this one aloud"""
+        if state == 'text' or state == 'own' and not e['seconds']:
+            return None
+        return 'away' if state == 'stub' else 'here'
 
     def marks(self):
         """recording -> its ratings: community, the book and the recording on this server; None where there is none"""
@@ -238,6 +248,7 @@ class Personal:
                 vote = g['average']
             return ((False, i) not in mains, 0 < own < 5, -own, -at.get(i, 0), (True, i) not in mains,
                     -(5 if vote is None else vote),  # without ratings it is neither good nor bad
+                    E[i].get('kind') == 'text',  # to listen comes first here
                     E[i]['code'].split('-')[0].lower() != lang, i not in here, ', '.join(E[i]['readers']).casefold(), i)
         return of
 
@@ -643,9 +654,10 @@ class Personal:
         rows = self.st.q(f"select id,abs_id,asked_by from items where id in ({','.join(map(str, [*now, *waiting])) or 'null'})")
         ids = {r['id']: r['abs_id'] for r in rows}
         x, here = self.st.get('extras'), self.st.q("select group_concat(id) i from (select id from items where state='audio' order by id)")[0]['i'] or ''
+        texts = self.st.q("select group_concat(item) i from (select item from texts where state='here' order by item)")[0]['i'] or ''
         return dict(library_id=self.st.get('library_id'), admin=me['type'] in ('root', 'admin'), one_card=self.st.get('one_card') and me['type'] != 'guest', can_cancel=[r['abs_id'] for r in rows if self.may_cancel(me, r['asked_by'])], ratings=bool(x['ratings'] and (x['community'] or x['own'])),
                     stops=self.may_list(me)[0] and me['id'] not in self.blocked, stops_common=self.may_list(me)[1], sorts=self.sorts(), can_download=self.may_download(me), can_remove=self.may_remove(me),
-                    version=zlib.crc32(here.encode()),  # changes together with the set of downloaded books
+                    version=zlib.crc32(f'{here};{texts}'.encode()),  # changes together with the set of downloaded books
                     queue=[ids[i] for i in waiting if i in ids],
                     loading=[dict(item=ids[i], percent=min(99, int(100 * c['done'] / c['total'])) if c['total'] else 0) for i, c in now.items() if i in ids])
 
@@ -918,7 +930,11 @@ class Personal:
             if e and e['book']['id'] in books:
                 with self.busy:
                     self.write_meta(r['id'], tr)
-                    self.api('POST', f"/api/items/{r['abs_id']}/scan", timeout=600)
+                    try:
+                        self.api('POST', f"/api/items/{r['abs_id']}/scan", timeout=600)
+                    except urllib.error.HTTPError as x:  # deleted in Audiobookshelf; the other books get theirs all the same
+                        log.info('%s: no new description: %s', r['id'], x)
+                        self.settle_at = 0
 
     def personal_loop(self):
         self.due.set()

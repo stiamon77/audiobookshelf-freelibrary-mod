@@ -6,6 +6,7 @@ absdatabase.sqlite: everything goes through the Audiobookshelf API and the libra
 The settings page lives in the web client and reaches this service through a proxy route.
 """
 import base64
+import glob
 import gzip
 import hashlib
 import http.client
@@ -20,6 +21,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import tarfile
 import threading
 import time
 import urllib.error
@@ -27,10 +29,13 @@ import urllib.parse
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from catalog import BadCatalog, Catalog  # noqa: E402
+from addons import Addons  # noqa: E402
+from catalog import BadCatalog, Catalog, is_text  # noqa: E402
+from covers import COVER_TABLES, Covers  # noqa: E402
 from own import OWN_TABLES, Own  # noqa: E402
 from personal import TABLES, WORKER, Personal  # noqa: E402
 from stub import voices, write_stub  # noqa: E402
+from texts import TEXT_TABLES, Texts  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 VERSION = open(os.path.join(HERE, 'VERSION')).read().strip() if os.path.exists(os.path.join(HERE, 'VERSION')) else 'dev'
@@ -49,6 +54,7 @@ def notes():
 
 NOTES = notes()
 STUB = 'stub.m4b'
+FIND_OWN = 60  # seconds to look for people with a link of our own, when there are others to try
 MARK = '.free-library'
 UA = {'User-Agent': f'abs-free-library/{VERSION}'}
 MAX_FILE, MAX_DB = 1 << 30, 4 << 30
@@ -86,8 +92,8 @@ class Config:
         self.port = int(os.environ.get('FL_PORT', '13379'))
         self.data = os.environ.get('FL_DATA', '/var/lib/abs-free-library')
         self.update_status = os.environ.get('FL_UPDATE_STATUS', '/var/lib/abs-free-library-update/status.json')
-        self.archive = os.environ.get('FL_ARCHIVE_URL', 'https://archive.org').rstrip('/')
         self.clients = os.environ.get('FL_CLIENTS', '')
+        self.addons = os.environ.get('FL_ADDONS', '/opt/abs-free-library-addons')
         # for tests on one machine
         self.p2p_peers = [x.rsplit(':', 1) for x in os.environ.get('FL_P2P_PEERS', '').split()]
         self.p2p_trackers = os.environ.get('FL_P2P_TRACKERS', '').split()
@@ -126,7 +132,7 @@ DEFAULTS = {
     'path': '',
     'library': {'name': '', 'icon': 'headphones', 'square': True, 'hide_single': False, 'later_only': False, 'percent': 95},
     'library_id': None, 'sel': None,
-    'download': {'all': False, 'fresh': False, 'listen': True, 'space': True, 'min_free_gb': 20},
+    'download': {'all': False, 'fresh': False, 'listen': True, 'space': True, 'min_free_gb': 20, 'texts': False},
     'p2p': {'port': 0, 'up_mb': 0, 'down_mb': 0, 'dht': False, 'interface': '', 'proxy_host': '', 'proxy_port': 1080, 'proxy_user': '', 'proxy_password': '', 'at_once': 50},
     'extras': {'ratings': True, 'community': True, 'own': True, 'stops': True, 'stops_own': True, 'stops_common': True},  # stops: at least one of the two
     'one_card': True,  # a book with several recordings stands on the shelves once
@@ -134,7 +140,7 @@ DEFAULTS = {
     'own_seen': '',  # books that people have put into the folder themselves, as of the last scan
     'nested_series': True,  # a series that is part of another one stands inside it
     'key_id': None, 'work_key': None, 'made_keys': None, 'stop_tags': {},
-    'unfinished': None,  # the book whose files are being changed right now, see settle()
+    'unfinished': [],  # books whose files are being changed right now or could not be, see settle()
     'stub_voice': None, 'module_auto': True, 'done': [], 'uploaded': 0,
 }
 
@@ -154,7 +160,7 @@ class State:
               asked integer, evicted integer not null default 0, gone integer not null default 0, error text, error_at integer, got_at integer, meta text,
               uploaded integer not null default 0, stop text not null default '[]', asked_by text);
             create table if not exists files (item integer, n integer, name text, title text, sec real, size integer, primary key (item, n));
-        ''' + TABLES + OWN_TABLES)
+        ''' + TABLES + OWN_TABLES + TEXT_TABLES + COVER_TABLES + 'create table if not exists links (hash text primary key, uploaded integer not null default 0);')
         have = {r['name'] for r in self.q('pragma table_info(items)')}
         for name, kind in {'meta': 'text', 'uploaded': 'integer not null default 0', 'stop': "text not null default '[]'", 'asked_by': 'text'}.items():  # made by an earlier version
             if name not in have:
@@ -179,39 +185,9 @@ class State:
             return self.set(key, {**self.get(key), **new})
 
 
-class Gate:
-    """archive.org may ask to come later (429, 503). Then everybody waits, and fewer go in at once afterwards."""
-    def __init__(self):
-        self.lock, self.inside, self.limit, self.until = threading.Condition(), 0, 1000, 0
-
-    def enter(self, stop, waits):
-        with self.lock:
-            while self.inside >= self.limit or time.time() < self.until:
-                waits(True)
-                self.lock.wait(1)
-                if stop():
-                    raise InterruptedError
-            self.inside += 1
-        waits(False)
-
-    def leave(self, good):
-        with self.lock:
-            self.inside -= 1
-            if good and self.limit < 1000:
-                self.limit += 1
-            self.lock.notify_all()
-
-    def slower(self, seconds):
-        with self.lock:
-            if time.time() >= self.until:  # the first one to be refused; the others were already on their way
-                self.limit = max(1, self.inside // 2)
-                log.warning('archive.org asks to wait %d s, then %d at once', seconds, self.limit)
-            self.until = max(self.until, time.time() + seconds)
-
-
 # ---------- the module ----------
-class Module(Personal, Own):
-    Fail = Fail
+class Module(Personal, Own, Texts, Covers, Addons):
+    Fail, UA = Fail, UA
 
     @property
     def current(self):
@@ -224,13 +200,16 @@ class Module(Personal, Own):
         self.cat = self.pending = self.job = None
         self.refused, self.shelves = {}, {}
         self.loading, self.mine, self.hold = {}, threading.local(), 0  # {recording: progress}; every download has its own thread
-        self.space, self.speed_lock, self.archive = threading.RLock(), threading.Lock(), Gate()
+        self.space, self.speed_lock = threading.RLock(), threading.Lock()
         self.jobs, self.busy = queue.Queue(), threading.Lock()  # busy: one change of the library folder at a time
         self.low_space, self.library_missing, self.stopping = None, False, False
         self.wake, self.due = threading.Event(), threading.Event()
         self.texts_due, self.blocked, self.applying = set(), set(), False
         self.p2p, self.p2p_error, self.counted, self.next_byte = None, None, {}, 0
         self.counting, self.settle_at, self.settler = threading.Lock(), 0, None
+        self.texts_start()
+        self.addons, self.addons_broken, self.tried = {}, {}, {}
+        self.st.q("update items set error=null where error like 'archive%'")  # of the versions that downloaded from a site
         self.write_auto()
         x = self.st.get('extras')
         if not x['stops'] and (x['stops_own'] or x['stops_common']):  # switched off in an earlier version, which had one switch for both
@@ -264,7 +243,8 @@ class Module(Personal, Own):
     def start(self):
         self.clear_aside()
         self.start_p2p()
-        for f in (self.job_loop, self.download_loop, self.tick_loop, self.share_loop, self.personal_loop):
+        self.addons_start()
+        for f in (self.job_loop, self.download_loop, self.tick_loop, self.share_loop, self.personal_loop, self.texts_loop):
             threading.Thread(target=f, daemon=True, name=f.__name__).start()
 
     def api(self, method, path, body=None, main=False, **k):
@@ -350,6 +330,8 @@ class Module(Personal, Own):
         self.st.set('stub_voice', voice)
 
     def put_stub(self, i, voice=None):
+        if self.only_text(i):
+            return self.put_note(i)
         known = self.st.q('select sum(sec) s from files where item=?', i)[0]['s']
         path = os.path.join(self.dir(i), STUB)
         write_stub(path + '.tmp', known or self.cat.editions[i]['seconds'] or 60, voice or self.stub_voice())
@@ -500,6 +482,7 @@ class Module(Personal, Own):
                 self.wipe()
                 self.st.q('delete from items')
                 self.st.q('delete from files')
+                self.st.set('unfinished', [])
                 for k in ('library_id', 'work_key'):
                     self.st.set(k, None)
                 self.st.set('path', DEFAULTS['path'])
@@ -614,7 +597,10 @@ class Module(Personal, Own):
         try:
             with open(raw, 'rb') as f:
                 packed = f.read(2) == b'\x1f\x8b'
-            if packed:
+            shutil.rmtree(self.file('incoming.covers'), ignore_errors=True)  # of a catalog that was not used in the end
+            if self.unpack(raw, new):
+                pass
+            elif packed:
                 n = 0
                 with gzip.open(raw) as f, open(new, 'wb') as o:
                     while b := f.read(1 << 20):
@@ -627,7 +613,8 @@ class Module(Personal, Own):
             cat = Catalog(new)
         except BadCatalog as x:
             raise Fail(x.code, **x.params) from x
-        except (OSError, EOFError) as x:
+        except (OSError, EOFError, ValueError, tarfile.TarError) as x:
+            log.warning('catalog: %r', x)
             raise Fail('database_damaged') from x
         finally:
             if os.path.exists(raw):
@@ -649,6 +636,10 @@ class Module(Personal, Own):
             self.st.q('delete from files')
             self.st.set('sel', None)
         self.adopt(cat, new, etag)
+        if self.st.get('library_id'):
+            with self.busy:
+                if self.covers_place():
+                    self.scan(len(self.st.q('select id from items')))
         return True
 
     def library_there(self):
@@ -659,7 +650,8 @@ class Module(Personal, Own):
 
     def adopt(self, cat, path, etag):
         os.replace(path, self.file('catalog.sqlite'))
-        self.cat, self.pending = cat, None
+        self.covers_take()
+        self.cat, self.pending, self.tried, self.text_tried = cat, None, {}, {}  # the links may be new
         self.use_trackers()
         self.st.merge('source', etag=etag)
 
@@ -667,7 +659,7 @@ class Module(Personal, Own):
         old, new = self.cat.editions, cat.editions
         fresh = [i for i in new if i not in old]
         want = set(cat.wanted(self.st.get('sel'))) if self.st.get('sel') else set()
-        return dict(fresh=fresh, take=[i for i in fresh if i in want], gone=[i for i in old if i not in new],
+        return dict(fresh=fresh, take=[i for i in fresh if i in want and self.obtainable(i, cat)], gone=[i for i in old if i not in new],
                     changed=[i for i in new if i in old and cat.fingerprint(new[i]) != self.cat.fingerprint(old[i])])
 
     def check_source(self, apply=False):
@@ -683,20 +675,33 @@ class Module(Personal, Own):
         if not p:
             raise Fail('nothing_to_update')
         have = {r['id']: r for r in self.st.q('select * from items')}
+        before = {i for i in self.cat.editions if self.obtainable(i, here=())}
         self.adopt(p['cat'], self.file('pending.sqlite'), p['etag'])
         dl = self.st.get('download')
+        self.st.q("delete from texts where state='failed'")  # the links may be right now
         with self.busy:
             tr = self.tr()
             for i in p['changed']:
                 if i in have:
                     self.write_meta(i, tr)
             heard = self.progress() if any(i in have for i in p['gone']) else {}
-            drop = [i for i in p['gone'] if i in have and have[i]['state'] == 'stub' and not heard.get(have[i]['abs_id'])]
+            drop = [i for i in p['gone'] if i in have and have[i]['state'] != 'audio' and not self.st.q("select 1 from texts where item=? and state='here'", i) and not heard.get(have[i]['abs_id'])]
             for i in p['gone']:  # downloaded or started books stay, only marked
                 self.st.q('update items set gone=1 where id=?', i)
             for i in p['fresh']:
                 self.st.q('update items set gone=0 where id=?', i)
-            self.sync(p['take'], drop, auto=dl['all'] and dl['fresh'], scan=bool(p['changed']))
+            take = p['take']
+            if self.st.get('sel'):  # a link has appeared: the book comes into the library; there is none: nobody is shown what cannot be had
+                have = {r['id']: r for r in self.st.q('select * from items')}
+                here = self.here()
+                take = [i for i in self.wanted(self.st.get('sel')) if i in p['fresh'] or i not in have and i not in before]  # what was deleted in Audiobookshelf stays deleted
+                away = [i for i in have if i in self.cat.editions and not self.obtainable(i, here=here)]
+                if away:
+                    heard = heard or self.progress()
+                    drop += [i for i in away if not heard.get(have[i]['abs_id'])]
+            changed = self.covers_place()
+            self.sync(take, drop, auto=dl['all'] and dl['fresh'], scan=bool(p['changed']) or changed)
+        self.text_wake.set()
         log.info('catalog %s: new %d (added %d), changed %d, gone %d', p['version'], len(p['fresh']), len(p['take']), len(p['changed']), len(p['gone']))
 
     # ---------- steps 3-5: library ----------
@@ -717,7 +722,7 @@ class Module(Personal, Own):
     def library_body(self):
         x = self.st.get('library')
         return dict(name=x['name'], icon=x['icon'], provider=self.tr()['provider'], settings=dict(
-            audiobooksOnly=True, coverAspectRatio=1 if x['square'] else 0, hideSingleBookSeries=x['hide_single'],
+            audiobooksOnly=False, coverAspectRatio=1 if x['square'] else 0, hideSingleBookSeries=x['hide_single'],
             onlyShowLaterBooksInContinueSeries=x['later_only'], markAsFinishedPercentComplete=x['percent'], markAsFinishedTimeRemaining=None,
             metadataPrecedence=['absMetadata'], disableWatcher=True, autoScanCronExpression=None, epubsAllowScriptedContent=False,
             skipMatchingMediaWithAsin=False, skipMatchingMediaWithIsbn=False))
@@ -727,7 +732,23 @@ class Module(Personal, Own):
             raise Fail('no_catalog')
         sel = self.cat.remember(dict(genres=[int(x) for x in sel['genres']], subs=[int(x) for x in sel['subs']], langs=[str(x) for x in sel['langs']],
                                      authors_off=[int(x) for x in sel['authors_off']], books_off=[int(x) for x in sel['books_off']]))
-        return sel, self.cat.wanted(sel)
+        return sel, self.wanted(sel)
+
+    def obtainable(self, i, cat=None, here=None):
+        """Is there a link to it, or is it here already?"""
+        e = (cat or self.cat).editions[i]
+        return bool(e['magnets'] if e['kind'] == 'audio' else self.text_ways(e)) or i in (self.here() if here is None else here)
+
+    def here(self):
+        return {r['i'] for r in self.st.q("select id i from items where state='audio' union select item from texts where state='here'")}
+
+    def shown(self):
+        """A test: may this recording stand in the library? One that cannot be had does not come into it; one that is there does not go because of that."""
+        have = {r['id'] for r in self.st.q('select id from items where gone=0')}
+        return lambda i: i in have or self.obtainable(i, here=())
+
+    def wanted(self, sel):
+        return list(filter(self.shown(), self.cat.wanted(sel)))
 
     def preview(self, sel):
         sel, want = self.set_choice(sel)
@@ -749,9 +770,10 @@ class Module(Personal, Own):
             os.makedirs(os.path.dirname(mark), exist_ok=True)
             with open(mark, 'w', encoding='utf-8') as f:
                 f.write(self.cat.meta['source_id'])
-        want = set(self.cat.wanted(self.st.get('sel') or self.cat.everything()))
+        sel = self.st.get('sel') or self.cat.everything()
+        want = set(self.wanted(sel))
         if not want:
-            raise Fail('nothing_chosen')
+            raise Fail('no_links' if self.cat.wanted(sel) else 'nothing_chosen')
         with self.busy:
             self.find_library()
             have = {r['id'] for r in self.st.q('select id from items where gone=0')}
@@ -798,14 +820,17 @@ class Module(Personal, Own):
                 self.st.q('update items set gone=0 where id=?', i)
                 continue
             os.makedirs(self.dir(i), exist_ok=True)
-            self.st.q('insert or replace into items (id,auto,stop) values (?,?,?)', i, int(bool(auto)), stop.get(i, '[]'))
+            self.st.q('insert or replace into items (id,state,auto,stop) values (?,?,?,?)', i, 'text' if self.only_text(i) else 'stub', int(bool(auto)), stop.get(i, '[]'))
             self.write_meta(i, tr)
+            self.cover_place(i)
             self.put_stub(i, voice)
         if not self.st.get('library_id'):
             self.step('library')
             self.st.set('library_id', self.api('POST', '/api/libraries', {**self.library_body(), 'mediaType': 'book', 'folders': [{'fullPath': path}]})['id'])
             self.library_missing = False
             scan = True
+        elif any(self.only_text(i) for i in add):
+            self.take_texts()
         if add or scan:
             self.scan(len(self.st.q('select id from items')))
         self.wake.set()
@@ -870,8 +895,9 @@ class Module(Personal, Own):
         """Books to download, in order: first those somebody pressed Play on."""
         dl = self.st.get('download')
         return [r['id'] for r in self.st.q(
-            "select id from items where state='stub' and gone=0 and abs_id is not null and (asked is not null or (? and auto=1 and evicted=0 and "
-            "(error is null or error_at<?))) order by asked is null, asked, error is not null, id", int(dl['all']), int(time.time()) - 6 * 3600)]
+            "select id,asked from items where state='stub' and gone=0 and abs_id is not null and (asked is not null or (? and auto=1 and evicted=0 and "
+            "(error is null or error='low_space' or error_at<?))) order by asked is null, asked, error is not null, id", int(dl['all']), int(time.time()) - 6 * 3600)
+                if r['asked'] or (self.cat.editions.get(r['id']) or {}).get('magnets')]  # without a link there is nowhere to take it from
 
     def download_loop(self):
         while True:
@@ -893,10 +919,89 @@ class Module(Personal, Own):
     def torrents_of(self, i):
         return {h.upper() for m in self.cat.editions[i]['magnets'] for h in re.findall(r'btih:(\w+)', m['link'])}
 
+    def own_torrent(self, i, text=False):
+        """One edition, one link: the sound of a recording, or the text of the book that lies beside it. Plain names, nothing else inside,
+        so whoever has the same files gets the same hash. What every server makes for itself is left out: metadata.json, the cover,
+        the stand-in. Returns (hash, torrent, files). Call it with `busy` held."""
+        from p2p import info_hash, lt, make_torrent
+        files = self.text_files(i) if text else self.sound_files(i)
+        if not files:
+            raise Fail('internal')
+        name = str(self.cat.editions[i]['text']['id'] if text else i)
+        torrent = make_torrent(None, name, [(f['name'], f['size']) for f in files], at=self.dir(i))
+        return info_hash(lt.torrent_info(lt.bdecode(torrent))), torrent, files
+
+    def sound_files(self, i):
+        return self.st.q("select f.name,f.title,f.sec,f.size from files f join items i on i.id=f.item where i.id=? and i.state='audio' order by f.n", i)
+
+    def text_files(self, i):
+        row = self.text_row(i)
+        return [dict(name=row['name'], title=None, sec=None, size=row['size'])] if row and row['state'] == 'here' and self.cat.editions[i]['text'] else []
+
+    def own_link(self, i, only=None, text=False):
+        """Share it. only: when the hash is one of these. Returns (hash, files)."""
+        with self.busy:
+            h, torrent, files = self.own_torrent(i, text)
+            if only is None or h in only:
+                self.p2p.library = self.st.get('path')
+                self.p2p.add(i, torrent, {n: f"{self.rel(i)}/{f['name']}" for n, f in enumerate(files)})
+            return h, files
+
+    def better(self):
+        """The keeper of the catalog has put the files of a book in order, and an earlier copy is here already. The same files are only
+        shared under the new link too; of others what differs is downloaded, aside, and the book is changed in one go. One at a time.
+        On the keeper's own server the folder is the pattern, not the link."""
+        if self.keeper():
+            return
+        self.better_texts()
+        now = time.time()
+        for r in self.st.q("select id,abs_id from items where state='audio' and id>0 order by id") if self.cat and self.supported() else []:
+            i, e = r['id'], self.cat.editions.get(r['id'])
+            links = {h.upper() for m in (e or {}).get('magnets', []) if m['own'] for h in re.findall(r'btih:(\w+)', m['link'])}
+            if not links or links & self.p2p.of(i) or self.tried.get(i, 0) > now or i in self.loading:
+                continue
+            self.tried[i] = now + 6 * 3600
+            h, files = self.own_link(i, links)
+            if h in links:
+                log.info('%s: the files are the same, shared under the new link', i)
+                continue
+            if r['abs_id'] in self.open_books():
+                self.tried[i] = now + 900
+                continue
+            if self.free() < self.floor() + sum(f['size'] for f in files) * 1.05 + self.cat.size(e) * 1.02:
+                continue
+            if self.text_now and self.torrents_of(i) & self.text_now['hashes']:
+                self.tried[i] = now + 60
+                continue
+            self.loading[i] = dict(id=i, title=e['book']['title'], done=0, total=self.cat.size(e), speed=0, peers=0, source=None, room=False, cancel=False)
+            threading.Thread(target=self.improve, args=(i, e, files), daemon=True, name=f'better-{i}').start()
+            return
+
+    def open_books(self):
+        return {s.get('libraryItemId') for s in self.api('GET', '/api/sessions/open')['sessions']}
+
+    def improve(self, i, e, files):
+        self.mine.now = self.loading[i]
+        try:
+            log.info('%s %s: files put in order, %s', i, e['book']['title'], self.obtain(i, e, files))
+        except InterruptedError:
+            self.tried[i] = time.time() + 900
+        except (Fail, OSError, http.client.HTTPException) as x:  # the book stays as it was
+            log.info('%s: not yet by the new link: %s', i, x)
+        except Exception:
+            log.exception('%s', i)
+        finally:
+            shutil.rmtree(os.path.join(self.st.get('path'), MARK, str(i)), ignore_errors=True)
+            self.loading.pop(i, None)
+            if i in self.unfinished():
+                self.settle_at = 0
+            self.wake.set()
+
     def fill(self):
         """Start as many downloads as allowed."""
-        limit = self.st.get('p2p')['at_once']
-        taken = set().union(*(self.torrents_of(i) for i in list(self.loading) if i in self.cat.editions))
+        limit = 1 if self.low_space else self.st.get('p2p')['at_once']  # while there is no room, one book is enough to ask
+        now = self.text_now
+        taken = set().union(now['hashes'] if now else (), *(self.torrents_of(i) for i in list(self.loading) if i in self.cat.editions))
         for i in self.waiting():
             if len(self.loading) >= limit:
                 return
@@ -907,7 +1012,7 @@ class Module(Personal, Own):
                 continue
             taken |= mine
             e = self.cat.editions[i]
-            self.loading[i] = dict(id=i, title=e['book']['title'], done=0, total=self.cat.size(e), speed=0, peers=0, source=None, waits=False, room=False, cancel=False)
+            self.loading[i] = dict(id=i, title=e['book']['title'], done=0, total=self.cat.size(e), speed=0, peers=0, source=None, room=False, cancel=False)
             threading.Thread(target=self.download, args=(i, e), daemon=True, name=f'load-{i}').start()
 
     def download(self, i, e):
@@ -920,12 +1025,24 @@ class Module(Personal, Own):
             if x.code == 'low_space':
                 self.low_space = x.params
                 self.hold = time.time() + 30
+                # the one who asked is told why; the turn of a book that comes by itself is not lost
+                self.st.q("update items set error='low_space',error_at=? where id=? and asked is not null", int(time.time()), i)
                 self.st.q('update items set asked=null where id=?', i)
                 return
             log.warning('%s %s: %s', i, e['book']['title'], x)
             self.st.q('update items set asked=null,error=?,error_at=? where id=?', x.code, int(time.time()), i)
         except InterruptedError:
             pass
+        except (urllib.error.URLError, ConnectionError, TimeoutError, http.client.HTTPException) as x:
+            if isinstance(x, urllib.error.HTTPError):
+                log.exception('%s', i)
+                self.st.q("update items set asked=null,error='internal',error_at=? where id=?", int(time.time()), i)
+                return
+            # Audiobookshelf is being restarted. The book stays in the queue; if its files are in the folder already, settle() finishes the work
+            log.info('%s: Audiobookshelf is not answering (%s)', i, x)
+            self.hold = max(self.hold, time.time() + 15)
+            if i in self.unfinished():
+                self.st.q('update items set asked=null where id=?', i)
         except Exception:
             log.exception('%s', i)
             self.st.q("update items set asked=null,error='internal',error_at=? where id=?", int(time.time()), i)
@@ -933,44 +1050,80 @@ class Module(Personal, Own):
             if self.st.get('path'):
                 shutil.rmtree(os.path.join(self.st.get('path'), MARK, str(i)), ignore_errors=True)
             self.loading.pop(i, None)
-            if self.st.get('unfinished') == i:
+            if i in self.unfinished():
                 self.settle_at = 0
             self.wake.set()
 
-    def obtain(self, i, e):
+    def ready(self, i):
+        """Is there a place for the audio? Asked before anything is downloaded: the disk may be not mounted, the folder deleted by hand,
+        the card deleted in Audiobookshelf. Without this the book was downloaded, found no place and was downloaded again, without end."""
+        if not os.path.isdir(os.path.join(self.st.get('path'), MARK)):
+            raise Fail('folder_not_writable')
+        with self.busy:
+            row = self.st.q('select abs_id from items where id=?', i)
+            if not row:
+                raise InterruptedError
+            try:
+                self.api('GET', f"/api/items/{row[0]['abs_id']}")
+            except urllib.error.HTTPError as x:
+                if x.code != 404:
+                    raise
+                if not os.path.isdir(self.dir(i)):
+                    self.forget(i)
+                    raise InterruptedError from x
+                self.settle_at = 0
+                raise Fail('scan_incomplete', n=1) from x
+            if not os.path.isdir(self.dir(i)):
+                os.makedirs(self.dir(i))
+                self.write_meta(i, self.tr())
+                self.put_stub(i)
+
+    def obtain(self, i, e, old=None):
+        """old: files that are here already, to take from them what is the same"""
+        self.ready(i)
         tmp = os.path.join(self.st.get('path'), MARK, str(i))
         shutil.rmtree(tmp, ignore_errors=True)
-        os.makedirs(tmp)
-        files, how, shares = None, None, []
-        if e['magnets'] and e['files']:
-            try:
-                (files, shares), how = self.from_magnets(i, e, tmp), 'magnet'
-            except Fail as x:
-                if x.code == 'low_space' or not e['archive']:
-                    raise
-                log.info('%s: magnet did not work (%s), using archive.org', i, x)
-        if not files:
-            files, how = self.from_archive(i, e, tmp), 'archive.org'
+        os.mkdir(tmp)
+        files, shares, how = self.from_magnets(i, e, tmp, old and [os.path.join(self.dir(i), f['name']) for f in old])
+        text = next((f for f in files if f['sec'] is None and is_text(f['name'])), None)
+        files = [f for f in files if f is not text]
         with self.busy:
             d = self.dir(i)
             row = self.st.q('select abs_id from items where id=?', i)
             if self.quit() or not row or not os.path.isdir(d):  # cancelled, or removed from the choice meanwhile
                 raise InterruptedError
-            self.st.set('unfinished', i)
+            if old and row[0]['abs_id'] in self.open_books():
+                raise InterruptedError
+            self.begin(i)
+            if old:
+                self.p2p.keep(i, self.text_path(i))
+                self.aside(i, [f['name'] for f in old])
             for f in files:
                 os.replace(f.pop('path'), os.path.join(d, f['name']))
+            if text:  # a public torrent had the text as well
+                self.text_unshare(i)
+                self.aside(i, [n for n in os.listdir(d) if re.fullmatch(r'book\.\w+', n)])
+                os.replace(text['path'], os.path.join(d, text['name']))
+                self.st.q("insert or replace into texts (item,state,name,size) values (?,'here',?,?)", i, text['name'], text['size'])
             self.st.q('delete from files where item=?', i)
             for n, f in enumerate(files):
                 self.st.q('insert into files values (?,?,?,?,?,?)', i, n, f['name'], f['title'], f['sec'], f['size'])
             if os.path.exists(os.path.join(d, STUB)):
                 os.replace(os.path.join(d, STUB), os.path.join(tmp, STUB))  # deleted after the scan, see aside()
-            for torrent, numbers, edges in shares:  # what came from archive.org is picked up by share_loop
+            for torrent, numbers, edges in shares:
                 self.p2p.library = self.st.get('path')
                 self.p2p.add(i, torrent, numbers, edges)
             self.write_meta(i, self.tr())
-            self.api('POST', f"/api/items/{row[0]['abs_id']}/scan", timeout=600)
+            try:
+                if text:
+                    self.scan_text(i, row[0]['abs_id'])
+            except Fail:  # Audiobookshelf does not take the text; the sound is no worse for it
+                text = None
+            if not text:
+                self.api('POST', f"/api/items/{row[0]['abs_id']}/scan", timeout=600)
             self.st.q("update items set state='audio' where id=?", i)
-            self.st.set('unfinished', None)
+            self.finish(i)
+            shutil.rmtree(self.aside(i), ignore_errors=True)
         return how
 
     # ---------- p2p ----------
@@ -991,7 +1144,7 @@ class Module(Personal, Own):
                 self.p2p.start(self.st.get('path'))
         except ImportError:
             self.p2p_error = 'no_libtorrent'
-            log.warning('libtorrent is not installed: no sharing, downloads only from archive.org')
+            log.warning('libtorrent is not installed: no downloads, no sharing')
         except Exception:
             self.p2p_error = 'internal'
             log.exception('p2p')
@@ -1006,36 +1159,27 @@ class Module(Personal, Own):
         """Every downloaded book is shared while it stays on the disk."""
         while True:
             try:
-                if self.p2p and self.st.get('path'):
-                    known = self.p2p.hashes()
-                    for r in self.st.q("select id from items where state='audio' order by id"):
+                if self.p2p and self.cat and self.st.get('path'):
+                    for r in self.st.q("select id from items where state='audio' or id in (select item from texts where state='here') order by id"):
                         if self.stopping:
                             return
-                        if r['id'] not in known:
+                        if r['id'] not in self.loading and r['id'] in self.cat.editions:
                             try:
                                 self.share(r['id'])
                             except OSError as x:  # the others are shared all the same
                                 log.warning('%s: not shared: %s', r['id'], x)
                                 self.settle_at = min(self.settle_at, time.time() + 300)
+                    self.better()
                     self.count_uploads()
+                    self.p2p.ask()
             except Exception:
                 log.exception('share')
             time.sleep(20)
 
     def share(self, i):
-        from p2p import make_torrent
-        with self.busy:
-            files = [(f['name'], f['size']) for f in self.st.q('select name,size from files where item=? order by n', i)]
-            if not files or self.st.q('select state from items where id=?', i) != [{'state': 'audio'}]:
-                return
-            path = self.st.get('path')
-            e = self.cat.editions.get(i) if self.cat else None
-            known = [(f['name'], f['size']) for f in e['files']] if e else []
-            # the catalog may know the files under other names: with them the hash is the same as everybody's
-            names = [n for n, _ in (known if [s for _, s in known] == [s for _, s in files] else files)]
-            torrent = make_torrent(os.path.join(path, f'{i % 100:02d}'), str(i), files, names)
-            self.p2p.library = path
-            self.p2p.add(i, torrent, {n: f'{self.rel(i)}/{name}' for n, (name, _) in enumerate(files)})
+        for text, files in ((False, self.sound_files(i)), (True, self.text_files(i))):
+            if files and f"{self.rel(i)}/{files[0]['name']}" not in self.p2p.paths():
+                self.own_link(i, text=text)
 
     def unshare(self, i):
         if self.p2p:
@@ -1053,6 +1197,11 @@ class Module(Personal, Own):
                     self.st.q('update items set uploaded=uploaded+? where id=?', new, i)
                     self.st.set('uploaded', self.st.get('uploaded') + new)
                 self.counted[i] = r['uploaded']
+            for h, r in self.p2p.people.items():
+                new = r['uploaded'] - self.counted.get(h, 0)
+                if new > 0:
+                    self.st.q('insert into links (hash,uploaded) values (?,?) on conflict (hash) do update set uploaded=uploaded+excluded.uploaded', h, new)
+                self.counted[h] = r['uploaded']
         return rows, total
 
     def set_p2p(self, x):
@@ -1097,12 +1246,12 @@ class Module(Personal, Own):
         item = {r['id']: r['abs_id'] for r in self.st.q("select id,abs_id from items where state='stub'")}
         about = lambda i: dict(id=i, item=item.get(i), title=e['book']['title'], who=', '.join(e['readers'][:3])) if (e := self.cat and self.cat.editions.get(i)) else dict(id=i, item=None, title=str(i), who='')  # noqa: E731
         size = lambda i: round(self.cat.size(self.cat.editions[i])) if self.cat and i in self.cat.editions else 0  # noqa: E731
-        loading = [dict(about(i), state='wait' if c['waits'] else 'loading', **self.now(c)) for i, c in sorted(self.loading.items())]
+        loading = [dict(about(i), state='loading', **self.now(c)) for i, c in sorted(self.loading.items())]
         waiting = [i for i in self.waiting() if i not in self.loading]
         shared = [dict(about(i), total=items[i]['uploaded'], **{k: r[k] for k in ('state', 'up', 'peers')}) for i, r in rows.items() if i in items]
         shared += [dict(about(i), total=items[i]['uploaded'], state='preparing', up=0, peers=0) for i in items if i not in rows] if self.p2p else []
         shared.sort(key=lambda r: (-r['up'], -r['peers'], -r['total'], r['title']))
-        failed = [dict(about(r['id']), state='failed', error=r['error']) for r in self.st.q("select id,error from items where state='stub' and error is not null order by error_at desc limit 200")]
+        failed = [dict(about(r['id']), state='failed', error=r['error']) for r in self.st.q("select id,error from items where state='stub' and error is not null and error<>'low_space' order by error_at desc limit 200")]
         return dict(settings=settings, has_password=bool(x['proxy_password']), interfaces=self.interfaces(), vpn=vpn, error=self.p2p_error, total=total,
                     uploaded=self.st.get('uploaded'), down=sum(c['speed'] for c in loading), loading=loading,
                     queued=[dict(about(i), state='queued', size=size(i)) for i in waiting[:200]], queued_count=len(waiting), queued_size=sum(size(i) for i in waiting),
@@ -1113,121 +1262,68 @@ class Module(Personal, Own):
         left = max(0, c['total'] - c['done'])
         return dict({k: c[k] for k in ('done', 'total', 'source', 'peers')}, speed=round(c['speed'] or 0), left=left, eta=round(left / c['speed']) if c['speed'] else None)
 
-    def from_magnets(self, i, e, tmp):
-        self.room(i, sum(f['size'] or 0 for f in e['files']))
+    def from_magnets(self, i, e, tmp, old=None):
+        """The links of the keeper of the catalog go first: their files are in order already. Then the public ones."""
+        if not e['magnets']:
+            raise Fail('no_source')
         if self.p2p is None:
             raise Fail('no_libtorrent')
-        from p2p import NoPeers
-        want = {f['name']: f['size'] for f in e['files']}
-        whole = [[m] for m in e['magnets'] if m['part'] is None]
-        parts = [m for m in e['magnets'] if m['part'] is not None]
+        if not old:
+            self.room(i, self.cat.size(e))
+        from p2p import SOUND, NoFiles, NoPeers
+        known = {f['name']: f['size'] for f in e['files']}
+        own = [m for m in e['magnets'] if m['own']]
+        public = [] if old else [m for m in e['magnets'] if not m['own']]
+        whole = [[m] for m in own] + [[m] for m in public if m['part'] is None]
+        parts = [m for m in public if m['part'] is not None]
         for group in whole + ([parts] if parts else []):
-            got, shares = {}, []
+            ours = group[0]['own']
+            want = None if ours or not known else known  # nothing is said of the files: everything there, or what the link names, is the book
+            limit = None if ours or want else 3 * self.cat.size(e) + (1 << 26)
+            got, shares, asked = {}, [], []
+
+            def progress(d, speed, peers, total):
+                if not want and not asked:
+                    asked.append(1)
+                    if not old and total > 1.05 * self.cat.size(e):  # the catalog did not know how big it is
+                        self.room(i, total)
+                self.current.update(done=have + d, speed=speed, peers=peers, source='p2p', **({} if want else {'total': have + total}))
             try:
                 for n, m in enumerate(group):
-                    have = sum(want[x] for x in got)
+                    have = sum(map(os.path.getsize, got.values()))
                     files, torrent, numbers, edges = self.p2p.fetch(
-                        m['link'], {k: v for k, v in want.items() if k not in got}, os.path.join(tmp, f't{n}'),
-                        lambda d, speed, peers: self.current.update(done=have + d, speed=speed, peers=peers, source='p2p'), self.quit)
+                        m['link'], want and {k: v for k, v in want.items() if k not in got}, os.path.join(tmp, f't{n}'),
+                        progress, self.quit, limit=limit, **({'find': FIND_OWN} if ours and len(e['magnets']) > 1 else {}), **({'old': old} if old else {}))
+                    if not want and len(group) > 1:  # parts of one book may have files of the same name
+                        files, numbers = {f'{n}/{k}': v for k, v in files.items()}, {f'{n}/{k}': v for k, v in numbers.items()}
                     got.update(files)
                     shares.append((torrent, numbers, edges))
             except NoPeers:
                 pass
-            if len(got) == len(want):
-                # on the disk the chapters have our own names; for everybody else the torrent stays as it was
-                ours = {f['name']: own_name(n, f['name']) for n, f in enumerate(e['files'])}
-                shares = [(torrent, {k: f'{self.rel(i)}/{ours[name]}' for name, k in numbers.items()}, edges) for torrent, numbers, edges in shares]
-                return [dict(name=ours[f['name']], title=f['title'], size=f['size'], path=got[f['name']], sec=f['sec'] or self.seconds(got[f['name']])) for f in e['files']], shares
+            except NoFiles as x:
+                log.warning('%s: %s: %s', i, m['link'][:60], type(x).__name__)
+            except OSError as x:
+                log.warning('%s: torrent: %s', i, x)
+            sound = [x for x in got if x.lower().endswith(SOUND)]
+            if sound and (len(shares) == len(group) if not want else len(got) == len(want)):
+                about = {f['name']: f for f in e['files']} if ours or want else {}
+                order = [f['name'] for f in e['files']] if want else sound
+                name = {x: own_name(n, x) for n, x in enumerate(order)}  # for everybody else the torrent stays as it was
+                files = [dict(name=name[x], title=(about.get(os.path.basename(x)) or {}).get('title'), size=os.path.getsize(got[x]), path=got[x],
+                              sec=(about.get(os.path.basename(x)) or {}).get('sec') or self.seconds(got[x])) for x in order]
+                text = self.text_among({x: p for x, p in got.items() if x not in name}) if e['text'] and not self.text_files(i) else None
+                if text:
+                    if text[0]:
+                        name[text[0]] = text[1]
+                    files.append(dict(name=text[1], title=None, sec=None, size=os.path.getsize(text[2]), path=text[2]))
+                shares = [(torrent, {k: f'{self.rel(i)}/{name[x]}' for x, k in numbers.items() if x in name}, edges) for torrent, numbers, edges in shares]
+                return files, shares, 'our link' if ours else 'public link'
+            for x in glob.glob(os.path.join(tmp, 't*')):
+                shutil.rmtree(x, ignore_errors=True)
         raise Fail('nobody_shares')
 
-    def archive_files(self, e):
-        if not e['archive']:
-            raise Fail('no_source')
-        out = []
-        for a in e['archive']:
-            by = {}
-            info = self.from_site(f"{self.cfg.archive}/metadata/{urllib.parse.quote(a['id'])}", 90, lambda r: json.loads(r.read()))
-            for f in info.get('files', []):
-                by.setdefault(f.get('format'), []).append(f)
-            fs = sorted(by.get('64Kbps MP3' if e['kbps'] == 64 else '128Kbps MP3') or by.get('VBR MP3') or by.get('64Kbps MP3') or by.get('128Kbps MP3') or [],
-                        key=lambda f: [int(x) if x.isdigit() else x.lower() for x in re.split(r'(\d+)', f['name'])])
-            if not fs:
-                raise Fail('archive_no_mp3')
-            if a['item']:
-                if len(fs) != a['of']:
-                    raise Fail('archive_unclear')
-                fs = [fs[a['item'] - 1]]
-            for f in fs:
-                title = re.sub(r'^\d+\s*[-–.]\s*', '', f.get('title') or '').strip()[:255]
-                out.append(dict(url=f"{self.cfg.archive}/download/{urllib.parse.quote(a['id'])}/{urllib.parse.quote(f['name'])}", size=int(f['size']), sha1=f['sha1'], title=title or None))
-        return out
-
-    def from_archive(self, i, e, tmp):
-        files, known = self.archive_files(e), e['files']
-        if known and [f['size'] for f in files] != [f['size'] for f in known]:
-            raise Fail('archive_changed')
-        total = sum(f['size'] for f in files)
-        self.current.update(total=total, source='archive.org')
-        self.room(i, total)
-        done = 0
-        for n, f in enumerate(files):
-            f['name'] = own_name(n, known[n]['name'] if known else '.mp3')
-            f['path'] = os.path.join(tmp, f['name'])
-            self.fetch(f, lambda x, speed: self.current.update(done=done + x, speed=speed))
-            done += f['size']
-            f['sec'] = self.seconds(f['path'])
-        real, plan = sum(f['sec'] or 0 for f in files), e['seconds']
-        if plan and real and abs(real - plan) > max(30, .03 * plan):
-            raise Fail('wrong_length')
-        return files
-
-    def fetch(self, f, progress):
-        def save(r):
-            h, got, mark, seen, speed = hashlib.sha1(), 0, time.time(), 0, self.current.get('speed') or 0
-            with open(f['path'], 'wb') as o:
-                while b := r.read(1 << 16):
-                    if self.quit():
-                        raise InterruptedError
-                    o.write(b)
-                    h.update(b)
-                    got += len(b)
-                    self.slow_down(len(b))
-                    if time.time() - mark >= 1:
-                        now = (got - seen) / (time.time() - mark)
-                        speed, mark, seen = now if not speed else .7 * speed + .3 * now, time.time(), got
-                    progress(got, speed)
-            if h.hexdigest() != f['sha1']:
-                raise ValueError('checksum differs')
-        self.from_site(f['url'], 120, save)
-
-    def from_site(self, url, timeout, use):
-        """archive.org: four tries, and patience when it asks for it."""
-        n = refused = 0
-        while n < 4 and refused < 60:
-            self.archive.enter(self.quit, lambda x: self.current.update(waits=x, **({'speed': 0} if x else {})))
-            good, wait = False, 3 * (n + 1)
-            try:
-                with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout) as r:
-                    out = use(r)
-                good = True
-                return out
-            except InterruptedError:
-                raise
-            except (OSError, ValueError, http.client.HTTPException) as x:
-                if getattr(x, 'code', None) in (429, 503):
-                    after = x.headers.get('Retry-After') or ''
-                    self.archive.slower(min(900, int(after)) if after.isdigit() else 60)
-                    refused, wait = refused + 1, 0
-                else:
-                    log.warning('%s: %s', url, x)
-                    n += 1
-            finally:
-                self.archive.leave(good)
-            self.nap(wait)
-        raise Fail('archive_down')
-
     def slow_down(self, n):
-        """The download limit also holds for archive.org."""
+        """The download limit also holds for texts, which come from sites."""
         limit = self.st.get('p2p')['down_mb'] * 1e6
         if not limit:
             return
@@ -1249,6 +1345,16 @@ class Module(Personal, Own):
             return None
 
     # ---------- space ----------
+    def sounds(self, path, sec):
+        """Is all the sound there? The length written in the file says nothing: half of a file still tells the whole. So it is read to the end."""
+        exe = shutil.which('ffprobe') or os.path.join(self.cfg.abs_config, 'ffprobe')
+        try:
+            r = subprocess.run([exe, '-v', 'error', '-select_streams', 'a:0', '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', path], capture_output=True, text=True, timeout=600)
+            last = float(r.stdout.rstrip().rsplit('\n', 1)[-1].split(',')[0])
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return False
+        return bool(sec) and abs(last - sec) <= max(2, .005 * sec)
+
     def progress(self):
         """{abs item id: [progress of every user]}"""
         out = {}
@@ -1303,8 +1409,11 @@ class Module(Personal, Own):
 
     def to_stub(self, i, abs_id):
         """The stand-in instead of the audio. Call it with `busy` held."""
-        self.st.set('unfinished', i)
-        self.unshare(i)
+        later = self.settle_at
+        self.begin(i)
+        if self.p2p:  # the text stays, and is shared as before
+            self.count_uploads()
+            self.p2p.keep(i, self.text_path(i))
         self.put_stub(i)
         try:
             self.aside(i, [f['name'] for f in self.st.q('select name from files where item=?', i)])
@@ -1312,14 +1421,16 @@ class Module(Personal, Own):
             self.api('POST', f'/api/items/{abs_id}/scan', timeout=600)
         finally:
             shutil.rmtree(self.aside(i), ignore_errors=True)
-        self.st.set('unfinished', None)
+            self.settle_at = 0  # taken back when all went well
+        self.finish(i)
+        self.settle_at = later
 
     # ---------- files and what Audiobookshelf knows of them ----------
     def aside(self, i, names=()):
         """Move files of a book out of its folder; they are deleted only after the scan. Audiobookshelf recognizes a file by its path
         and then by its inode number, and a disk gives the number of a deleted file to the next new one: metadata.json, written
         right after the stand-in was deleted, was taken for it, and the stand-in stayed in the book as one more track."""
-        folder = os.path.join(self.st.get('path'), MARK, str(i))
+        folder = os.path.join(self.st.get('path'), MARK, f'{i}-old')  # not the folder of a download: the next one may begin already
         if names:
             os.makedirs(folder, exist_ok=True)
         for name in names:
@@ -1334,8 +1445,20 @@ class Module(Personal, Own):
         mark = os.path.join(self.st.get('path'), MARK)
         if self.st.get('path') and os.path.isdir(mark):
             for name in os.listdir(mark):
-                if name.isdigit():
+                if re.fullmatch(r'\d+(-old|-text)?', name):
                     shutil.rmtree(os.path.join(mark, name), ignore_errors=True)
+
+    def begin(self, i):
+        with self.st.lock:
+            self.st.set('unfinished', sorted({*self.unfinished(), i}))
+
+    def finish(self, i):
+        with self.st.lock:
+            self.st.set('unfinished', sorted({*self.unfinished()} - {i}))
+
+    def unfinished(self):
+        x = self.st.get('unfinished')
+        return x if isinstance(x, list) else [x] if x else []  # 0.11.5 kept one number
 
     def settle(self):
         """Do the notes of the module, the disk and Audiobookshelf agree? They may not after a power cut in the middle of a change,
@@ -1343,31 +1466,73 @@ class Module(Personal, Own):
         if not self.cat or not os.path.isdir(os.path.join(self.st.get('path') or '/nowhere', MARK)):
             return
         lib = self.st.get('library_id')
-        known = {x['id']: x['media'].get('numAudioFiles') for x in self.api('GET', f'/api/libraries/{lib}/items?limit=0&minified=1', timeout=600)['results']}
+        self.take_texts()
+        media = {x['id']: x['media'] for x in self.api('GET', f'/api/libraries/{lib}/items?limit=0&minified=1', timeout=600)['results']}
+        known = {i: x.get('numAudioFiles') for i, x in media.items()}
+        lost = failed = False
         for r in self.st.q('select id,abs_id from items where abs_id is not null order by id'):
             if self.stopping:
                 return
             i = r['id']
-            if r['abs_id'] in known and i in self.cat.editions and i not in self.loading:
+            if r['abs_id'] not in known:
+                lost |= self.settle_lost(i, r['abs_id'])
+            elif i in self.cat.editions and i not in self.loading and not self.only_text(i):
                 try:
                     self.settle_one(i, r['abs_id'], known[r['abs_id']])
                 except (OSError, Fail) as x:
                     log.warning('%s: files could not be put in order: %s', i, x)
-        if self.st.get('unfinished') and not self.st.q('select 1 from items where id=?', self.st.get('unfinished')):
-            self.st.set('unfinished', None)
+                    failed = True
+        self.settle_texts({i: x.get('ebookFormat') for i, x in media.items()})
+        for i in self.unfinished():
+            if not self.st.q('select 1 from items where id=?', i):
+                self.finish(i)
+        if failed:
+            self.settle_at = time.time() + 600
+        if lost:  # deleted from Audiobookshelf without the files: a scan brings the cards back
+            with self.busy:
+                self.scan(len(self.st.q('select id from items')))
+
+    def settle_lost(self, i, abs_id):
+        """Audiobookshelf has no such card. True: the folder is there, a scan will find it again."""
+        with self.busy:
+            if i in self.loading or self.st.q('select abs_id from items where id=?', i) != [{'abs_id': abs_id}]:
+                return False
+            try:  # the list may be older than the card
+                self.api('GET', f'/api/items/{abs_id}')
+                return False
+            except urllib.error.HTTPError as x:
+                if x.code != 404:
+                    raise
+            if os.path.isdir(self.dir(i)):
+                return True
+            self.forget(i)
+            return False
+
+    def forget(self, i):
+        """Somebody has deleted the card in Audiobookshelf together with the files: so be it. Another change of the choice brings it back."""
+        log.info('%s: deleted in Audiobookshelf', i)
+        self.unshare(i)
+        self.st.q('delete from files where item=?', i)
+        self.st.q('delete from items where id=?', i)
+        self.finish(i)
 
     def settle_one(self, i, abs_id, count):
         with self.busy:
             row, d = self.st.q('select state from items where id=?', i), self.dir(i)
-            if not row or i in self.loading or not os.path.isdir(d):
+            if not row or i in self.loading:
                 return
-            files = self.st.q('select name,size from files where item=? order by n', i)
+            if not os.path.isdir(d):  # deleted by hand
+                os.makedirs(d)
+                self.write_meta(i, self.tr())
+            files = self.st.q('select name,size,sec from files where item=? order by n', i)
+            if row[0]['state'] == 'audio' and i not in self.unfinished() and self.tagged(i, d, files):
+                files = self.st.q('select name,size,sec from files where item=? order by n', i)
 
             def there(name, size=None):
                 path = os.path.join(d, name)
                 return os.path.isfile(path) and (size is None or os.path.getsize(path) == size)
             whole, stub = bool(files) and all(there(f['name'], f['size']) for f in files), there(STUB)
-            state, open_ = row[0]['state'], self.st.get('unfinished') == i
+            state, open_ = row[0]['state'], i in self.unfinished()
             if whole and (state == 'audio' or open_ or not stub):
                 now = 'audio'
             else:
@@ -1381,7 +1546,7 @@ class Module(Personal, Own):
             if now == 'stub' and (state != 'stub' or not stub):
                 self.to_stub(i, abs_id)
             else:
-                self.st.set('unfinished', i)
+                self.begin(i)
                 try:
                     if now == 'audio' and stub:
                         self.aside(i, [STUB])
@@ -1390,7 +1555,29 @@ class Module(Personal, Own):
                     shutil.rmtree(self.aside(i), ignore_errors=True)
                 self.st.q('update items set state=?,asked=null,error=null where id=?', now, i)
             self.settle_tracks(i, abs_id, names, ours)
-            self.st.set('unfinished', None)
+            self.finish(i)
+
+    def tagged(self, i, d, files):
+        """Somebody has written tags into the files, Audiobookshelf can do that itself: the sizes are new, the sound is as long as it was.
+        Such a book stays, with its new files. A file that has become shorter is damaged, and the book is fetched again."""
+        new = {}
+        for f in files:
+            path = os.path.join(d, f['name'])
+            if not os.path.isfile(path):
+                return False
+            if os.path.getsize(path) != f['size']:
+                if not self.sounds(path, f['sec']):
+                    return False
+                new[f['name']] = os.path.getsize(path)
+        if not new:
+            return False
+        log.info('%s: the files were changed here, the sound is the same: %s', i, ', '.join(new))
+        for name, size in new.items():
+            self.st.q('update files set size=? where item=? and name=?', size, i, name)
+        if self.p2p:
+            self.count_uploads()
+            self.p2p.keep(i, self.text_path(i))  # shared again as it is now
+        return True
 
     def settle_tracks(self, i, abs_id, names, ours):
         """Audiobookshelf forgets a track only when its file disappears, so the ones too many get a file and lose it again."""
@@ -1517,8 +1704,8 @@ class Module(Personal, Own):
     def view(self):
         s, src = self.st, self.st.get('source')
         lib = s.get('library')
-        c = s.q("select count(*) n,sum(state='audio') audio,sum(error is not null and state='stub') failed,sum(evicted) evicted,sum(gone) gone,"
-                "sum(state='stub' and gone=0 and (asked is not null or (? and auto=1 and evicted=0 and error is null))) waiting from items", int(s.get('download')['all']))[0]
+        c = s.q("select sum(state<>'text') n,sum(state='audio') audio,sum(error is not null and error<>'low_space' and state='stub') failed,sum(evicted) evicted,sum(gone) gone,"
+                "sum(state='stub' and gone=0 and (asked is not null or (? and auto=1 and evicted=0 and (error is null or error='low_space')))) waiting from items", int(s.get('download')['all']))[0]
         disk = None
         if s.get('path') and os.path.isdir(s.get('path')):
             d = shutil.disk_usage(s.get('path'))
@@ -1527,17 +1714,17 @@ class Module(Personal, Own):
         return dict(
             has_key=bool(s.get('key')), key_user=s.get('key_user'),
             source={k: src[k] for k in ('kind', 'url', 'file', 'auto_new', 'checked', 'error')},
-            catalog=dict(name=self.cat.meta.get('name'), version=self.cat.meta['version'], voices=len(self.cat.editions)) if self.cat else None,
+            catalog=dict(name=self.cat.meta.get('name'), version=self.cat.meta['version'], voices=sum(e['kind'] == 'audio' for e in self.cat.editions.values()), texts=len([1 for e in self.cat.editions.values() if e['text']])) if self.cat else None,
             pending=dict(version=p['version'], fresh=len(p['fresh']), take=len(p['take']), changed=len(p['changed']), gone=len(p['gone'])) if p else None,
             path=s.get('path'), library=dict(lib, name=lib['name'] or self.tr()['library_name']), library_id=s.get('library_id'), library_missing=self.library_missing,
             download=s.get('download'), extras=s.get('extras'), one_card=s.get('one_card'), nested_series=s.get('nested_series'), done=s.get('done'),
-            counts={k: v or 0 for k, v in c.items()}, loading=len(self.loading), supported=self.supported(), disk=disk, low_space=self.low_space, job=self.job, module=self.update_state())
+            counts={k: v or 0 for k, v in c.items()}, texts=self.texts_count(), loading=len(self.loading), supported=self.supported(), disk=disk, low_space=self.low_space, job=self.job, module=self.update_state())
 
     def choice(self, lang):
         if not self.cat:
             raise Fail('no_catalog')
         sel = self.st.get('sel')
-        return dict(self.cat.for_page(self.tr(lang)), sel=self.cat.expand(sel) if sel else self.cat.everything())
+        return dict(self.cat.for_page(self.tr(lang), self.shown()), sel=self.cat.expand(sel) if sel else self.cat.everything())
 
     def refresh_texts(self):
         """Rewrite metadata.json of every book, for example when ratings are switched."""
@@ -1583,7 +1770,7 @@ class Module(Personal, Own):
         elif name == 'build':
             self.put('build', self.build)
         elif name == 'download':
-            dl = dict(all=bool(x['all']), space=bool(x['space']), min_free_gb=max(1, int(x['min_free_gb'])))
+            dl = dict(texts=bool(x.get('texts', s.get('download')['texts'])), all=bool(x['all']), space=bool(x['space']), min_free_gb=max(1, int(x['min_free_gb'])))
             dl['fresh'] = dl['all'] and bool(x['fresh'])
             dl['listen'] = not dl['fresh'] and bool(x['listen'])
             if dl['all'] and not s.get('download')['all']:
@@ -1592,6 +1779,7 @@ class Module(Personal, Own):
             self.low_space = None
             self.did(6)
             self.wake.set()
+            self.text_wake.set()
         elif name == 'p2p':
             self.set_p2p(x)
         elif name == 'extras':
@@ -1612,7 +1800,11 @@ class Module(Personal, Own):
             self.put('leave', self.leave, bool(x.get('everything')))
         elif name == 'retry':
             s.q('update items set error=null where error is not null')
+            s.q("delete from texts where state='failed'")
+            self.text_wake.set()
             self.wake.set()
+        elif name == 'addon':
+            return self.addon_command(x)
         elif name == 'module':
             if 'auto' in x:
                 s.set('module_auto', bool(x['auto']))
@@ -1687,7 +1879,7 @@ def handler(mod):
         def do_GET(self):
             url = urllib.parse.urlsplit(self.path)
             if url.path == '/health':  # for the updater: version and whether a restart would disturb anybody
-                return self.reply(200, {'version': VERSION, 'busy': bool(mod.loading or mod.job and 'stage' in mod.job or mod.playing())})
+                return self.reply(200, {'version': VERSION, 'busy': bool(mod.loading or mod.text_now or mod.job and 'stage' in mod.job or mod.playing())})
             q = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
             me = self.visitor(admin=not url.path.startswith('/my/'))
             if not me:
@@ -1708,6 +1900,8 @@ def handler(mod):
                 self.run(lambda: mod.search(q.get('q', ''), q.get('lang')))
             elif url.path == '/state':
                 self.run(mod.view)
+            elif url.path == '/addons':
+                self.run(mod.addons_view)
             elif url.path == '/transfers':
                 self.run(mod.transfers)
             elif url.path == '/choice':
@@ -1729,7 +1923,7 @@ def handler(mod):
                 self.close_connection = True
                 return self.reply(413, {'error': 'too_big'})
             raw = self.rfile.read(int(n))
-            mine = {'/my/rate': mod.rate, '/my/stop': mod.stop, '/my/download': mod.want, '/my/cancel': mod.cancel, '/my/cards': lambda me, x: mod.cards(me, x, token), '/my/remove': mod.remove_files, '/my/hide': mod.hide,
+            mine = {'/my/rate': mod.rate, '/my/stop': mod.stop, '/my/download': mod.want, '/my/cancel': mod.cancel, '/my/text': mod.text_command, '/my/cards': lambda me, x: mod.cards(me, x, token), '/my/remove': mod.remove_files, '/my/hide': mod.hide,
                     '/my/main': mod.main, '/my/uploaded': mod.uploaded, '/my/page': lambda me, x: mod.page(me, x, token), '/my/series': lambda me, x: mod.series_page(me, x, token)}.get(self.path)
             token = self.token
             self.run(lambda: mine(me, json.loads(raw or b'{}')) if mine else mod.command(self.path.strip('/'), json.loads(raw or b'{}'), token))
@@ -1772,28 +1966,28 @@ def own_name(n, name):
 
 
 def export(cfg):
-    """SQL for the catalog's keeper: the files and the magnet link of every book this server shares."""
+    """SQL for the catalog's keeper: the files and the link of every recording this server shares."""
     st = State(cfg.data)
     try:
         index = json.load(open(os.path.join(cfg.data, 'torrents', 'index.json'), encoding='utf-8'))
     except FileNotFoundError:
         sys.exit('Nothing is shared yet')
-    hashes = {int(b): h for h, books in index.items() for b in books}
     cat = Catalog(os.path.join(cfg.data, 'catalog.sqlite'))
     text = lambda v: 'NULL' if v is None else str(v) if isinstance(v, (int, float)) else "'" + str(v).replace('\\', '\\\\').replace("'", "''") + "'"  # noqa: E731
     n = 0
     print('START TRANSACTION;')
     for r in st.q("select id from items where state='audio' order by id"):
-        i = r['id']
-        e = cat.editions.get(i)
-        if i not in hashes or not e or any(hashes[i] in m['link'].upper() for m in e['magnets']):
+        i, e = r['id'], cat.editions.get(r['id'])
+        sound = {f"{i % 100:02d}/{i}/{f['name']}" for f in st.q('select name from files where item=?', i)}
+        h = next((h for h, books in index.items() if set(books.get(str(i), {}).values()) == sound), None)
+        if not h or not e or any(h in m['link'].upper() for m in e['magnets']):
             continue
         if not e['files']:
             for f in st.q('select * from files where item=? order by n', i):
                 print('INSERT INTO files (edition_id,file_path,sort_order,title,duration_seconds,file_size_bytes,extension,mime_type) VALUES '
                       f"({i},{text(f'{i % 100:02d}/{i}/' + f['name'])},{f['n'] + 1},{text(f['title'])},{round(f['sec'] or 0) or 'NULL'},{f['size']},'mp3','audio/mpeg');")
         print("INSERT INTO book_resources (edition_id,source_name,external_id,external_type,out_api) VALUES "
-              f"({i},'magnet','{hashes[i]}','audio','magnet:?xt=urn:btih:{hashes[i]}');")
+              f"({i},'magnet_internal','{h}','audio','magnet:?xt=urn:btih:{h}');")
         n += 1
     print('COMMIT;')
     print(f'-- books: {n}')

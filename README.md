@@ -12,7 +12,7 @@ A module for [Audiobookshelf](https://github.com/advplyr/audiobookshelf). You co
 
 **[Download the newest version (.apk)](https://github.com/stiamon77/audiobookshelf-freelibrary-mod/releases/latest/download/free-library-android.apk)** · [what is new](https://github.com/stiamon77/audiobookshelf-freelibrary-mod/releases?q=app-v&expanded=true)
 
-**Free Library for Audiobookshelf** is the official Audiobookshelf app with what this module does: ratings on covers, one card for a book, other recordings, series inside series, your stop list, download to the server. It stands next to the official app and is for Android 7 and newer. The server needs the module 0.11.2 or newer; without it this is the ordinary app.
+**Free Library for Audiobookshelf** is the official Audiobookshelf app with what this module does: ratings on covers, one card for a book, other recordings, series inside series, your stop list, download to the server. It stands next to the official app and is for Android 7 and newer. The server needs the module 0.11.2 or newer (0.12.0 for reading); without it this is the ordinary app.
 
 Open the downloaded file on the phone and allow the installation. Later the app tells you about new versions and installs them itself.
 
@@ -34,11 +34,20 @@ Open the downloaded file on the phone and allow the installation. Later the app 
 
 ### Downloads on demand
 
-- Three ways: all chosen books, only when somebody starts listening, or by hand with the **Download book** button.
+- Three ways: all chosen books, only when somebody starts listening, or by hand with the **Download** button.
 - A book that is not downloaded yet already has a card with the right length. Press Play, and a voice asks to wait (in English or Russian). The listening position is kept when the real files arrive.
 - Everybody except guests may download. Files are deleted only by administrators, and never while somebody is listening.
 - The module watches the free space: when it runs low, it removes the files of finished books first. The card, ratings and position stay.
 - Covers show whether the files are on the server and how far a download is. Several books can be selected and handled together.
+
+### Read and listen
+
+- When the catalog has the text of a book, its page has two buttons: **Listen** and **Read**. Each shows where you have stopped.
+- On a cover headphones mean that the book can be listened to, a book that it can be read. Colored: on the server already; white: to be downloaded.
+- The text is downloaded when somebody presses **Read** and opens by itself. The settings can download all texts at once: one takes about a megabyte.
+- All recordings of a book share the text, and reading goes on from the same place.
+- A book that has only a text stands on the shelf as a card of its own.
+- EPUB, PDF, MOBI, AZW3, CBZ and CBR work, and the module turns FB2 into EPUB.
 
 ### Several recordings of a book
 
@@ -73,7 +82,10 @@ Open the downloaded file on the phone and allow the installation. Later the app 
 
 ### Sharing and privacy
 
-- Books come from other servers (BitTorrent, magnet links) or from archive.org. Downloaded books are shared while they stay on the disk.
+- Books come only from other servers (BitTorrent, magnet links), no site is needed. The catalog may have links of two kinds: `magnet_internal`, the files put in order by the keeper of the catalog, goes first, `magnet`, any public torrent, second. Downloaded books are shared while they stay on the disk.
+- One edition, one link: every recording has its own, the text of the book has its own, though the files lie in one folder. If a public torrent has many books, the link names the numbers of the files (`&so=0-13`), and only they are downloaded. A book that no link leads to does not appear in the library.
+- If Audiobookshelf itself has changed the files of a book (written tags, for example), the book stays. A damaged one is downloaded again.
+- When the keeper of the catalog puts in order a book you already have, only what differs is downloaded, and the book is shared under the new link.
 - On the disk files get plain names such as `001.mp3`, but they are still shared under the original torrent, without its extra files.
 - The monitor shows what is downloading, queued and shared, with speed and peers. You can limit the speed and the number of books at once.
 - Connections are always encrypted, trackers are asked over https only, and the program does not name itself. DHT is on only inside a VPN or when you switch it on.
@@ -159,14 +171,14 @@ A small catalog for a demonstration. The button **Use the test catalog** on the 
 https://raw.githubusercontent.com/stiamon77/audiobookshelf-freelibrary-mod/main/catalog/library_free.sqlite.gz
 ```
 
-- 59 books in 81 recordings, 550 hours. Downloading everything takes about 27 GB.
-- Works in the public domain: Balzac, Verne, Doyle, Dickens, Burroughs, Lovecraft, Pushkin, Turgenev, Chekhov and others. The recordings are made by the volunteers of [LibriVox](https://librivox.org) and come from [archive.org](https://archive.org).
-- Recordings in English (44), Russian (32), French (3) and German (2). Titles, authors and genres are in Russian.
+- 67 books in 89 recordings, 568 hours, 48 texts to read. The library shows only those that have a magnet link already: nine recordings now. The rest and the texts come by themselves when the keeper of the catalog begins to share them and updates the catalog.
+- Works in the public domain: Balzac, Verne, Doyle, Dickens, Burroughs, Lovecraft, Pushkin, Turgenev, Chekhov and others. Almost all the recordings are made by the volunteers of [LibriVox](https://librivox.org).
+- Recordings in English (44), Russian (40), French (3) and German (2). Titles, authors and genres are in Russian.
 - It has every case the module can show: nested series, several recordings of a book, one recording with several books, radio plays.
 
 ### Your own
 
-Make a catalog of what you like and share the link or the file with others. It is an SQLite file, optionally gzipped. The tables and columns the module reads are listed in [`server/catalog.py`](server/catalog.py) (`NEEDED`). The `meta` table must have `format` = 1, `source_id` and `version`. Never change ids after publishing: ratings, stop lists and downloaded files are tied to them. [`ci/make_catalog.py`](ci/make_catalog.py) makes the smallest working example.
+Make a catalog of what you like and share the link or the file with others. It is an SQLite file, optionally gzipped, or a tar archive with covers: `manifest.json` (the checksum of the catalog), `db/catalog.sqlite.gz`, `covers/…`. The path of a cover is in `cover_path` of the book or the edition; a cover chosen by hand is not changed. The tables and columns the module reads are listed in [`server/catalog.py`](server/catalog.py) (`NEEDED`). The `meta` table must have `format` = 1, `source_id` and `version`. Never change ids after publishing: ratings, stop lists and downloaded files are tied to them. The text of a book is an edition (`editions`) with `format_type` = `text` and a language. Its link is of the same kind, a magnet in `book_resources.out_api`; the module does not use ordinary links to sites. A recording gets the text in its own language. The size comes from `files`, the number of pages from `page_count`. [`ci/make_catalog.py`](ci/make_catalog.py) makes the smallest working example.
 
 ## Development
 

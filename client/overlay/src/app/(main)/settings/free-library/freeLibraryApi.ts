@@ -18,7 +18,7 @@ export interface FreeLibraryTransfer {
   title: string
   /** narrators: the same book may be there several times */
   who: string
-  state: 'loading' | 'wait' | 'queued' | 'failed' | 'shared' | 'checking' | 'preparing' | 'error'
+  state: 'loading' | 'queued' | 'failed' | 'shared' | 'checking' | 'preparing' | 'error'
   done?: number
   total?: number
   speed?: number
@@ -66,13 +66,13 @@ export interface FreeLibraryState {
   has_key: boolean
   key_user: string | null
   source: { kind: 'url' | 'file'; url: string; file: string | null; auto_new: boolean; checked: number | null; error: string | null }
-  catalog: { name: string | null; version: string; voices: number } | null
+  catalog: { name: string | null; version: string; voices: number; texts: number } | null
   pending: { version: string; fresh: number; take: number; changed: number; gone: number } | null
   path: string
   library: { name: string; icon: string; square: boolean; hide_single: boolean; later_only: boolean; percent: number }
   library_id: string | null
   library_missing: boolean
-  download: { all: boolean; fresh: boolean; listen: boolean; space: boolean; min_free_gb: number }
+  download: { all: boolean; fresh: boolean; listen: boolean; space: boolean; min_free_gb: number; texts: boolean }
   /** a book with several recordings stands on the shelves once */
   one_card: boolean
   /** a series that is part of another one stands inside it */
@@ -80,6 +80,8 @@ export interface FreeLibraryState {
   extras: { ratings: boolean; community: boolean; own: boolean; stops: boolean; stops_own: boolean; stops_common: boolean }
   done: number[]
   counts: { n: number; audio: number; failed: number; evicted: number; gone: number; waiting: number }
+  /** books with a text, and how many of the texts are on the server */
+  texts: { total: number; here: number; failed: number }
   loading: number
   supported: boolean
   disk: { free: number; total: number } | null
@@ -151,3 +153,62 @@ export const getCatalog = (lang: string) => request<FreeLibraryCatalog>(`choice?
 export const send = <T = FreeLibraryState>(command: string, body: object = {}) =>
   request<T>(command, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 export const upload = (file: File) => request<FreeLibraryState>(`upload?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file })
+
+/** What an add-on of the module wants to show, see server/addons.py */
+export interface AddonButton {
+  do: string
+  label: string
+  icon?: string
+  main?: boolean
+  danger?: boolean
+  /** a question to ask first */
+  ask?: string
+  disabled?: boolean
+}
+export interface AddonField {
+  key: string
+  label: string
+  type: 'text' | 'number' | 'password' | 'switch'
+  value: string | number | boolean
+  help?: string
+  placeholder?: string
+  /** takes the whole line */
+  wide?: boolean
+}
+export interface AddonRow {
+  id: string
+  title: string
+  text?: string
+  icon?: string
+  tone?: 'ok' | 'warn' | 'error'
+  buttons?: AddonButton[]
+  /** a button that puts this on the clipboard */
+  copy?: { label: string; text: string }
+  /** numbers with their names, in a line under the text */
+  facts?: { label: string; text: string; tone?: 'ok' }[]
+  /** what the row is sorted by, by the keys of the list */
+  sort?: Record<string, string | number | null>
+}
+export type AddonBlock =
+  | { kind: 'note'; tone: 'ok' | 'warn' | 'error' | 'info'; text: string }
+  | { kind: 'text'; text: string }
+  | { kind: 'progress'; text: string; done: number; total: number }
+  | { kind: 'form'; id: string; fields: AddonField[]; buttons: AddonButton[] }
+  | { kind: 'buttons'; buttons: AddonButton[] }
+  | { kind: 'list'; id: string; title?: string; rows: AddonRow[]; empty?: string; sort?: { key: string; label: string; down?: boolean }[] }
+export interface AddonSection {
+  id: string
+  title: string
+  icon: string
+  summary: string
+  blocks: AddonBlock[]
+}
+export interface AddonView {
+  id: string
+  title: string
+  icon: string
+  error?: string
+  sections?: AddonSection[]
+}
+export const getAddons = () => request<AddonView[]>('addons')
+export const sendAddon = (addon: string, command: string, data: object = {}) => send<AddonView[]>('addon', { addon, do: command, data })

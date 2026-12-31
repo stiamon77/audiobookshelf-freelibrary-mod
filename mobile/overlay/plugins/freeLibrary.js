@@ -193,6 +193,8 @@ export default function ({ app, store }) {
       return info
     },
     download: (item) => ask('POST', 'download', { items: [item] }),
+    /** what: 'load', 'cancel'; answers what is known of the book */
+    text: (item, what) => ask('POST', 'text', { item, do: what, lang: Vue.prototype.$languageCodes.current }),
     cancel: (item) => ask('POST', 'cancel', { items: [item] }),
     async setMain(item, mine) {
       const main = await ask('POST', 'main', { item, mine })
@@ -212,6 +214,7 @@ export default function ({ app, store }) {
       const text = (value, digits) => new Intl.NumberFormat(Vue.prototype.$languageCodes.current, { maximumFractionDigits: digits }).format(value)
       const { $strings, $getString } = Vue.prototype
       if (bytes >= 1e9) return $getString('FreeLibraryGigabytes', [text(bytes / 1e9, 1)])
+      if (bytes > 0 && bytes < 1e6) return $getString('FreeLibraryKilobytes', [text(bytes / 1e3, 0)])
       return $strings && $getString('FreeLibraryMegabytes', [text(bytes / 1e6, bytes < 1e7 ? 1 : 0)])
     },
     /** The module writes ratings into the description for apps that do not know it. Here they stand in a row of their own. */
@@ -220,6 +223,17 @@ export default function ({ app, store }) {
         .replace(/\u2063[^\n<]*(\n|<br\s*\/?>)?/g, '')
         .replace(/<p>\s*<\/p>/g, '')
         .trim()
+  }
+  // "5 hr 36 min" in the listener's own language
+  const english = Vue.prototype.$elapsedPretty
+  Vue.prototype.$elapsedPretty = (seconds, useFullNames = false) => {
+    const code = Vue.prototype.$languageCodes?.current || 'en-us'
+    if (useFullNames || code.startsWith('en') || !(seconds >= 0)) return english(seconds, useFullNames)
+    const unit = (value, name) => new Intl.NumberFormat(code, { style: 'unit', unit: name, unitDisplay: 'short' }).format(value)
+    const minutes = Math.floor(seconds / 60)
+    if (!minutes) return unit(Math.floor(seconds), 'second')
+    if (minutes < 70) return unit(minutes, 'minute')
+    return [unit(Math.floor(minutes / 60), 'hour'), minutes % 60 && unit(minutes % 60, 'minute')].filter(Boolean).join(' ')
   }
   // cards of the shelves are made outside of the page's tree, so it cannot be injected the usual way
   Vue.prototype.$freeLibrary = freeLibrary

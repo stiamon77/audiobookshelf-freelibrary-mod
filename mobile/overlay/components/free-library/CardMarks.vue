@@ -1,24 +1,17 @@
 <template>
   <div v-if="shown" class="pointer-events-none" :class="inline ? 'flex items-center' : 'absolute inset-0 z-10'" :style="{ fontSize: `${font}px`, gap: '0.5em' }">
-    <!-- the upper left corner: is it on the server; the right one belongs to Audiobookshelf -->
-    <div class="flex" :class="inline ? '' : 'absolute left-0 top-0'" :style="{ gap: inline ? '0.5em' : '0.25em', padding: inline ? 0 : '0.4em', fontSize: inline ? null : `${pillFont}px` }">
-      <span v-if="card && card.audio !== null" role="img" :aria-label="card.audio ? $strings.FreeLibraryCardAudio : $strings.FreeLibraryCardStub" :class="[pill, card.audio ? 'text-green-400' : '']">
-        <span class="material-symbols" :class="card.audio ? 'fill' : ''" style="font-size: 1.15em; line-height: 1" aria-hidden="true">{{ card.audio ? 'cloud_done' : 'cloud_off' }}</span>
-      </span>
-      <span v-if="inline && voices" role="img" :aria-label="$getString('FreeLibraryVoicesCount', [card.voices])" :class="pill">
-        <span class="material-symbols fill" style="font-size: 1.1em; line-height: 1" aria-hidden="true">mic</span>{{ card.voices }}
-      </span>
-      <span v-if="subseries" role="img" :aria-label="$getString('FreeLibrarySubseries', [subseries])" :class="pill">
+    <!-- the upper left corner: series inside of a series -->
+    <div v-if="subseries" class="flex" :class="inline ? '' : 'absolute left-0 top-0'" :style="{ padding: inline ? 0 : '0.4em', fontSize: inline ? null : `${pillFont}px` }">
+      <span role="img" :aria-label="$getString('FreeLibrarySubseries', [subseries])" :class="pill">
         <span class="material-symbols" style="font-size: 1.15em; line-height: 1" aria-hidden="true">account_tree</span><span class="pl-0.5">{{ subseries }}</span>
       </span>
     </div>
 
-    <!-- below: how many recordings, and under it what is being downloaded, or the ratings in a line -->
-    <div :class="inline ? '' : 'absolute inset-x-0 bottom-0'" :style="inline ? null : { padding: '0 0.35em 0.55em' }">
-      <div v-if="!inline && voices" class="flex" :style="{ fontSize: `${pillFont}px`, paddingBottom: '0.25em' }">
-        <span role="img" :aria-label="$getString('FreeLibraryVoicesCount', [card.voices])" :class="pill">
-          <span class="material-symbols fill" style="font-size: 1.1em; line-height: 1" aria-hidden="true">mic</span>{{ card.voices }}
-        </span>
+    <!-- below: can it be listened to and read, and under it what is being downloaded, or the ratings in a line -->
+    <div :class="inline ? 'flex items-center' : 'absolute inset-x-0 bottom-0'" :style="inline ? { gap: '0.5em' } : { padding: '0 0.35em 0.55em' }">
+      <div v-if="sound || (card && card.text)" class="flex" :style="{ gap: inline ? '0.5em' : '0.25em', fontSize: inline ? null : `${pillFont}px`, paddingBottom: inline ? 0 : '0.25em' }">
+        <free-library-media-mark v-if="sound" kind="sound" :state="sound" :count="card.voices" :plain="inline" :style="inline ? null : { height: '1.6em', minWidth: '1.6em' }" />
+        <free-library-media-mark v-if="card.text" kind="text" :state="card.text" :plain="inline" :style="inline ? null : { height: '1.6em', minWidth: '1.6em' }" />
       </div>
       <div v-if="percent !== null && !inline" class="bg-black/70 text-white text-center" style="border-radius: 0.8em; padding: 0.25em 0.7em 0.45em">
         <p class="truncate leading-tight">{{ percent < 0 ? $strings.FreeLibraryCardQueued : $getString('FreeLibraryCardLoading', [percent]) }}</p>
@@ -39,7 +32,7 @@
 </template>
 
 <script>
-/** On the cover of a book or a series: are the files on the server, how many recordings there are, and the ratings, as in the browser. */
+/** On the cover of a book or a series: can it be listened to and read, how many recordings there are, and the ratings, as in the browser. */
 export default {
   props: {
     items: { type: Array, default: () => [] }, // one book, or the books of a series
@@ -69,8 +62,10 @@ export default {
     card() {
       return this.series ? null : this.state.cards[this.items[0]] || null
     },
-    voices() {
-      return this.card && this.card.voices > 1
+    /** 'here', 'away' or null; modules before 0.12 only tell whether the files are there */
+    sound() {
+      if (!this.card) return null
+      return this.card.sound !== undefined ? this.card.sound : { true: 'here', false: 'away' }[this.card.audio] || null
     },
     percent() {
       return this.series ? null : this.state.loading[this.items[0]] ?? null

@@ -15,9 +15,25 @@ export interface Mark {
   votes: number
 }
 
+export type TextState = 'here' | 'away' | 'queued' | 'loading'
+
+export interface BookText {
+  state: TextState
+  size: number | null
+  pages: number | null
+  percent: number
+  error: string | null
+  can_load: boolean
+  can_remove: boolean
+  /** all recordings that have this very text */
+  cards: { item: string; state: TextState; format: string | null }[]
+}
+
 export interface ItemInfo {
   /** own: somebody has put the book here himself, its files are not the module's business */
-  state: 'audio' | 'stub' | 'queued' | 'loading' | 'own'
+  state: 'audio' | 'stub' | 'queued' | 'loading' | 'own' | 'text'
+  /** the text of the book, in the language of the recording; null: there is none. state 'text' above: there is only this */
+  text: BookText | null
   place: number
   current: { done: number; total: number; speed: number; eta: number | null } | null
   error: string | null
@@ -57,6 +73,9 @@ export interface Voice {
   rating: { average: number; votes: number } | null
   /** ratings are switched on */
   rated: boolean
+  /** only a text, nobody reads it aloud */
+  text: boolean
+  sound: 'here' | 'away' | null
   narrators: string[]
   seconds: number | null
   /** given for the asked recording and for those in another language */
@@ -74,6 +93,10 @@ export interface CardInfo {
   rating: [number | null, number | null, number | null]
   /** the files are on the server; null: a book somebody has put here himself */
   audio: boolean | null
+  /** can it be listened to: at once, after a download, or not at all */
+  sound: 'here' | 'away' | null
+  /** can the book be read, and is the text on the server */
+  text: 'here' | 'away' | null
   size: number
   narrators: string[]
   /** id and name, the narrower ones first */
@@ -152,6 +175,7 @@ export const getStops = () => request<StopLists>('my/stops')
 export const searchStops = (q: string, lang: string) => request<StopEntry[]>(`my/search?${query({ q, lang })}`)
 export const rate = (item: string, kind: 'book' | 'voice', value: number, lang: string) => send<ItemInfo | null>('my/rate', { item, kind, value, lang })
 export const download = (items: string[]) => send<FilesResult>('my/download', { items })
+export const textCommand = (item: string, command: 'load' | 'cancel' | 'remove', lang: string) => send<ItemInfo | null>('my/text', { item, do: command, lang })
 export const cancelDownload = (items: string[]) => send<FilesResult>('my/cancel', { items })
 export const removeFiles = (items: string[]) => send<FilesResult>('my/remove', { items })
 export type MainChange = { mine?: boolean; common?: boolean }

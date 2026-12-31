@@ -73,6 +73,8 @@ jobs:
           python3 release.py --new-key check.key
           python3 release.py pack --clients dist --key check.key --out check
           sudo check/install.sh
+          echo 'FL_P2P_PEERS=127.0.0.1:18098' | sudo tee -a /etc/default/abs-free-library >/dev/null # the check shares the books itself
+          sudo systemctl restart abs-free-library
       - name: Check
         run: |
           python3 ci/make_catalog.py /tmp/check.sqlite

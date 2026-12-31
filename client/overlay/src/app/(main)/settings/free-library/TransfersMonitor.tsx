@@ -12,7 +12,6 @@ type Tab = (typeof TABS)[number]
 
 const ICONS: Record<FreeLibraryTransfer['state'], [icon: string, tone: string]> = {
   loading: ['downloading', 'text-info'],
-  wait: ['hourglass_top', 'text-warning'],
   queued: ['schedule', 'text-foreground-muted'],
   failed: ['cancel', 'text-error'],
   shared: ['upload', 'text-success'],
@@ -64,7 +63,7 @@ export default function TransfersMonitor({ data, formatSize, errorText, onCancel
   ]
 
   const details = (row: FreeLibraryTransfer) => {
-    if (row.state === 'loading' || row.state === 'wait') {
+    if (row.state === 'loading') {
       return [
         row.source === 'p2p' ? t('FreeLibraryFromPeers', { n: row.peers ?? 0 }) : row.source,
         t('FreeLibraryDoneOf', { done: bytes(row.done ?? 0), total: bytes(row.total ?? 0) }),
@@ -125,7 +124,7 @@ export default function TransfersMonitor({ data, formatSize, errorText, onCancel
           {rows.map((row) => {
             const [icon, tone] = ICONS[row.state]
             const percent = row.total && row.done !== undefined ? Math.min(100, Math.floor((100 * row.done) / row.total)) : 0
-            const loading = row.state === 'loading' || row.state === 'wait'
+            const loading = row.state === 'loading'
             return (
               <li key={`${row.state}-${row.id}`} className="flex flex-col gap-1.5 px-3 py-2">
                 <div className="flex flex-col gap-x-4 sm:flex-row sm:items-baseline sm:justify-between">

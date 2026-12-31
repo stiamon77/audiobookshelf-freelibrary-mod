@@ -11,9 +11,11 @@ import hashlib
 import json
 import logging
 import os
+import re
 import shutil
 import threading
 import time
+import urllib.parse
 
 import libtorrent as lt
 
@@ -23,10 +25,35 @@ TRACKERS = [
     'https://tracker.7471.top:443/announce', 'https://t.213891.xyz:443/announce',
 ]
 FLAGS = lt.torrent_flags
+SOUND = ('.mp3', '.m4b', '.m4a', '.ogg', '.opus', '.flac', '.aac')
+TEXT = ('.epub', '.pdf', '.mobi', '.azw3', '.cbz', '.cbr', '.fb2', '.fb2.zip')
 
 
 class NoPeers(Exception):
     pass
+
+
+class NoFiles(Exception):
+    """The torrent has nothing of what was asked for."""
+
+
+class NotOneBook(NoFiles):
+    """Much more sound than the book has: a collection, and the link does not say which files are the book."""
+
+
+def numbers(link):
+    """Which files a link asks for: &so=0,2,4-8. None: it does not say."""
+    out = set()
+    for part in ','.join(urllib.parse.parse_qs(urllib.parse.urlsplit(link).query).get('so', [])).split(','):
+        m = re.fullmatch(r'(\d{1,6})(?:-(\d{1,6}))?', part.strip())
+        if m:
+            out.update(range(int(m[1]), int(m[2] or m[1]) + 1))
+    return out or None
+
+
+def natural(path):
+    """2.mp3 goes before 10.mp3"""
+    return [(1, int(x), '') if x.isdigit() else (2, 0, x) for x in re.findall(r'\d+|\D+', path.lower())]
 
 
 def is_vpn(name):
@@ -64,9 +91,9 @@ def info_hash(ti):
     return str(ti.info_hashes().v1).upper()
 
 
-def make_torrent(root, folder, files, names=None):
+def make_torrent(root, folder, files, names=None, at=None):
     """The same files give everybody the same hash: sorted names, fixed piece size, nothing else inside.
-    names: how the files are called in the torrent, if not as on the disk."""
+    names: how the files are called in the torrent, if not as on the disk. at: where they lie, if not in root/folder."""
     fs = lt.file_storage()
     total = sum(n for _, n in files)
     for name, (_, size) in zip(names or [n for n, _ in files], files):
@@ -77,7 +104,7 @@ def make_torrent(root, folder, files, names=None):
     t = lt.create_torrent(fs, piece, lt.create_torrent.v1_only)
     rest, number = b'', 0
     for name, _ in files:
-        with open(os.path.join(root, folder, name), 'rb') as f:
+        with open(os.path.join(at or os.path.join(root, folder), name), 'rb') as f:
             while part := f.read(piece - len(rest)):
                 rest += part
                 if len(rest) == piece:
@@ -103,7 +130,10 @@ class P2P:
         self.handles, self.errors, self.library = {}, {}, None
         self.session = lt.session(network(cfg))
         self.session.set_alert_mask(lt.alert.category_t.error_notification | lt.alert.category_t.tracker_notification | lt.alert.category_t.status_notification)
-        self.listen_error, self.tracker_ok = None, 0
+        self.listen_error, self.tracker_ok, self.taking = None, 0, set()
+        self.asked, self.people = {}, {}  # {hash: when the trackers were asked}; {hash: what they said and what we see}
+        if self.plain:
+            self.session.apply_settings({'ssrf_mitigation': False})  # the tracker of a check is on this machine
 
     def apply(self, cfg):
         self.session.apply_settings(network(cfg))
@@ -138,27 +168,53 @@ class P2P:
             with open(path + '.tmp', 'wb') as f:
                 f.write(torrent)
             os.replace(path + '.tmp', path)
-            self.index.setdefault(h, {})[str(book)] = {str(k): v for k, v in files.items()}
+            mine = self.index.setdefault(h, {}).setdefault(str(book), {})  # the text of a book may have come before its sound, or after it
+            mine.update({str(k): v for k, v in files.items()})
             self._save()
             self._open(h)
         return h
+
+    def keep(self, book, paths=()):
+        """Of the files of a book only these stay shared; the others are about to be removed or changed."""
+        with self.lock:
+            for h in [h for h, books in self.index.items() if str(book) in books]:
+                files = self.index[h][str(book)]
+                left = {k: v for k, v in files.items() if v in paths}
+                if left == files:
+                    continue
+                self._close(h)
+                if left:
+                    self.index[h][str(book)] = left
+                    self._save()
+                    self._open(h)
+                else:
+                    self._forget(h, book)
+
+    def _forget(self, h, book):
+        del self.index[h][str(book)]
+        self._close(h)
+        if self.index[h]:
+            self._open(h)
+        else:
+            del self.index[h]
+            for path in (os.path.join(self.folder, h + '.torrent'), self._edges(h)):
+                try:
+                    os.remove(path)
+                except FileNotFoundError:
+                    pass
+        self._save()
+
+    def tidy(self, book):
+        """Links to what the folder of a book was before: they cannot be shared any more."""
+        with self.lock:
+            for h in [h for h, books in self.index.items() if str(book) in books and h not in self.handles and h not in self.taking]:
+                self._forget(h, book)
 
     def drop(self, book):
         """Stop sharing a book; its files are about to be removed."""
         with self.lock:
             for h in [h for h, books in self.index.items() if str(book) in books]:
-                del self.index[h][str(book)]
-                self._close(h)
-                if self.index[h]:
-                    self._open(h)
-                else:
-                    del self.index[h]
-                    for path in (os.path.join(self.folder, h + '.torrent'), self._edges(h)):
-                        try:
-                            os.remove(path)
-                        except FileNotFoundError:
-                            pass
-                self._save()
+                self._forget(h, book)
 
     def _close(self, h):
         t = self.handles.pop(h, None)
@@ -204,8 +260,10 @@ class P2P:
             h.connect_peer((a, int(b)))
 
     # ---------- downloading ----------
-    def fetch(self, link, want, folder, progress, stop, wait=180):
-        """Take from a torrent the files of one book. want: {name: size}.
+    def fetch(self, link, want, folder, progress, stop, wait=180, find=None, old=None, limit=None):
+        """Take from a torrent the files of one book. want: {name: size}; None: the sound and the text in it, or of them those whose numbers
+        are in the link (so=, BEP 53); 'text': only the text. find: how long to look for somebody. limit: more than this is not one book.
+        old: files of an earlier copy, in order; what is the same in them is not downloaded.
         Returns ({name: path}, torrent, {name: number in the torrent}, path of the border pieces)."""
         shutil.rmtree(folder, ignore_errors=True)
         os.makedirs(folder)
@@ -216,6 +274,7 @@ class P2P:
         self._people(p)
         with self.lock:
             shared = h in self.handles
+            self.taking.add(h)
             self._close(h)  # the same torrent may already be shared for another book
             t = self.session.add_torrent(p)
         try:
@@ -223,17 +282,28 @@ class P2P:
             while not t.status().has_metadata:
                 # everything is wanted until the file list is known: a node that wants nothing gets disconnected
                 self._pause(t, stop, .1)
-                if time.time() - started > wait:
+                if time.time() - started > (find or wait):
                     raise NoPeers
             ti = t.torrent_file()
             fs, found = ti.files(), {}
-            for k in range(fs.num_files()):
-                name = os.path.basename(fs.file_path(k).replace('\\', '/'))
-                if name not in found and want.get(name) == fs.file_size(k):
-                    found[name] = k
+            only = numbers(link)
+            kinds = TEXT if want == 'text' else SOUND + TEXT
+            rows = [(fs.file_path(k).replace('\\', '/'), k) for k in range(fs.num_files())]
+            if isinstance(want, dict):
+                for path, k in rows:
+                    name = path.rsplit('/', 1)[-1]
+                    if name not in found and want.get(name) == fs.file_size(k):
+                        found[name] = k
+            else:
+                for path, k in sorted(rows, key=lambda x: natural(x[0])):
+                    if path.lower().endswith(kinds) and (not only or k in only) and fs.file_size(k):
+                        found[path] = k
+                if limit and sum(fs.file_size(k) for k in found.values()) > limit:
+                    raise NotOneBook
             if not found:
-                raise NoPeers
-            if len(found) < fs.num_files():
+                raise NoFiles
+            want = {n: fs.file_size(k) for n, k in found.items()}
+            if len(found) < fs.num_files() or old:
                 # start again with the choice made: what came before it would lie among the files as a leftover
                 people = {x.ip for x in t.get_peer_info()}
                 with self.lock:
@@ -241,6 +311,11 @@ class P2P:
                     self._close(h)
                     shutil.rmtree(folder, ignore_errors=True)
                     os.makedirs(folder)
+                    pairs = [p for kind in (SOUND, TEXT) for p in zip([k for n, k in found.items() if n.lower().endswith(kind)], [x for x in old or [] if x.lower().endswith(kind)])]
+                    for k, path in pairs:  # libtorrent looks through what lies there first
+                        to = os.path.join(folder, fs.file_path(k))
+                        os.makedirs(os.path.dirname(to), exist_ok=True)
+                        shutil.copyfile(path, to)
                     q = lt.add_torrent_params()
                     q.ti, q.save_path, q.flags = ti, folder, p.flags
                     q.file_priorities = [4 if k in found.values() else 0 for k in range(fs.num_files())]
@@ -252,7 +327,7 @@ class P2P:
             while True:
                 have = t.file_progress()
                 done, s = sum(have[k] for k in found.values()), t.status()
-                progress(done, s.download_payload_rate, s.num_peers)
+                progress(done, s.download_payload_rate, s.num_peers, total)
                 if s.errc.value():
                     raise OSError(s.errc.message())
                 if done >= total:
@@ -270,6 +345,7 @@ class P2P:
             with self.lock:
                 self.handles[h] = t
                 self._close(h)
+                self.taking.discard(h)
                 if shared:
                     self._open(h)
 
@@ -291,6 +367,7 @@ class P2P:
                 self.listen_error = None
             elif isinstance(a, lt.tracker_reply_alert):
                 self.tracker_ok = now
+        people = {}
         rows, total = {}, dict(up=0, uploaded=0, peers=0, encrypted=0, incoming=False, torrents=0)
         with self.lock:
             handles = dict(self.handles)
@@ -307,11 +384,47 @@ class P2P:
             if s.num_peers:
                 total['encrypted'] += sum(1 for x in t.get_peer_info() if x.flags & lt.peer_info.rc4_encrypted)
             state = 'error' if s.errc.value() else 'checking' if s.state in (s.states.checking_files, s.states.checking_resume_data) else 'shared'
+            people[h] = dict(state=state, up=s.upload_payload_rate, uploaded=s.total_payload_upload, peers=s.num_peers, **self._said(t, s))
             for b in index.get(h, []):
-                rows[int(b)] = dict(state=state, up=s.upload_payload_rate, uploaded=s.total_payload_upload, peers=s.num_peers, hash=h)
+                r = rows.setdefault(int(b), dict(state=state, up=0, uploaded=0, peers=0, hash=h))  # a book may be shared under two hashes
+                r.update(up=r['up'] + s.upload_payload_rate, uploaded=r['uploaded'] + s.total_payload_upload, peers=r['peers'] + s.num_peers)
+                if state == 'error' or r['state'] == 'checking':
+                    r['state'] = state
         total.update(listen_error=self.listen_error, port=self.session.listen_port(), tracker=int(self.tracker_ok))
+        self.people = people
         return rows, total
 
-    def hashes(self):
+    @staticmethod
+    def _said(t, s):
+        """What the trackers know of everybody: how many have the whole, how many are downloading, how many have downloaded.
+        The same people are on all the trackers, so it is the greatest number, not the sum. None: no tracker has said."""
+        done = [s.num_complete], [s.num_incomplete], []
+        for x in t.trackers():
+            for y in [x, *(z for p in x.get('endpoints', []) for z in p.get('info_hashes', []))]:
+                for out, name in zip(done, ('scrape_complete', 'scrape_incomplete', 'scrape_downloaded')):
+                    out.append(y.get(name, -1))
+        # libtorrent says 0 or 0xffffff where nobody has answered yet
+        top = [max([n for n in x if isinstance(n, int) and 0 <= n < 0xffffff], default=None) for x in done]
+        return dict(seeds=top[0], leechers=top[1], downloaded=top[2])
+
+    def ask(self, some=20, again=int(os.environ.get('FL_P2P_ASK') or 900)):
+        """Ask the trackers how many people have downloaded each torrent; they do not say it by themselves."""
+        now = time.time()
         with self.lock:
-            return {int(b): h for h, books in self.index.items() for b in books}
+            for h, t in [(h, t) for h, t in self.handles.items() if self.asked.get(h, 0) < now - again][:some]:
+                self.asked[h] = now
+                for k in range(len(t.trackers())):
+                    t.scrape_tracker(k)
+
+    def magnet(self, h, name=''):
+        """A link for any BitTorrent program: it names the trackers where this server is known."""
+        return 'magnet:?xt=urn:btih:' + h + (f'&dn={urllib.parse.quote(name)}' if name else '') + ''.join('&tr=' + urllib.parse.quote(x, safe='') for x in self.trackers)
+
+    def of(self, book):
+        with self.lock:
+            return {h for h, books in self.index.items() if str(book) in books}
+
+    def paths(self):
+        """Everything that is shared"""
+        with self.lock:
+            return {path for books in self.index.values() for files in books.values() for path in files.values()}

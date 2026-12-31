@@ -8,7 +8,7 @@ import { useCard } from './cards'
 
 const PILL = 'flex h-[1.5em] items-center justify-center rounded-full bg-black/70 shadow-sm'
 
-/** On a cover: are the files on the server, or how much of them is already downloaded, and how many recordings the book has. */
+/** On a cover: can the book be listened to and read, how many recordings it has, or how much is already downloaded. */
 export default function FreeLibraryBadge({ itemId, libraryId }: { itemId: string; libraryId: string }) {
   const t = useTypeSafeTranslations()
   const ours = useFreeLibrary(libraryId) !== null
@@ -45,36 +45,41 @@ export default function FreeLibraryBadge({ itemId, libraryId }: { itemId: string
       </div>
     )
   }
-  if (!card || (card.audio === null && card.voices < 2)) return null
-  const text = t(card.audio ? 'FreeLibraryCardAudio' : 'FreeLibraryCardStub')
-  const voices = t('FreeLibraryVoicesCount', { count: card.voices })
+  if (!card?.sound && !card?.text) return null
   return (
     <div className="absolute inset-s-[0.375em] bottom-[0.375em] z-20 flex gap-[0.3em]">
-      {card.audio !== null && (
-        <Tooltip text={text} position="right" lazy>
-          <span cy-id="freeLibraryState" role="img" aria-label={text} className={mergeClasses(PILL, 'w-[1.5em]')}>
-            <span
-              aria-hidden="true"
-              className={mergeClasses('material-symbols', card.audio ? 'fill text-green-500' : 'text-gray-200')}
-              style={{ fontSize: '1em' }}
-            >
-              {card.audio ? 'cloud_done' : 'cloud_off'}
-            </span>
-          </span>
-        </Tooltip>
-      )}
-      {card.voices > 1 && (
-        <Tooltip text={voices} position="right" lazy>
-          <span cy-id="freeLibraryVoices" role="img" aria-label={voices} className={mergeClasses(PILL, 'gap-[0.15em] px-[0.4em] text-gray-200')}>
-            <span aria-hidden="true" className="material-symbols fill" style={{ fontSize: '0.95em' }}>
-              mic
-            </span>
-            <span aria-hidden="true" className="leading-none" style={{ fontSize: '0.85em' }}>
-              {card.voices}
-            </span>
-          </span>
-        </Tooltip>
-      )}
+      {card.sound && <MediaMark kind="sound" here={card.sound === 'here'} count={card.voices} />}
+      {card.text && <MediaMark kind="text" here={card.text === 'here'} />}
     </div>
+  )
+}
+
+/** Headphones: the book can be listened to; a book: it can be read. Colored when it is on the server, white when it has to be downloaded. */
+function MediaMark({ kind, here, count = 0 }: { kind: 'sound' | 'text'; here: boolean; count?: number }) {
+  const t = useTypeSafeTranslations()
+  const state = t(kind === 'text' ? (here ? 'FreeLibraryTextHere' : 'FreeLibraryTextAway') : here ? 'FreeLibrarySoundHere' : 'FreeLibrarySoundAway')
+  const text = count > 1 ? `${state}. ${t('FreeLibraryVoicesCount', { count })}` : state
+  return (
+    <Tooltip text={text} position="right" lazy>
+      <span
+        cy-id={kind === 'text' ? 'freeLibraryText' : 'freeLibraryState'}
+        role="img"
+        aria-label={text}
+        className={mergeClasses(PILL, 'min-w-[1.5em] gap-[0.15em]', count > 1 && 'px-[0.4em]')}
+      >
+        <span
+          aria-hidden="true"
+          className={mergeClasses('material-symbols', here ? (kind === 'text' ? 'fill text-[#7dbdff]' : 'fill text-[#4ade80]') : 'text-gray-200')}
+          style={{ fontSize: '1em' }}
+        >
+          {kind === 'text' ? 'menu_book' : 'headphones'}
+        </span>
+        {count > 1 && (
+          <span aria-hidden="true" className="leading-none text-white" style={{ fontSize: '0.85em' }}>
+            {count}
+          </span>
+        )}
+      </span>
+    </Tooltip>
   )
 }

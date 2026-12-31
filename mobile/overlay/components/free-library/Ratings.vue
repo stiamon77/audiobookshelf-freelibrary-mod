@@ -8,7 +8,7 @@
       :aria-label="mark.label"
       class="flex flex-col items-center justify-center rounded-md py-2"
       :class="mark.mine ? 'bg-primary border border-fg/30 shadow-md' : 'bg-primary/50'"
-      style="min-height: 68px"
+      style="min-height: 60px"
       @click="mark.mine && $emit('open')"
     >
       <span class="flex items-center text-lg font-semibold leading-6 tabular-nums">
@@ -21,7 +21,6 @@
           <span class="absolute inset-y-0 left-0 overflow-hidden" :style="{ width: width(mark.value, below) }"><span class="material-symbols fill block text-yellow-400" style="font-size: inherit">star</span></span>
         </span>
       </span>
-      <span class="text-fg/80 text-xs pt-1">{{ mark.name }}</span>
     </component>
   </div>
 </template>
@@ -35,11 +34,11 @@ export default {
   computed: {
     marks() {
       const { community, book, voice } = this.info
-      const mark = (icon, name, value, mine, full = name) => ({ icon, name, value, mine, label: `${full}: ${value ? this.$getString('FreeLibraryOfTen', [this.$freeLibrary.number(value)]) : this.$strings.FreeLibraryNotRated}` })
+      const mark = (icon, name, value, mine) => ({ icon, name, value, mine, label: `${name}: ${value ? this.$getString('FreeLibraryOfTen', [this.$freeLibrary.number(value)]) : this.$strings.FreeLibraryNotRated}` })
       return [
         community && mark('groups', this.$strings.FreeLibraryCommunityShort, community.rating, false),
-        book && mark('person', this.$strings.FreeLibraryMine, book.mine, true, this.$strings.FreeLibraryMyBook),
-        voice && mark('mic', this.$strings.FreeLibraryMine, voice.mine, true, this.$strings.FreeLibraryMyVoice)
+        book && mark('person', this.$strings.FreeLibraryMyBook, book.mine, true),
+        voice && mark('mic', this.$strings.FreeLibraryMyVoice, voice.mine, true)
       ].filter(Boolean)
     }
   },

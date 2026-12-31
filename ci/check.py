@@ -136,12 +136,17 @@ ok('library settings are understood', lib['metadataPrecedence'] == ['absMetadata
 item = books['First check book']['id']
 play = call('POST', f'/api/items/{item}/play', {'deviceInfo': {'clientName': 'check'}, 'supportedMimeTypes': ['audio/mp4']}, token)
 ok('the server names the book being played', any(x['libraryItemId'] == item for x in call('GET', '/api/sessions/open', token=token)['sessions']))
-for _ in range(40):  # there is no source, so the module must notice the player and report a failed download
-    if page('state')['counts']['failed'] == 1:
+for _ in range(40):  # nobody shares this book: the module notices the player and looks for somebody
+    if page('my/item?id=' + item)['state'] == 'loading':
         break
     time.sleep(1)
-ok('the module noticed the player', page('state')['counts']['failed'] == 1)
+ok('the module noticed the player', page('my/item?id=' + item)['state'] == 'loading', page('my/item?id=' + item))
 call('POST', f"/api/session/{play['id']}/close", {}, token)
+page('my/cancel', {'items': [item]})
+for _ in range(20):
+    if page('my/item?id=' + item)['state'] == 'stub':
+        break
+    time.sleep(1)
 users = call('GET', '/api/users', token=token)['users']
 ok('progress of users is readable', isinstance(call('GET', f"/api/users/{users[0]['id']}", token=token).get('mediaProgress'), list))
 
@@ -168,7 +173,38 @@ def settled():
 settled()
 text = call('GET', f'/api/items/{item}', token=token)['media']['metadata']['description']
 ok('the average is in the description', '8.0' in text or '8,0' in text, text)
-ok('icons and ratings for the cards', page('my/cards', {'items': [item, 'none']}) == {item: {'book': 1, 'voices': 1, 'main': [False, False], 'rating': [None, 8.0, None], 'audio': False, 'size': info['size'], 'narrators': [], 'genres': [[2, 'Short tales'], [1, 'Tales']]}}, page('my/cards', {'items': [item]}))
+ok('icons and ratings for the cards', page('my/cards', {'items': [item, 'none']}) == {item: {'book': 1, 'voices': 1, 'main': [False, False], 'rating': [None, 8.0, None], 'audio': False, 'sound': 'away', 'text': 'away', 'size': info['size'], 'narrators': [], 'genres': [[2, 'Short tales'], [1, 'Tales']]}}, page('my/cards', {'items': [item]}))
+
+
+# this check is the other server: it shares what ci/make_catalog.py has made. The module is told its address, see release.yml
+import libtorrent as lt  # noqa: E402
+
+seeds = lt.session({'listen_interfaces': '127.0.0.1:18098', 'out_enc_policy': 0, 'in_enc_policy': 0, 'allowed_enc_level': 2, 'prefer_rc4': True, 'enable_dht': False,
+                    'enable_lsd': False, 'enable_upnp': False, 'enable_natpmp': False, 'allow_multiple_connections_per_ip': True})
+for n in (2, 3):
+    p = lt.add_torrent_params()
+    p.ti, p.save_path = lt.torrent_info(f'{catalog}.seed/{n}.torrent'), catalog + '.seed'
+    seeds.add_torrent(p)
+second = books['Second check book']['id']
+page('my/download', {'items': [second]})
+for _ in range(90):
+    if page('my/item?id=' + second)['state'] == 'audio':
+        break
+    time.sleep(1)
+media = call('GET', f'/api/items/{second}?expanded=1', token=token)['media']
+ok('a book is downloaded by its link', page('my/item?id=' + second)['state'] == 'audio' and [f['metadata']['filename'] for f in media['audioFiles']] == ['001.m4b'], [f['metadata']['filename'] for f in media['audioFiles']])
+page('my/text', {'item': item, 'do': 'load'})
+for _ in range(60):
+    found = page('my/item?id=' + item)['text']
+    if found['state'] not in ('queued', 'loading'):
+        break
+    time.sleep(1)
+ok('the text of a book is downloaded', found['state'] == 'here' and found['cards'] == [{'item': item, 'state': 'here', 'format': 'epub'}], found)
+media = call('GET', f'/api/items/{item}?expanded=1', token=token)['media']
+ok('and Audiobookshelf opens it beside the recording', (media['ebookFile'] or {}).get('ebookFormat') == 'epub' and len(media['audioFiles']) == 1, media['ebookFile'])
+page('my/text', {'item': item, 'do': 'remove'})
+media = call('GET', f'/api/items/{item}?expanded=1', token=token)['media']
+ok('and forgets it when it is deleted', not media['ebookFile'] and len(media['audioFiles']) == 1, media['ebookFile'])
 ok('the average of an author', page('my/authors').get('Ann Author') == [None, 8.0], page('my/authors'))
 # the lists of the web client, which go through the module to show a book once
 lists = lambda path: page('my/page', {'path': path})  # noqa: E731

@@ -17,7 +17,7 @@ import unicodedata
 import zlib
 
 log = logging.getLogger('freelib')
-AUDIO = ('.mp3', '.m4b', '.m4a', '.flac', '.opus', '.ogg', '.oga', '.mp4', '.aac', '.wma', '.aiff', '.aif', '.wav', '.webm', '.webma', '.mka', '.awb', '.caf', '.mpeg', '.mpg')
+AUDIO = ('.epub', '.pdf', '.mobi', '.azw3', '.cbz', '.cbr', '.mp3', '.m4b', '.m4a', '.flac', '.opus', '.ogg', '.oga', '.mp4', '.aac', '.wma', '.aiff', '.aif', '.wav', '.webm', '.webma', '.mka', '.awb', '.caf', '.mpeg', '.mpg')
 OURS = re.compile(r'\d\d/\d+(/.*)?|\.free-library(/.*)?')  # 10/1000010 and the module's own folder for downloads
 
 
@@ -137,8 +137,8 @@ class Own:
                     if r['book']:
                         moved.append((r['book'], book['id']))
                 lang, code = langs.get(title_key(d['language']), (d['language'], ''))
-                m.editions[r['id']] = dict(id=r['id'], book=book, seconds=d['seconds'], kbps=None, lang=lang, code=code, readers=list(d['narrators']), reader_ids=list(narrators),
-                                           translators=[], labels=[], files=[dict(size=d['size'])], archive=[], magnets=[])
+                m.editions[r['id']] = dict(id=r['id'], book=book, seconds=d['seconds'], own_text=d.get('text'), kind='audio', text=None, kbps=None, lang=lang, code=code, readers=list(d['narrators']), reader_ids=list(narrators),
+                                           translators=[], labels=[], files=[dict(size=d['size'])], publisher=None, magnets=[])
             for old, new in moved:  # the title was corrected and the book turned out to be a known one: its ratings go along
                 if old < 0 and old not in taken:
                     for table, column, more in (('ratings', 'id', "and kind='book'"), ('stops', 'id', "and kind='book'"), ('mains', 'book', '')):
@@ -169,7 +169,7 @@ class Own:
                 b, f = x['media'], x['media']['metadata']
                 out[x['id']] = dict(path=x['relPath'].replace('\\', '/'), stop=json.dumps(sorted(t for t in b.get('tags') or [] if t in ours), ensure_ascii=False), data=json.dumps(dict(
                     title=f.get('title') or '', authors=[a['name'] for a in f.get('authors') or []], narrators=f.get('narrators') or [], genres=f.get('genres') or [],
-                    series=[s['name'] for s in f.get('series') or []], language=f.get('language') or '',
+                    series=[s['name'] for s in f.get('series') or []], text=bool(b.get('ebookFile')), language=f.get('language') or '',
                     seconds=round(b.get('duration') or sum(a.get('duration') or 0 for a in b.get('audioFiles') or [] if not a.get('exclude'))), size=x.get('size') or 0), ensure_ascii=False))
         return out
 

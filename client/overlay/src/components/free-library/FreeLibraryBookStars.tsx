@@ -36,10 +36,9 @@ function Row({
 }) {
   const number = useNumber()
   return (
-    <div title={tip}>
-      <p className="text-foreground-muted text-sm">{label}</p>
+    <div title={tip ?? label}>
       <div className="flex items-center gap-2">
-        <span aria-hidden="true" className="material-symbols fill text-foreground-muted block text-2xl leading-none md:text-xl">
+        <span role="img" aria-label={label} className="material-symbols fill text-foreground-muted block text-2xl leading-none md:text-xl">
           {icon}
         </span>
         {children}

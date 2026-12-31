@@ -110,7 +110,7 @@ do_install() {
   if ! python3 -c 'import libtorrent' 2>/dev/null; then
     say "Installing libtorrent (for magnet links)." "Ставлю libtorrent (для magnet-ссылок)."
     { apt update -qq && apt install -y -qq --no-install-recommends python3-libtorrent; } \
-      || say "libtorrent is not available, only archive.org will be used." "libtorrent недоступен, скачивание будет только из archive.org."
+      || say "libtorrent is not available: books cannot be downloaded or shared without it." "libtorrent недоступен: без него книги не скачиваются и не раздаются."
   fi
 
   local free

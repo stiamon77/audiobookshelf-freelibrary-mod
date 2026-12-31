@@ -2,7 +2,9 @@
 
 import { usePrimaryInputCanHover } from '@/hooks/useMediaQuery'
 import { useTypeSafeTranslations } from '@/hooks/useTypeSafeTranslations'
+import { mergeClasses } from '@/lib/merge-classes'
 import { autoUpdate, flip, offset, shift, useFloating } from '@floating-ui/react-dom'
+import { useRouter } from 'next/navigation'
 import { type RefObject, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useFreeLibrary } from './activity'
@@ -65,9 +67,10 @@ interface VoiceListProps extends FreeLibraryVoicePickerProps {
 }
 
 function VoiceList({ itemId, anchor, onOver, onClose, ...book }: VoiceListProps) {
+  const router = useRouter()
   const t = useTypeSafeTranslations()
   const text = useVoiceText()
-  const voices = useVoices(itemId, true)
+  const voices = useVoices(itemId, true).filter((voice) => !voice.text)
   const pins = !!useFreeLibrary(book.libraryId)?.one_card
   const { play, starting, isPlaying } = usePlayVoice(book)
   // right under the cover, over the title: the cover is the first part of the card
@@ -101,11 +104,14 @@ function VoiceList({ itemId, anchor, onOver, onClose, ...book }: VoiceListProps)
               <button
                 type="button"
                 disabled={starting !== null}
-                onClick={() => play(voice).then(onClose)}
+                onClick={() => (voice.sound === 'away' ? router.push(`/library/${book.libraryId}/item/${voice.item}`) : play(voice).then(onClose))}
                 className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-1.5 ps-3 pe-1.5 text-start disabled:cursor-wait"
               >
-                <span className="material-symbols fill text-success text-2xl" aria-hidden="true">
-                  {isPlaying(voice) ? 'pause' : 'play_arrow'}
+                <span
+                  className={mergeClasses('material-symbols text-2xl', voice.sound === 'away' ? 'text-foreground-muted' : 'fill text-success')}
+                  aria-hidden="true"
+                >
+                  {voice.sound === 'away' ? 'cloud_download' : isPlaying(voice) ? 'pause' : 'play_arrow'}
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate">{name}</span>

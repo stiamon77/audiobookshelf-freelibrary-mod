@@ -43,16 +43,22 @@ change('nuxt.config.js',
 # ---------- the page of a book ----------
 BUTTON = 'class="flex items-center justify-center mx-1" :padding-x="2"'
 change('pages/item/_id/index.vue',
-       ('        <div v-if="!isPodcast" class="absolute bottom-0 left-0 h-1 z-10', '        <free-library-cover-badge v-if="fl" :info="fl" :voices="flVoices.length" />\n        <div v-if="!isPodcast" class="absolute bottom-0 left-0 h-1 z-10'),
-       ('            <ui-btn v-if="showPlay" color="success"', '            <free-library-file-button v-if="flAway" :info="fl" :busy="flBusy" @download="flDownload" @cancel="flCancel" />\n            <ui-btn v-else-if="showPlay" color="success"'),
+       ('        <div v-if="!isPodcast" class="absolute bottom-0 left-0 h-1 z-10', '        <free-library-cover-badge v-if="fl" :sound="flSound" :text="flTextState" :voices="flVoices.filter((voice) => !voice.text).length" />\n        <div v-if="!isPodcast" class="absolute bottom-0 left-0 h-1 z-10'),
+       ('          <div v-if="showPlay || showRead" class="flex mt-4 -mx-1">',
+        '          <div v-if="fl && (showPlay || showRead)" class="flex mt-4" style="gap: 8px">\n'
+        '            <free-library-tile v-if="flListen" :tile="flListen" color="#2e7d32" @press="flListenPress" />\n'
+        '            <free-library-tile v-if="flRead" :tile="flRead" color="#1565c0" @press="flReadPress" />\n          </div>\n'
+        '          <div v-if="showPlay || showRead" class="flex -mx-1" :class="fl ? \'mt-2 justify-end\' : \'mt-4\'">'),
+       ('            <ui-btn v-if="showPlay" color="success"', '            <ui-btn v-if="showPlay && !fl" color="success"'),
+       ('            <ui-btn v-if="showRead" color="info"', '            <ui-btn v-if="showRead && !fl" color="info"'),
        ('            <ui-btn color="primary" ' + BUTTON + ' @click="moreButtonPress">',
         '            <ui-btn v-if="fl && flLibrary && flLibrary.stops" color="primary" ' + BUTTON + ' :aria-label="$strings.FreeLibraryAddToStopList" @click="showStops = true">\n'
         '              <span class="material-symbols text-2xl" aria-hidden="true">visibility_off</span>\n            </ui-btn>\n'
         '            <ui-btn color="primary" ' + BUTTON + ' @click="moreButtonPress">'),
-       ('          <div v-if="!isPodcast && progressPercent > 0" class="px-4 py-2',
+       ('          <div v-if="!isPodcast && progressPercent > 0" class="px-4 py-2',  # the big buttons tell it
         '          <p v-if="flNote" role="status" class="flex items-start text-sm pt-3 px-1"><span class="material-symbols text-lg leading-5 text-fg/70 pr-2" aria-hidden="true">info</span>{{ flNote }}</p>\n'
         '          <free-library-ratings v-if="fl" :info="fl" @open="showRatings = true" />\n\n'
-        '          <div v-if="!isPodcast && progressPercent > 0" class="px-4 py-2'),
+        '          <div v-if="!isPodcast && !fl && progressPercent > 0" class="px-4 py-2'),
        ('          <div v-if="series?.length" class="text-sm">\n',
         '          <div v-if="series?.length && flSeries.length" class="text-sm">\n'
         '            <p v-for="(way, index) in flSeries" :key="index">\n'
@@ -69,7 +75,13 @@ change('pages/item/_id/index.vue',
        ("import cellularPermissionHelpers from '@/mixins/cellularPermissionHelpers'\n", "import cellularPermissionHelpers from '@/mixins/cellularPermissionHelpers'\nimport freeLibraryItem from '@/mixins/freeLibraryItem'\n"),
        ('  mixins: [cellularPermissionHelpers],', '  mixins: [cellularPermissionHelpers, freeLibraryItem],'),
        ("      return this.mediaMetadata.description || ''", "      return this.fl ? this.$freeLibrary.withoutRatings(this.mediaMetadata.description) : this.mediaMetadata.description || ''"),
-       ('      if (this.isPodcast || this.hasLocal) return false\n', '      if (this.isPodcast || this.hasLocal || this.flStub) return false\n'))
+       ('      if (this.isPodcast || this.hasLocal) return false\n', '      if (this.isPodcast || this.hasLocal || this.flNothingToSave) return false\n'))
+
+# ---------- the reader ----------
+# after a turn of the page Chromium may leave the frame unpainted, and the page looks empty; a layer of its own is always painted
+reader = app / 'components/readers/EpubReader.vue'
+change('components/readers/EpubReader.vue', ('<div id="viewer" class="h-full w-full"></div>', '<div id="viewer" class="h-full w-full"></div>'))
+reader.write_text(reader.read_text(encoding='utf-8').rstrip() + '\n\n<style>\n#viewer iframe {\n  opacity: 0.999;\n}\n</style>\n', encoding='utf-8')
 
 # ---------- shelves ----------
 MARKS = '<free-library-card-marks v-if="libraryItemId && !recentEpisode && !isLocal" :items="collapsedSeries ? libraryItemIdsInSeries : [libraryItemId]" :library-id="libraryId" :series="!!collapsedSeries"'
