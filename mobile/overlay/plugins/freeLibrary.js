@@ -3,6 +3,7 @@ import { CapacitorHttp, registerPlugin } from '@capacitor/core'
 
 const FRESH_MS = 30_000
 const CARDS_MS = 120_000
+const AWAY = ['stub', 'queued', 'loading']
 /** Lists that the module gives better: a book stands there once, series stand inside series, ratings can sort. */
 const LISTS = /^\/api\/libraries\/([\w-]+)\/(items|series|authors|personalized|search)\b/
 
@@ -39,10 +40,11 @@ export default function ({ app, store }) {
   let asking = null
   let watching = 0
   let timer = null
+  let turn = 0
   const asked = {}
 
   /** What the cards on the screen show. It is watched by them. */
-  const state = Vue.observable({ library: null, cards: {}, loading: {}, nested: false, update: null, updateShown: false, module: null })
+  const state = Vue.observable({ library: null, cards: {}, loading: {}, nested: false, update: null, updateShown: false, module: null, waiting: null })
 
   const forget = () => {
     Object.keys(asked).forEach((id) => delete asked[id])
@@ -195,6 +197,48 @@ export default function ({ app, store }) {
       return info
     },
     download: (item) => ask('POST', 'download', { items: [item] }),
+    /**
+     * Every play button comes through here. A book whose files are not on the server yet has only a stand-in: instead of it
+     * the files are asked for, and the book starts when they are there. Resolves to true when it has to wait.
+     */
+    async holdPlay(payload, quiet = false) {
+      const mine = ++turn
+      state.waiting = null
+      const id = payload.serverLibraryItemId || payload.libraryItemId
+      if (payload.libraryItemId.startsWith('local') || payload.episodeId || payload.paused || !(await this.library())) return false
+      const info = await this.item(id).catch(() => null)
+      if (mine !== turn) return true
+      if (!info || !AWAY.includes(info.state) || (info.state === 'stub' && !info.can_download)) return false
+      if (info.state === 'stub' && !(await this.download(id).catch(() => null))) return false
+      if (mine !== turn) return true
+      state.waiting = id
+      if (!quiet) Vue.prototype.$toast.info(Vue.prototype.$strings.FreeLibraryStartsToast)
+      this.playWhenHere(id, payload, () => mine === turn)
+      return true
+    },
+    async playWhenHere(id, payload, current) {
+      while (current()) {
+        await new Promise((resolve) => setTimeout(resolve, 3000))
+        const now = await this.item(id).catch(() => undefined)
+        if (!current()) return
+        if (now === undefined || ['queued', 'loading'].includes(now?.state)) continue // no answer: the module may be restarting
+        state.waiting = null
+        const { $strings } = Vue.prototype
+        if (now?.state === 'audio') {
+          if (!document.hidden) return app.$eventBus.$emit('play-item', payload)
+          // Android does not let an app start playing from the background: tell it when the listener is back
+          const back = () => {
+            if (document.hidden) return
+            document.removeEventListener('visibilitychange', back)
+            if (current()) Vue.prototype.$toast.success($strings.FreeLibraryReady)
+          }
+          document.addEventListener('visibilitychange', back)
+        } else if (now?.error) {
+          Vue.prototype.$toast.error(now.error === 'low_space' ? $strings.FreeLibraryNoRoomNote : $strings.FreeLibraryFailedNote)
+        }
+        return
+      }
+    },
     /** what: 'load', 'cancel'; answers what is known of the book */
     text: (item, what) => ask('POST', 'text', { item, do: what, lang: Vue.prototype.$languageCodes.current }),
     cancel: (item) => ask('POST', 'cancel', { items: [item] }),

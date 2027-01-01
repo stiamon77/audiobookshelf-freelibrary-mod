@@ -83,6 +83,11 @@ def env_file(path):
     return out
 
 
+def taken(folder):
+    """Bytes on the disk. A file that has not come whole is sparse."""
+    return sum(os.lstat(os.path.join(d, f)).st_blocks * 512 for d, _, files in os.walk(folder) for f in files)
+
+
 def outside(path):
     """In a container: does the folder lie on a disk of the host? What is written beside goes away together with the container."""
     path, best = os.path.realpath(path), '/'
@@ -635,7 +640,7 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs):
         if same and self.cat and (src['etag'] == h or r['seq'] < src['seq'] or self.pending and self.pending['etag'] == h):
             self.st.merge('source', checked=int(time.time()), error=None)
             return False
-        raw, wait, torrent = self.file('incoming.raw'), self.file('incoming.base'), None
+        raw, wait, torrent, keep = self.file('incoming.raw'), self.file('incoming.base'), None, False
         try:
             if mine := self.p2p.offered.get(h):  # made on this very server
                 shutil.copyfile(mine, raw)
@@ -646,15 +651,18 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs):
                 os.replace(*found.values(), raw)
                 self.base_wait(raw, torrent)
         except InterruptedError as e:
+            keep = True
             raise Fail('link_failed') from e
         except OSError as e:
             raise Fail('link_failed') from e
         except Fail:
             raise
         except Exception as e:  # of the p2p part, which is imported only where libtorrent is
+            keep = type(e).__name__ == 'NoPeers'
             raise Fail({'NoPeers': 'link_no_peers', 'NoFiles': 'database_damaged', 'NotOneBook': 'file_too_big'}.get(type(e).__name__, 'link_failed')) from e
         finally:
-            shutil.rmtree(wait, ignore_errors=True)
+            if not keep:  # otherwise the next attempt goes on from there
+                shutil.rmtree(wait, ignore_errors=True)
         self.take(raw, h, key)
         self.base_drop()
         if torrent:
@@ -1153,22 +1161,24 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs):
 
     def download(self, i, e):
         self.mine.now = self.loading[i]
+        keep = False  # what has come so far, for the next attempt
         try:
             how = self.obtain(i, e)
             self.st.q("update items set state='audio',asked=null,evicted=0,error=null,got_at=? where id=?", int(time.time()), i)
             log.info('%s %s: %s', i, e['book']['title'], how)
         except Fail as x:
             if x.code == 'low_space':
-                self.low_space = x.params
+                self.low_space, keep = x.params, True
                 self.hold = time.time() + 30
                 # the one who asked is told why; the turn of a book that comes by itself is not lost
                 self.st.q("update items set error='low_space',error_at=? where id=? and asked is not null", int(time.time()), i)
                 self.st.q('update items set asked=null where id=?', i)
                 return
             log.warning('%s %s: %s', i, e['book']['title'], x)
+            keep = x.code == 'nobody_shares'
             self.st.q('update items set asked=null,error=?,error_at=? where id=?', x.code, int(time.time()), i)
         except InterruptedError:
-            pass
+            keep = self.stopping and not self.current['cancel']
         except (urllib.error.URLError, ConnectionError, TimeoutError, http.client.HTTPException) as x:
             if isinstance(x, urllib.error.HTTPError):
                 log.exception('%s', i)
@@ -1179,11 +1189,13 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs):
             self.hold = max(self.hold, time.time() + 15)
             if i in self.unfinished():
                 self.st.q('update items set asked=null where id=?', i)
+            else:
+                keep = True
         except Exception:
             log.exception('%s', i)
             self.st.q("update items set asked=null,error='internal',error_at=? where id=?", int(time.time()), i)
         finally:
-            if self.st.get('path'):
+            if self.st.get('path') and not keep:
                 shutil.rmtree(os.path.join(self.st.get('path'), MARK, str(i)), ignore_errors=True)
             self.loading.pop(i, None)
             if i in self.unfinished():
@@ -1218,8 +1230,7 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs):
         """old: files that are here already, to take from them what is the same"""
         self.ready(i)
         tmp = os.path.join(self.st.get('path'), MARK, str(i))
-        shutil.rmtree(tmp, ignore_errors=True)
-        os.mkdir(tmp)
+        os.makedirs(tmp, exist_ok=True)  # an interrupted download may have left something there
         files, shares, how = self.from_magnets(i, e, tmp, old and [os.path.join(self.dir(i), f['name']) for f in old])
         text = next((f for f in files if f['sec'] is None and is_text(f['name'])), None)
         files = [f for f in files if f is not text]
@@ -1409,7 +1420,7 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs):
         if self.p2p is None:
             raise Fail('no_libtorrent')
         if not old:
-            self.room(i, self.cat.size(e))
+            self.room(i, self.cat.size(e) - taken(tmp))
         from p2p import SOUND, NoFiles, NoPeers
         known = {f['name']: f['size'] for f in e['files']}
         own = [m for m in e['magnets'] if m['own']]
@@ -1420,30 +1431,41 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs):
             ours = group[0]['own']
             want = None if ours or not known else known  # nothing is said of the files: everything there, or what the link names, is the book
             limit = None if ours or want else 3 * self.cat.size(e) + (1 << 26)
-            got, shares, asked = {}, [], []
+            got, shares, asked, complete = {}, [], [], False
+            folders = [f"t{n}-{(re.findall(r'btih:(\w+)', m['link']) or ['x'])[0].upper()[:16]}" for n, m in enumerate(group)]
 
             def progress(d, speed, peers, total):
                 if not want and not asked:
                     asked.append(1)
                     if not old and total > 1.05 * self.cat.size(e):  # the catalog did not know how big it is
-                        self.room(i, total)
+                        self.room(i, total - taken(tmp))
+                if d and len(asked) < 2:  # it goes: what has come by other links is not needed any more
+                    asked[:] = [1, 1]
+                    for x in glob.glob(os.path.join(glob.escape(tmp), 't*')):
+                        if os.path.basename(x) not in folders:
+                            shutil.rmtree(x, ignore_errors=True)
                 self.current.update(done=have + d, speed=speed, peers=peers, source='p2p', **({} if want else {'total': have + total}))
             try:
                 for n, m in enumerate(group):
                     have = sum(map(os.path.getsize, got.values()))
                     files, torrent, numbers, edges = self.p2p.fetch(
-                        m['link'], want and {k: v for k, v in want.items() if k not in got}, os.path.join(tmp, f't{n}'),
+                        m['link'], want and {k: v for k, v in want.items() if k not in got}, os.path.join(tmp, folders[n]),
                         progress, self.quit, limit=limit, **({'find': FIND_OWN} if ours and len(e['magnets']) > 1 else {}), **({'old': old} if old else {}))
                     if not want and len(group) > 1:  # parts of one book may have files of the same name
                         files, numbers = {f'{n}/{k}': v for k, v in files.items()}, {f'{n}/{k}': v for k, v in numbers.items()}
                     got.update(files)
                     shares.append((torrent, numbers, edges))
-            except NoPeers as x:
+                complete = True
+            except InterruptedError:  # it is an OSError too: the module stops, or somebody pressed Cancel
+                raise
+            except NoPeers as x:  # the files stay: somebody may come later
                 log.info('%s: %s: nobody (addresses %s, DHT nodes %s)', i, m['link'][:60], *(x.args if len(x.args) == 2 else ('?', '?')))
             except NoFiles as x:
                 log.warning('%s: %s: %s', i, m['link'][:60], type(x).__name__)
+                complete = True
             except OSError as x:
                 log.warning('%s: torrent: %s', i, x)
+                complete = True
             sound = [x for x in got if x.lower().endswith(SOUND)]
             if sound and (len(shares) == len(group) if not want else len(got) == len(want)):
                 about = {f['name']: f for f in e['files']} if ours or want else {}
@@ -1458,8 +1480,8 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs):
                     files.append(dict(name=text[1], title=None, sec=None, size=os.path.getsize(text[2]), path=text[2]))
                 shares = [(torrent, {k: f'{self.rel(i)}/{name[x]}' for x, k in numbers.items() if x in name}, edges) for torrent, numbers, edges in shares]
                 return files, shares, 'our link' if ours else 'public link'
-            for x in glob.glob(os.path.join(tmp, 't*')):
-                shutil.rmtree(x, ignore_errors=True)
+            for x in folders if complete else []:  # not the book
+                shutil.rmtree(os.path.join(tmp, x), ignore_errors=True)
         raise Fail('nobody_shares')
 
     def slow_down(self, n):
@@ -1513,7 +1535,9 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs):
         """Make room for a download. Only finished books give way to it."""
         with self.space:
             others = sum(max(0, c['total'] - c['done']) for c in list(self.loading.values()) if c['room'] and c['id'] != i)  # promised to them
-            target = self.floor() + need * 1.02 + others
+            target = self.floor() + max(0, need) * 1.02 + others
+            if self.free() < target:
+                self.clear_parts(everything=True)
             if self.free() < target and self.st.get('download')['space']:
                 self.make_room(target, finished_only=True)
             if self.free() < target:
@@ -1581,12 +1605,27 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs):
         return folder
 
     def clear_aside(self):
-        """Parts of downloads that were interrupted by a restart"""
+        """What a restart has interrupted. Books go on from where they were, see clear_parts()."""
         mark = os.path.join(self.st.get('path'), MARK)
         if self.st.get('path') and os.path.isdir(mark):
             for name in os.listdir(mark):
-                if re.fullmatch(r'\d+(-old|-text)?', name):
+                if re.fullmatch(r'\d+(-old|-text)', name):
                     shutil.rmtree(os.path.join(mark, name), ignore_errors=True)
+            self.clear_parts()
+
+    def clear_parts(self, only=None, everything=False):
+        """Interrupted downloads that nobody will go on with: cancelled, done another way, or two weeks old. everything: the disk is full."""
+        mark = os.path.join(self.st.get('path') or '/nowhere', MARK)
+        rows = {r['id']: r for r in self.st.q("select id,asked,error from items where state='stub' and gone=0")}
+        busy, auto = {*self.loading, *self.unfinished()}, self.st.get('download')['all']
+        for name in os.listdir(mark) if os.path.isdir(mark) else []:
+            if not name.isdigit() or int(name) in self.loading or only is not None and int(name) != only:
+                continue
+            folder, r = os.path.join(mark, name), rows.get(int(name))
+            signs = glob.glob(os.path.join(glob.escape(folder), 't*', '*.torrent'))
+            fresh = signs and max(map(os.path.getmtime, signs)) > time.time() - 14 * 86400
+            if everything or only is not None or int(name) in busy or not r or not fresh or not (r['asked'] or auto or r['error'] == 'nobody_shares'):
+                shutil.rmtree(folder, ignore_errors=True)
 
     def begin(self, i):
         with self.st.lock:
@@ -1623,6 +1662,7 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs):
                     log.warning('%s: files could not be put in order: %s', i, x)
                     failed = True
         self.settle_texts({i: x.get('ebookFormat') for i, x in media.items()})
+        self.clear_parts()
         for i in self.unfinished():
             if not self.st.q('select 1 from items where id=?', i):
                 self.finish(i)

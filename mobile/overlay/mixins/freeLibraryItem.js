@@ -34,6 +34,10 @@ export default {
     flNothingToSave() {
       return this.flStub || (this.fl?.state === 'text' && this.fl.text?.state !== 'here')
     },
+    /** "Listen" was pressed: the book starts as soon as its files are on the server */
+    flStarts() {
+      return !!this.serverLibraryItemId && this.$freeLibrary.state.waiting === this.serverLibraryItemId
+    },
     /** For the headphones on the cover */
     flSound() {
       return !this.fl || !this.numTracks || this.fl.state === 'text' ? null : this.flStub ? 'away' : 'here'
@@ -53,7 +57,7 @@ export default {
           ...tile,
           icon: fl.can_cancel ? 'close' : 'cloud_download',
           title: wait ? $strings.FreeLibraryCardQueued : $getString('FreeLibraryLoadingShort', [percent]),
-          details: wait ? `${length} · ${$freeLibrary.size(fl.size)}` : $getString('FreeLibraryLoadingOf', [$freeLibrary.size(done), $freeLibrary.size(total)]),
+          details: this.flStarts ? $strings.FreeLibraryStartsItself : wait ? `${length} · ${$freeLibrary.size(fl.size)}` : $getString('FreeLibraryLoadingOf', [$freeLibrary.size(done), $freeLibrary.size(total)]),
           label: fl.can_cancel ? `${$strings.FreeLibraryCancelShort}. ${$getString('FreeLibraryLoadingShort', [percent])}` : null,
           loading: percent,
           disabled: this.flBusy || !fl.can_cancel
@@ -76,7 +80,10 @@ export default {
         const progress = this.$store.getters['user/getUserMediaProgress'](item)
         return progress?.ebookProgress > 0 ? { item, progress: progress.ebookProgress, at: progress.lastUpdate || 0 } : null
       }
-      const begun = cards.map(place).filter(Boolean).sort((a, b) => b.at - a.at)[0]
+      const begun = cards
+        .map(place)
+        .filter(Boolean)
+        .sort((a, b) => b.at - a.at)[0]
       const item = begun?.item || this.serverLibraryItemId
       return { item, progress: begun?.progress || 0, state: cards.find((card) => card.item === item)?.state || this.fl?.text?.state }
     },
@@ -103,6 +110,7 @@ export default {
     flNote() {
       if (this.fl?.text?.error && this.flTextState === 'away') return this.fl.text.error === 'low_space' ? this.$strings.FreeLibraryNoRoomNote : this.$strings.FreeLibraryTextFailed
       if (!this.fl || this.hasLocal) return ''
+      if (this.flStarts) return this.$strings.FreeLibraryStartsToast
       if (this.fl.state === 'loading') return this.$strings.FreeLibraryLoadingNote
       if (this.fl.state === 'queued') return this.$getString('FreeLibraryQueuedNote', [this.fl.place])
       if (this.fl.state !== 'stub') return ''
@@ -193,7 +201,8 @@ export default {
     },
     async flDownload() {
       await this.$hapticsImpact()
-      await this.flRun(() => this.$freeLibrary.download(this.serverLibraryItemId))
+      const id = this.serverLibraryItemId
+      if (await this.flRun(() => this.$freeLibrary.download(id))) this.$freeLibrary.holdPlay({ libraryItemId: id, serverLibraryItemId: id }, true)
       this.flRefresh()
     },
     async flCancel() {

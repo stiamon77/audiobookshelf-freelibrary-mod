@@ -12,6 +12,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { getItem, textCommand } from './api'
 import { useItemInfo } from './itemInfo'
 import { useBookCommands, useSize } from './useBookCommands'
+import { useWaitsToPlay } from './useHeldPlay'
 
 /** On a phone the buttons stand right under the title, then the ratings and the details, as in the app. */
 const PHONE = `@media (width < 48rem) {
@@ -40,6 +41,7 @@ export default function FreeLibraryMainButtons({ libraryItem, canPlay, isPlaying
   const locale = useLocale()
   const size = useSize()
   const { info, run } = useItemInfo(libraryItem.id)
+  const starting = useWaitsToPlay(libraryItem.id)
   const { load, cancel } = useBookCommands(libraryItem.libraryId)
   const { openEreader } = useEreader()
   const { userMediaProgress } = useUser()
@@ -82,7 +84,10 @@ export default function FreeLibraryMainButtons({ libraryItem, canPlay, isPlaying
         title: t('FreeLibraryListenShort'),
         details: `${t('FreeLibraryToLoad')} · ${size(info.size)}`,
         disabled: busy || !info.can_download,
-        onClick: () => act(() => load([libraryItem.id]))
+        onClick: async () => {
+          await act(() => load([libraryItem.id]))
+          if (here.current) onPlay() // it waits for the files, see useHeldPlay
+        }
       }
     }
     if (info.state === 'queued' || info.state === 'loading') {
@@ -91,11 +96,13 @@ export default function FreeLibraryMainButtons({ libraryItem, canPlay, isPlaying
       return {
         icon: info.can_cancel ? 'close' : 'cloud_download',
         title: total ? t('FreeLibraryLoadingShort', { n: percent }) : t('FreeLibraryCardQueued'),
-        details: total
-          ? t('FreeLibraryLoadingOf', { done: size(done), total: size(total) })
-          : info.place
-            ? t('FreeLibraryItemQueued', { n: info.place })
-            : length,
+        details: starting
+          ? t('FreeLibraryStartsItself')
+          : total
+            ? t('FreeLibraryLoadingOf', { done: size(done), total: size(total) })
+            : info.place
+              ? t('FreeLibraryItemQueued', { n: info.place })
+              : length,
         label: info.can_cancel ? t('FreeLibraryCancelShort') : undefined,
         loading: percent,
         disabled: busy || !info.can_cancel,

@@ -17,7 +17,8 @@ DAY = 86400
 NEWS_DAYS = 60
 # how much a trait says about a book: what happens in it says more than for whom it is written
 KINDS = {'plot': 1.0, 'mood': .8, 'place': .6, 'time': .5, 'age': .3}
-ENOUGH = .3  # books less alike than this are not called similar
+ENOUGH, ENOUGH_GENRE = .3, .19  # books less alike than this are not called similar; the second where only the genre is known
+NEWS, NEWS_GENRE = .49, .37  # the same for a new book to be told about
 HEAVY = ('audioFiles', 'chapters', 'ebookFile', 'tracks', 'libraryItemId', 'missingParts')
 
 
@@ -89,12 +90,20 @@ class Likeness:
         return sum(x * b[f] for f, x in a.items() if f in b) if a and b else 0
 
     def like(self, a, b):
-        """From 0 to about 1.5"""
+        """How much two books are alike, from 0 to about 1.5. About half of a catalog may have no traits: nothing is known against such
+        a book, but a genre alone says little, and everything of one genre must not stand before what is really alike."""
         g = self._dot(self.genres[a], self.genres[b])
         ta, tb = self.traits.get(a), self.traits.get(b)
-        near = .5 * g + .5 * self._dot(ta, tb) if ta and tb else .8 * g
+        near = .5 * g + (.5 * self._dot(ta, tb) if ta and tb else 0)
         same = .25 if set(self.books[a]['authors']) & set(self.books[b]['authors']) else 0
         return near + same + self.pairs.get(a, {}).get(b, 0)
+
+    def sure(self, a, b):
+        """Is it known what both are about, or have readers named them together? Otherwise only genre and author are compared."""
+        return a in self.traits and b in self.traits or b in self.pairs.get(a, ())
+
+    def enough(self, a, b, x):
+        return x >= (ENOUGH if self.sure(a, b) else ENOUGH_GENRE)
 
     def around(self, a, most=400):
         """Books worth comparing with this one: with the same rare marks, by the same author, named by readers."""
@@ -112,7 +121,9 @@ class Likeness:
         for b, x in self.pairs.get(a, {}).items():
             out[b] = out.get(b, 0) + x
         out.pop(a, None)
-        return sorted(out, key=lambda b: (-out[b], b))[:most]
+        rows = sorted(out, key=lambda b: (-out[b], b))
+        # in their own measure: the traits of the others would leave no place to books without them
+        return rows[:most] + [b for b in rows[most:] if not self.sure(a, b)][:most // 2] if a in self.traits else rows[:most]
 
     def worth(self, b):
         """What the community thinks of it: from .5 to 1; a few votes do not decide"""
@@ -126,7 +137,7 @@ class Likeness:
         found = []
         for b in self.around(a):
             x = self.like(a, b)
-            if x >= ENOUGH and self.books[b]['title'] != self.books[a]['title']:
+            if self.enough(a, b, x) and self.books[b]['title'] != self.books[a]['title']:
                 found.append((x * self.worth(b), b, x))
         return [(b, x) for _, b, x in self.mixed(sorted(found, key=lambda r: (-r[0], r[1])), by_one)][:limit]
 
@@ -235,7 +246,7 @@ class Recs:
                 if b in heard or b in closed:
                     continue
                 x = like.like(a, b)
-                if x >= ENOUGH:
+                if like.enough(a, b, x):
                     found.setdefault(b, []).append((x * liked[a], a))
         rows = []
         for b, why in found.items():
@@ -247,10 +258,21 @@ class Recs:
                 score *= 1 - .5 * min(1, max((like.like(a, b) for a in bad if a in like.books), default=0))
             dice = int.from_bytes(hashlib.blake2b(f'{me["id"]}/{day}/{b}'.encode(), digest_size=4).digest(), 'big') / 2 ** 32
             rows.append((score * (1 + .15 * dice), b, why[0][1]))
-        out = [(b, a) for _, b, a in like.mixed(sorted(rows, key=lambda r: (-r[0], r[1])), 2)][:60]
+        rows = like.mixed(sorted(rows, key=lambda r: (-r[0], r[1])), 2)
+        out = [(b, a) for _, b, a in self.in_turn(rows, lambda r: like.sure(r[2], r[1]))][:60]
         if len(self.picked) > 200:
             self.picked.clear()
         self.picked[me['id']] = key, out
+        return out
+
+    @staticmethod
+    def in_turn(rows, sure):
+        """Every third place for books of which little is known yet, if they do not get it by themselves: otherwise
+        half of the catalog would never come to the shelf."""
+        known, other, out = [r for r in rows if sure(r)], [r for r in rows if not sure(r)], []
+        while known or other:
+            late = other and not any(not sure(r) for r in out[-2:]) and len(out) > 1
+            out.append((other if not known or late or other and other[0][0] > known[0][0] else known).pop(0))
         return out
 
     def fresh(self, me, open_):
@@ -280,7 +302,7 @@ class Recs:
                 why = 'author'
             elif set(e['reader_ids']) & voices:
                 why = 'narrator'
-            elif not r['voice'] and (near := max(((like.like(a, b), a) for a in top), default=None)) and near[0] >= .6:
+            elif not r['voice'] and (near := max(((like.like(a, b), a) for a in top), default=None)) and near[0] >= (NEWS if like.sure(near[1], b) else NEWS_GENRE):
                 why, name = 'like', like.books[near[1]]['title']
             else:
                 continue

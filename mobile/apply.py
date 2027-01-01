@@ -125,6 +125,12 @@ change('layouts/default.vue', ('    <readers-reader />\n', '    <readers-reader 
        ("      this.$eventBus.$emit('abs-ui-ready')\n", "      this.$eventBus.$emit('abs-ui-ready')\n      this.$freeLibrary.watchUpdates(this.$router)\n"))
 change('components/app/Appbar.vue',
        ('class="h-7 mx-1.5" @click="clickShowSideDrawer">\n', 'class="relative h-7 mx-1.5" @click="clickShowSideDrawer">\n        <span v-if="$freeLibrary.state.update && $freeLibrary.state.update.latest" class="absolute rounded-full bg-yellow-400 border-2 border-primary" style="width: 14px; height: 14px; top: -3px; right: -4px" aria-hidden="true" />\n'))
+# ---------- a book that is not on the server yet ----------
+change('components/app/AudioPlayerContainer.vue',
+       ("      const isLocal = libraryItemId.startsWith('local')\n      if (!isLocal) {\n        const hasPermission",
+        "      if (await this.$freeLibrary.holdPlay(payload)) return this.$store.commit('setPlayerDoneStartingPlayback')\n\n"
+        "      const isLocal = libraryItemId.startsWith('local')\n      if (!isLocal) {\n        const hasPermission"))
+
 change('pages/settings.vue', ('    <!-- Display settings -->\n', '    <free-library-app-update />\n\n    <!-- Display settings -->\n'))
 
 # ---------- name, links, icon ----------

@@ -94,6 +94,7 @@ Open the downloaded file on the phone and allow the installation. Later the app 
 - If Audiobookshelf itself has changed the files of a book (written tags, for example), the book stays. A damaged one is downloaded again.
 - When the keeper of the catalog puts in order a book you already have, only what differs is downloaded, and the book is shared under the new link.
 - On the disk files get plain names such as `001.mp3`, but they are still shared under the original torrent, without its extra files.
+- Press Play on a book that is not on the server yet: it is downloaded and starts by itself. An interrupted download goes on from where it was.
 - The monitor shows the recordings and texts that are downloading, queued, shared or failed, with speed and peers. You can limit the speed and the number of books at once.
 - Connections are always encrypted, trackers are asked over https only, and the program does not name itself. DHT is on only inside a VPN or when you switch it on; many public torrents cannot be found without it. The exception is a permanent link to a catalog: at every check the server asks the DHT which version is the newest, and never about books.
 - Choose a VPN interface, and sharing uses nothing else. If the VPN goes down, sharing stops. A SOCKS5 proxy is supported too.

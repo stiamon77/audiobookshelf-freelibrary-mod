@@ -279,6 +279,8 @@ class Texts:
                     files, torrent, numbers, edges = self.p2p.fetch(
                         m['link'], {t['name']: t['size']} if m['own'] and t['name'] and t['size'] else 'text', os.path.join(tmp, f't{n}'),
                         lambda d, speed, peers, total: now.update(done=d, total=total, speed=speed, peers=peers), self.quit, wait=90, find=FIND, limit=MAX_TEXT)
+                except InterruptedError:  # it is an OSError too
+                    raise
                 except (NoPeers, NoFiles, OSError) as x:
                     log.info('%s: text by link %d: %s %s', i, n + 1, type(x).__name__, '(addresses %s, DHT nodes %s)' % x.args if isinstance(x, NoPeers) and len(x.args) == 2 else x)
                     if isinstance(x, NoPeers):

@@ -1,4 +1,4 @@
-**New:** the home page has the shelves “New for you” and “You may like”, with a note on each cover: what is new about the book or what it is like. The page of a book has a row “Similar books”. Needs the module 0.14.0.
+**New:** “Listen” on a book that is not on the server yet downloads it, and the book starts by itself. Pressed on a shelf or beside another narrator, it no longer plays a voice that asks to wait and silence. Keep the app open: Android does not let a book start from the background, then a note tells that it is ready.
 
 ## About the app
 
@@ -8,7 +8,7 @@ Install: download the `.apk` on the phone and open it. Android asks once for the
 
 ---
 
-**Новое:** на главной полки «Новинки для вас» и «Вам может понравиться», на обложке написано, чем книга новая или на что похожа. На странице книги – ряд «Похожие книги». Нужен модуль 0.14.0.
+**Новое:** «Слушать» у книги, которой ещё нет на сервере, загружает её, и книга запускается сама. Раньше, если нажать на полке или у другого чтеца, играл голос «подождите» и тишина. Приложение держите открытым: из фона Android запускать книгу не даёт, тогда придёт сообщение, что она готова.
 
 ## О приложении
 

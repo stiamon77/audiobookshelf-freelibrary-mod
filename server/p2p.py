@@ -310,29 +310,33 @@ class P2P:
         """Take from a torrent the files of one book. want: {name: size}; None: the sound and the text in it, or of them those whose numbers
         are in the link (so=, BEP 53); 'text': only the text; 'catalog': an archive with the catalog. find: how long to look for somebody. limit: more than this is not one book.
         old: files of an earlier copy, in order; what is the same in them is not downloaded.
+        What an earlier attempt has left in the folder is looked through, and only the rest is downloaded.
         Returns ({name: path}, torrent, {name: number in the torrent}, path of the border pieces)."""
-        shutil.rmtree(folder, ignore_errors=True)
-        os.makedirs(folder)
         p = lt.parse_magnet_uri(link)
         h = str(p.info_hashes.v1).upper()
+        ti = self._begun(folder, h)
+        if not ti:
+            shutil.rmtree(folder, ignore_errors=True)
+            os.makedirs(folder)
+            ti = self.known.get(h)
         p.save_path = folder
         p.flags &= ~(FLAGS.auto_managed | FLAGS.paused)
         self._people(p)
-        if h in self.known:
-            p.ti = self.known[h]
+        t = None
         with self.lock:
             shared = h in self.handles
             self.taking.add(h)
             self._close(h)  # the same torrent may already be shared for another book
-            t = self.session.add_torrent(p)
+            if not ti:
+                t = self.session.add_torrent(p)
         try:
             started = time.time()
-            while not t.status().has_metadata:
+            while t and not t.status().has_metadata:
                 # everything is wanted until the file list is known: a node that wants nothing gets disconnected
                 self._pause(t, stop, .1)
                 if time.time() - started > (find or wait):
                     raise NoPeers(*self._who(t))
-            ti = self.known[h] = t.torrent_file()
+            ti = self.known[h] = ti or t.torrent_file()
             while len(self.known) > 100:
                 self.known.pop(next(iter(self.known)))
             fs, found = ti.files(), {}
@@ -353,19 +357,21 @@ class P2P:
             if not found:
                 raise NoFiles
             want = {n: fs.file_size(k) for n, k in found.items()}
-            if len(found) < fs.num_files() or old:
-                # start again with the choice made: what came before it would lie among the files as a leftover
-                people = {x.ip for x in t.get_peer_info()} | self.near.get(h, set())
+            if not t or len(found) < fs.num_files() or old:
+                people = {x.ip for x in t.get_peer_info()} if t else set()
+                people |= self.near.get(h, set())
                 with self.lock:
-                    self.handles[h] = t
-                    self._close(h)
-                    shutil.rmtree(folder, ignore_errors=True)
-                    os.makedirs(folder)
+                    if t:  # start again with the choice made: what came before it would lie among the files as a leftover
+                        self.handles[h], t = t, None
+                        self._close(h)
+                        shutil.rmtree(folder, ignore_errors=True)
+                        os.makedirs(folder)
                     pairs = [p for kind in (SOUND, TEXT) for p in zip([k for n, k in found.items() if n.lower().endswith(kind)], [x for x in old or [] if x.lower().endswith(kind)])]
                     for k, path in pairs:  # libtorrent looks through what lies there first
                         to = os.path.join(folder, fs.file_path(k))
                         os.makedirs(os.path.dirname(to), exist_ok=True)
-                        shutil.copyfile(path, to)
+                        if not os.path.exists(to):
+                            shutil.copyfile(path, to)
                     q = lt.add_torrent_params()
                     q.ti, q.save_path, q.flags = ti, folder, p.flags
                     q.file_priorities = [4 if k in found.values() else 0 for k in range(fs.num_files())]
@@ -373,6 +379,9 @@ class P2P:
                     t = self.session.add_torrent(q)
                 for x in people:
                     t.connect_peer(x)
+            torrent = lt.bencode({b'info': lt.bdecode(ti.info_section())})
+            with open(os.path.join(folder, h + '.torrent'), 'wb') as f:  # the sign for _begun()
+                f.write(torrent)
             total, best, moved = sum(want[n] for n in found), 0, time.time()
             while True:
                 have = t.file_progress()
@@ -383,22 +392,34 @@ class P2P:
                 if done >= total:
                     self.near[h] = {x.ip for x in t.get_peer_info()} or self.near.get(h, set())
                     break
-                if done > best:
-                    best, moved = done, time.time()
+                if done > best or s.state in (s.states.checking_files, s.states.checking_resume_data):
+                    best, moved = max(best, done), time.time()
                 if time.time() - moved > wait * 2:
                     raise NoPeers(*self._who(t))
                 self._pause(t, stop)
-            torrent = lt.bencode({b'info': lt.bdecode(ti.info_section())})
             t.flush_cache()
             time.sleep(1)
             return {n: os.path.join(folder, fs.file_path(k)) for n, k in found.items()}, torrent, found, os.path.join(folder, f'.{h.lower()}.parts')
         finally:
             with self.lock:
-                self.handles[h] = t
-                self._close(h)
+                if t:
+                    self.handles[h] = t
+                    self._close(h)
                 self.taking.discard(h)
                 if shared:
                     self._open(h)
+
+    @staticmethod
+    def _begun(folder, h):
+        """The torrent an interrupted download of this folder has left, if it is the same one. Its pieces are checked by their hashes."""
+        path = os.path.join(folder, h + '.torrent')
+        if os.path.isfile(path):
+            try:
+                ti = lt.torrent_info(path)
+                return ti if info_hash(ti) == h else None
+            except RuntimeError:
+                pass
+        return None
 
     def _pause(self, t, stop, seconds=.5):
         if stop():

@@ -46,6 +46,10 @@ insert('app/(main)/settings/SettingsNavPage.tsx', ICON_IMPORT,
        ('                <span>{item.label}</span>\n', '                <span className="flex items-center gap-2">\n                  {item.icon && ' + ICON + '}\n                  {item.label}\n                </span>\n', 'instead'))
 insert('app/(main)/SideRailContent.tsx',
        ("'border-primary/30 h-16 px-1 py-2'", "'border-primary/30 min-h-16 px-1 py-2' /* FreeLibrary: one more line */", 'instead'))
+insert('contexts/MediaContext.tsx',
+       ("import MediaPlayerContainer from '@/components/player/MediaPlayerContainer'\n", "import { useHeldPlay } from '@/components/free-library/useHeldPlay'\n"),
+       ('  const playItem = useCallback(\n', '  const playNow = useCallback(\n', 'instead'),
+       ('      await playerControls.load(libraryItem, episodeId, startTime)\n    },\n    [playerControls]\n  )\n', '  // FreeLibrary: a book that is not on the server yet waits for its files\n  const playItem = useHeldPlay(playNow)\n'))
 insert('components/app/VersionFooter.tsx',
        ("'use client'\n\n", "import FreeLibraryVersion from '@/components/free-library/FreeLibraryVersion'\n"),
        ('            </a>\n          ) : null}\n', '          <FreeLibraryVersion newServer={hasUpdate ? versionData?.latestVersion : undefined} variant="row" />\n'),

@@ -720,6 +720,9 @@ class Personal:
             if not any(i in self.loading for i in going):
                 break
             time.sleep(.1)
+        for i, _, state in self.known(me, x['items']):
+            if state == 'stub' and not self.st.q('select asked from items where id=?', i)[0]['asked']:
+                self.clear_parts(only=i)
         self.wake.set()
         return dict(done=done, playing=0)
 

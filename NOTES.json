@@ -1,4 +1,8 @@
 {
+  "0.15.0": {
+    "en": "A book you press Play on is downloaded and then starts by itself, instead of a voice that asks to wait and silence. An interrupted download goes on from where it was, also after a power cut. Fixed: a book that was being downloaded while the module restarted dropped out of the queue with “nobody shares it”. Similar books are chosen more exactly when the catalog has traits of books.",
+    "ru": "Если нажать «Слушать» у книги, которой ещё нет на сервере, она загрузится и запустится сама, вместо голоса «подождите» и тишины. Прерванная загрузка продолжается с того же места, даже после отключения света. Исправлено: книга, которая скачивалась во время перезапуска модуля, выпадала из очереди с ошибкой «никто не раздаёт». Похожие книги подбираются точнее, если в базе есть признаки книг."
+  },
   "0.14.1": {
     "en": "Audiobookshelf with the module is also available as a ready Docker image. Sharing works with libtorrent 2.1. In a container a folder that would go away together with it cannot be chosen for the books.",
     "ru": "Audiobookshelf вместе с модулем теперь есть и готовым образом Docker. Раздачи работают с libtorrent 2.1. В контейнере нельзя выбрать для книг папку, которая пропадёт вместе с ним."
