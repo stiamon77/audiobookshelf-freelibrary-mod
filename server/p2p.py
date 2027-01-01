@@ -29,6 +29,10 @@ SOUND = ('.mp3', '.m4b', '.m4a', '.ogg', '.opus', '.flac', '.aac')
 TEXT = ('.epub', '.pdf', '.mobi', '.azw3', '.cbz', '.cbr', '.fb2', '.fb2.zip')
 
 
+# One who has come for a torrent, or who turned out to have the whole of it. Connections of this server to itself and to those who have something else are not such.
+CAME = re.compile('incoming connection to peer|upload to upload connection')
+
+
 class NoPeers(Exception):
     pass
 
@@ -128,9 +132,10 @@ class P2P:
         except (OSError, ValueError):
             self.index = {}  # {hash: {book id: {file number in the torrent: path in the library}}}
         self.handles, self.errors, self.library = {}, {}, None
+        self.met = {}  # {hash: addresses}: who has come for what is offered
         self.offered = {}  # {hash: path}: what is shared and is not a book, the catalog itself
         self.session = lt.session(network(cfg))
-        self.session.set_alert_mask(lt.alert.category_t.error_notification | lt.alert.category_t.tracker_notification | lt.alert.category_t.status_notification)
+        self.session.set_alert_mask(lt.alert.category_t.error_notification | lt.alert.category_t.tracker_notification | lt.alert.category_t.status_notification | lt.alert.category_t.connect_notification)
         self.listen_error, self.tracker_ok, self.taking = None, 0, set()
         self.asked, self.people = {}, {}  # {hash: when the trackers were asked}; {hash: what they said and what we see}
         if self.plain:
@@ -391,6 +396,8 @@ class P2P:
                 self.listen_error = None
             elif isinstance(a, lt.tracker_reply_alert):
                 self.tracker_ok = now
+            elif isinstance(a, lt.peer_connect_alert | lt.peer_disconnected_alert) and CAME.search(a.message()) and a.handle.is_valid() and (h := str(a.handle.info_hash()).upper()) in self.offered:
+                self.met.setdefault(h, set()).add(a.endpoint[0])  # who takes the catalog, or has it
         people = {}
         rows, total = {}, dict(up=0, uploaded=0, peers=0, encrypted=0, incoming=False, torrents=0)
         with self.lock:

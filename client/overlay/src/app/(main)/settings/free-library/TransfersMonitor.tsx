@@ -24,7 +24,7 @@ interface TransfersMonitorProps {
   data: FreeLibraryTransfers
   formatSize: (megabytes: number) => string
   errorText: (code: string) => string
-  onCancel: (item: string) => void
+  onCancel: (item: string, text: boolean) => void
 }
 
 /** What is downloaded, what waits and what is shared, in one list. */
@@ -66,12 +66,12 @@ export default function TransfersMonitor({ data, formatSize, errorText, onCancel
     if (row.state === 'loading') {
       return [
         row.source === 'p2p' ? t('FreeLibraryFromPeers', { n: row.peers ?? 0 }) : row.source,
-        t('FreeLibraryDoneOf', { done: bytes(row.done ?? 0), total: bytes(row.total ?? 0) }),
+        row.total ? t('FreeLibraryDoneOf', { done: bytes(row.done ?? 0), total: bytes(row.total) }) : null,
         row.speed ? speed(row.speed) : null,
         left(row.eta)
       ]
     }
-    if (row.state === 'queued') return [bytes(row.size ?? 0)]
+    if (row.state === 'queued') return [row.size ? bytes(row.size) : null]
     if (row.state === 'failed') return [errorText(row.error ?? 'internal')]
     return [
       t('FreeLibraryPeersCount', { n: row.peers ?? 0 }),
@@ -126,11 +126,11 @@ export default function TransfersMonitor({ data, formatSize, errorText, onCancel
             const percent = row.total && row.done !== undefined ? Math.min(100, Math.floor((100 * row.done) / row.total)) : 0
             const loading = row.state === 'loading'
             return (
-              <li key={`${row.state}-${row.id}`} className="flex flex-col gap-1.5 px-3 py-2">
+              <li key={`${row.state}-${row.kind}-${row.id}`} className="flex flex-col gap-1.5 px-3 py-2">
                 <div className="flex flex-col gap-x-4 sm:flex-row sm:items-baseline sm:justify-between">
                   <p className="min-w-0 break-words">
                     <span className="font-semibold">{row.title}</span>
-                    {row.who && <span className="text-foreground-muted text-sm"> · {row.who}</span>}
+                    {(row.kind || row.who) && <span className="text-foreground-muted text-sm"> · {row.kind ? t('FreeLibraryTransferText') : row.who}</span>}
                   </p>
                   <p className="flex shrink-0 items-center gap-1.5 text-sm">
                     <span className={mergeClasses('material-symbols text-lg', tone)} aria-hidden="true">
@@ -158,7 +158,7 @@ export default function TransfersMonitor({ data, formatSize, errorText, onCancel
                     <button
                       type="button"
                       aria-label={t('FreeLibraryCancelNamed', { title: row.title })}
-                      onClick={() => onCancel(row.item!)}
+                      onClick={() => onCancel(row.item!, row.kind === 'text')}
                       className="min-h-11 shrink-0 cursor-pointer text-sm underline md:min-h-8"
                     >
                       {t('FreeLibraryCancelShort')}

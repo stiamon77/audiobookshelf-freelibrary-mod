@@ -118,7 +118,7 @@ export default function FreeLibraryClient() {
   const [folder, setFolder] = useState<{ path: string; problem: string | null } | null>(null)
 
   const [key, setKey] = useState('')
-  const [source, setSource] = useState<{ kind: 'url' | 'file'; url: string; auto: boolean; path: string } | null>(null)
+  const [source, setSource] = useState<{ kind: 'url' | 'file'; url: string; auto: boolean; every: number; path: string } | null>(null)
   const [library, setLibrary] = useState<FreeLibraryState['library'] | null>(null)
   const [download, setDownload] = useState<FreeLibraryState['download'] | null>(null)
   const [extras, setExtras] = useState<FreeLibraryState['extras'] | null>(null)
@@ -158,7 +158,7 @@ export default function FreeLibraryClient() {
     wasSettled.current = settled
     if (!started.current || again) {
       started.current = true
-      setSource({ kind: next.source.kind, url: next.source.url, auto: next.source.auto_new, path: next.path })
+      setSource({ kind: next.source.kind, url: next.source.url, auto: next.source.auto_new, every: next.source.every, path: next.path })
       setLibrary(next.library)
       setDownload(next.download)
       setExtras(next.extras)
@@ -330,9 +330,19 @@ export default function FreeLibraryClient() {
 
   const isDemo = source.kind === 'url' && source.url === DEMO_CATALOG
   const saveSource = () =>
-    goOn(2, () => send('source', { kind: source.kind, url: source.url, auto_new: source.auto, path: source.path, again: state.source.error !== null }))
+    goOn(2, () =>
+      send('source', {
+        kind: source.kind,
+        url: source.url,
+        auto_new: source.auto,
+        every: source.every || 1,
+        path: source.path,
+        again: state.source.error !== null
+      })
+    )
 
   const sourceProblems = [
+    source.kind === 'url' && source.auto && !(source.every >= 1 && source.every <= 168) && t('FreeLibraryError_bad_hours'),
     source.kind === 'url' ? !source.url.trim() && t('FreeLibraryNeedLink') : !state.catalog && !running && t('FreeLibraryNeedFile'),
     !folderPath ? t('FreeLibraryNeedFolder') : askFolder && folder?.path === folderPath && folder.problem
   ].filter((problem) => typeof problem === 'string')
@@ -534,6 +544,19 @@ export default function FreeLibraryClient() {
                   value={source.auto}
                   onChange={(auto) => setSource({ ...source, auto })}
                 />
+                {source.auto && (
+                  <div className="ps-11">
+                    <TextInput
+                      label={t('FreeLibraryEvery')}
+                      type="number"
+                      min={1}
+                      max={168}
+                      value={source.every || ''}
+                      onChange={(hours) => setSource({ ...source, every: Math.round(Number(hours)) })}
+                      wrapperClassName="max-w-56"
+                    />
+                  </div>
+                )}
               </>
             ) : (
               <div className="flex flex-wrap items-center gap-3">

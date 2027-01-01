@@ -184,7 +184,7 @@ class Personal:
         texts = {r['item'] for r in self.st.q("select item from texts where state='here'")}
         for i, abs_id, state in rows:
             e, marks = self.whole.editions[i], marks_of(i)
-            out[abs_id] = dict(book=e['book']['id'], voices=voices.get(e['book']['id'], 1), main=main(i), rating=[round(x, 1) if x else None for x in marks], audio=None if state in ('own', 'text') else state == 'audio', sound=self.sound_of(e, state), text=('here' if i in texts else 'away') if e.get('text') else 'here' if e.get('own_text') else None, size=round(disk.get(i) or self.whole.size(e)),
+            out[abs_id] = dict(book=e['book']['id'], voices=voices.get(e['book']['id'], 1), main=main(i), rating=[round(x, 1) if x else None for x in marks], audio=None if state in ('own', 'text') else state == 'audio', sound=self.sound_of(e, state), text=('here' if i in texts else 'away') if e.get('text') and (i in texts or self.text_of(i)) else 'here' if e.get('own_text') else None, size=round(disk.get(i) or self.whole.size(e)),
                                narrators=[self.whole.readers[n] for n in e['reader_ids'][:5]], genres=self.genres_of(e['book'], tr))
         return out
 

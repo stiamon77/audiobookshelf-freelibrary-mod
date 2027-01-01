@@ -178,7 +178,7 @@ class Texts:
     def load_text(self, i):
         """False: Audiobookshelf is not answering, later"""
         t = self.text_of(i)
-        self.mine.now = self.text_now = dict(id=i, done=0, total=t['size'] or 0, speed=0, room=False, cancel=False, hashes=self.text_hashes(i))
+        self.mine.now = self.text_now = dict(id=i, done=0, total=t['size'] or 0, speed=0, peers=0, source='p2p', room=False, cancel=False, hashes=self.text_hashes(i))
         tmp = os.path.join(self.st.get('path'), '.free-library', f'{i}-text')
         try:
             self.ready(i)
@@ -227,7 +227,7 @@ class Texts:
                 try:
                     files, torrent, numbers, edges = self.p2p.fetch(
                         m['link'], {t['name']: t['size']} if m['own'] and t['name'] and t['size'] else 'text', os.path.join(tmp, f't{n}'),
-                        lambda d, speed, peers, total: self.text_now.update(done=d, total=total, speed=speed), self.quit, find=60, limit=MAX_TEXT)
+                        lambda d, speed, peers, total: self.text_now.update(done=d, total=total, speed=speed, peers=peers), self.quit, find=60, limit=MAX_TEXT)
                 except (NoPeers, NoFiles, OSError) as x:
                     log.info('%s: text by link %d: %s', i, n + 1, type(x).__name__)
                     why = why or self.Fail('nobody_shares')
@@ -343,7 +343,7 @@ class Texts:
     def text_info(self, me, i, e):
         """What the button "Read" needs. cards: all cards with this very text, to go on where the reading was begun."""
         t = e.get('text')
-        if not t:
+        if not t or not self.text_of(i):  # a text that no link leads to is not offered: it would wait for ever
             return None
         row, now, hidden = self.text_row(i), self.text_now, self.hidden_for(me)
         ids = {r['id']: r['abs_id'] for r in self.st.q('select id,abs_id from items where abs_id is not null')}
@@ -359,7 +359,9 @@ class Texts:
         if x['do'] == 'load':
             if not self.may_download(me):
                 raise self.Fail('forbidden')
-            if e.get('text') and self.text_state(i) == 'away':
+            if not self.text_of(i):
+                raise self.Fail('no_source')
+            if self.text_state(i) == 'away':
                 self.st.q("insert or replace into texts (item,state,asked,asked_by) select id,'asked',?,? from items where id=?", int(time.time()), me['id'], i)
                 self.text_wake.set()
         elif x['do'] == 'cancel':
@@ -384,6 +386,16 @@ class Texts:
         else:
             raise self.Fail('internal')
         return self.about(me, x['item'], x.get('lang'))
+
+    def texts_moving(self):
+        """For the monitor: (the one that is being downloaded, those that wait, those that have failed)"""
+        asked = {r['item']: r['abs_id'] for r in self.st.q("select t.item,i.abs_id from texts t join items i on i.id=t.item where t.state='asked'")}
+        now = self.text_now
+        row = lambda i, state, **x: dict(id=i, kind='text', item=asked.get(i), title=self.cat.editions[i]['book']['title'], who='', state=state, **x)  # noqa: E731
+        waiting = [i for i in self.texts_waiting() if i in self.cat.editions and i not in self.loading and not (now and now['id'] == i)] if self.cat else []
+        failed = [r for r in self.st.q("select item,error from texts where state='failed' order by error_at desc limit 200") if self.cat and r['item'] in self.cat.editions and self.text_of(r['item'])]
+        return ([row(now['id'], 'loading', **self.now(now))] if now and self.cat and now['id'] in self.cat.editions else [], [row(i, 'queued', size=self.cat.editions[i]['text']['size'] or 0) for i in dict.fromkeys(waiting)],
+                [row(r['item'], 'failed', error=r['error']) for r in failed])
 
     def texts_count(self):
         """For the settings page"""

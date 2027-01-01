@@ -131,7 +131,7 @@ class Abs:
 # ---------- state ----------
 DEFAULTS = {
     'key': None, 'key_user': None,
-    'source': {'kind': 'url', 'url': '', 'file': None, 'etag': None, 'seq': 0, 'auto_new': True, 'checked': None, 'error': None},
+    'source': {'kind': 'url', 'url': '', 'file': None, 'etag': None, 'seq': 0, 'auto_new': True, 'every': 1, 'checked': None, 'error': None},
     'path': '',
     'library': {'name': '', 'icon': 'headphones', 'square': True, 'hide_single': False, 'later_only': False, 'percent': 95},
     'library_id': None, 'sel': None, 'placed': False,  # placed: it has been put first in the list, once; after that people arrange it as they like
@@ -764,8 +764,12 @@ class Module(Personal, Own, Texts, Covers, Addons):
         src = self.st.get('source')
         if src['kind'] != 'url' or not src['url']:
             raise Fail('no_link')
-        self.load_url(src['url'])
-        if apply and self.pending:
+        self.take_url(src['url'], apply)
+
+    def take_url(self, url, apply=None):
+        """Load the catalog by its link. Whoever lets updates in by themselves is not asked about the version found."""
+        self.load_url(url)
+        if self.pending and (self.st.get('source')['auto_new'] if apply is None else apply):
             self.apply_update()
 
     def apply_update(self):
@@ -1368,9 +1372,12 @@ class Module(Personal, Own, Texts, Covers, Addons):
         shared += [dict(about(i), total=items[i]['uploaded'], state='preparing', up=0, peers=0) for i in items if i not in rows] if self.p2p else []
         shared.sort(key=lambda r: (-r['up'], -r['peers'], -r['total'], r['title']))
         failed = [dict(about(r['id']), state='failed', error=r['error']) for r in self.st.q("select id,error from items where state='stub' and error is not null and error<>'low_space' order by error_at desc limit 200")]
+        now, texts, text_failed = self.texts_moving()
+        loading, failed = loading + now, failed + text_failed
         return dict(settings=settings, has_password=bool(x['proxy_password']), interfaces=self.interfaces(), vpn=vpn, error=self.p2p_error, total=total,
                     uploaded=self.st.get('uploaded'), down=sum(c['speed'] for c in loading), loading=loading,
-                    queued=[dict(about(i), state='queued', size=size(i)) for i in waiting[:200]], queued_count=len(waiting), queued_size=sum(size(i) for i in waiting),
+                    queued=([x for x in texts if x['item']] + [dict(about(i), state='queued', size=size(i)) for i in waiting] + [x for x in texts if not x['item']])[:200],
+                    queued_count=len(waiting) + len(texts), queued_size=sum(size(i) for i in waiting) + sum(x['size'] for x in texts),
                     failed=failed, shared=shared[:200], shared_count=len(shared))
 
     @staticmethod
@@ -1770,7 +1777,7 @@ class Module(Personal, Own, Texts, Covers, Addons):
                     if (voice := self.stub_voice()) != self.st.get('stub_voice'):
                         self.put('voices', self.refresh_stubs, voice)
                     src = self.st.get('source')
-                    if src['kind'] == 'url' and src['auto_new'] and src['url'] and (src['checked'] or 0) < time.time() - 6 * 3600:
+                    if src['kind'] == 'url' and src['auto_new'] and src['url'] and (src['checked'] or 0) < time.time() - src['every'] * 3600:
                         self.put('check', self.check_source, True)
             except Fail as x:
                 if x.code != 'busy':
@@ -1830,8 +1837,8 @@ class Module(Personal, Own, Texts, Covers, Addons):
         p = self.pending
         return dict(
             has_key=bool(s.get('key')), key_user=s.get('key_user'),
-            source={k: src[k] for k in ('kind', 'url', 'file', 'auto_new', 'checked', 'error')},
-            catalog=dict(name=self.cat.meta.get('name'), version=self.cat.meta['version'], voices=sum(e['kind'] == 'audio' for e in self.cat.editions.values()), texts=len([1 for e in self.cat.editions.values() if e['text']]), covers=self.covers_count()) if self.cat else None,
+            source={k: src[k] for k in ('kind', 'url', 'file', 'auto_new', 'every', 'checked', 'error')},
+            catalog=dict(name=self.cat.meta.get('name'), version=self.cat.meta['version'], voices=sum(e['kind'] == 'audio' for e in self.cat.editions.values()), texts=len([1 for i, e in self.cat.editions.items() if e['text'] and self.text_of(i)]), covers=self.covers_count()) if self.cat else None,
             pending=dict(version=p['version'], fresh=len(p['fresh']), take=len(p['take']), changed=len(p['changed']), gone=len(p['gone'])) if p else None,
             path=s.get('path'), library=dict(lib, name=lib['name'] or self.tr()['library_name']), library_id=s.get('library_id'), library_missing=self.library_missing,
             download=s.get('download'), extras=s.get('extras'), one_card=s.get('one_card'), nested_series=s.get('nested_series'), done=s.get('done'),
@@ -1858,18 +1865,23 @@ class Module(Personal, Own, Texts, Covers, Addons):
         if name == 'key':
             self.set_key(token, (x.get('key') or '').strip())
         elif name == 'source':
-            s.merge('source', auto_new=bool(x.get('auto_new', True)))
+            every = x.get('every', s.get('source')['every'])
+            if not isinstance(every, int) or not 1 <= every <= 168:
+                raise Fail('bad_hours')
+            s.merge('source', auto_new=bool(x.get('auto_new', True)), every=every)
             if x.get('path') and x['path'] != s.get('path'):
                 self.set_folder(x['path'])
             url = (x.get('url') or '').strip()
             if x.get('kind') == 'url' and url and (url != s.get('source')['url'] or s.get('source')['kind'] != 'url' or not self.cat or x.get('again')):
-                self.put('link', self.load_url, url)
+                self.put('link', self.take_url, url)
+            elif x.get('kind') == 'url' and self.pending and s.get('source')['auto_new']:
+                self.put('update', self.apply_update)  # switched on while a version was waiting
             if self.cat and s.get('path'):
                 self.did(2)
         elif name == 'folder':
             return self.check_folder(x.get('path'))
         elif name == 'check':
-            self.put('check', self.check_source)
+            self.put('check', self.check_source, bool(s.get('source')['auto_new']))
         elif name == 'apply':
             self.put('update', self.apply_update)
         elif name == 'library':

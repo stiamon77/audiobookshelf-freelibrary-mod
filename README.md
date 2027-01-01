@@ -28,7 +28,7 @@ Open the downloaded file on the phone and allow the installation. Later the app 
 
 - Setup in seven steps in the Audiobookshelf settings: key, catalog, folder, choice of books, downloads, and so on. Each step can be changed later.
 - Choose by recording language, genre, subgenre, author or single book. You see how many books it makes and how much space they take.
-- With a link, the catalog is checked every 6 hours, and new books of the chosen genres are added by themselves. With a file, upload a newer one.
+- With a link, the catalog is checked every hour (or as often as you set), and new books of the chosen genres are added by themselves. With a file, upload a newer one.
 - Your own corrections in the cards are not overwritten by catalog updates.
 - Books of your own fit in too: upload them through the usual form or copy them into the folder, and they appear by themselves. Ratings, stop lists and the choice of a recording work for them too, and a book the catalog already has gets your recording as one more voice. They are never shared with other servers, and the module does not delete their files.
 
@@ -88,7 +88,7 @@ Open the downloaded file on the phone and allow the installation. Later the app 
 - When the keeper of the catalog puts in order a book you already have, only what differs is downloaded, and the book is shared under the new link.
 - On the disk files get plain names such as `001.mp3`, but they are still shared under the original torrent, without its extra files.
 - The monitor shows what is downloading, queued and shared, with speed and peers. You can limit the speed and the number of books at once.
-- Connections are always encrypted, trackers are asked over https only, and the program does not name itself. DHT is on only inside a VPN or when you switch it on. The exception is a permanent link to a catalog: once in 6 hours the server asks the DHT which version is the newest, and never about books.
+- Connections are always encrypted, trackers are asked over https only, and the program does not name itself. DHT is on only inside a VPN or when you switch it on. The exception is a permanent link to a catalog: once an hour the server asks the DHT which version is the newest, and never about books.
 - Choose a VPN interface, and sharing uses nothing else. If the VPN goes down, sharing stops. A SOCKS5 proxy is supported too.
 
 An observer without a VPN still sees that your server talks to many addresses.

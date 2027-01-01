@@ -13,6 +13,8 @@ export interface FreeLibraryJob {
 /** One line of the monitor. What is given depends on the state. */
 export interface FreeLibraryTransfer {
   id: number
+  /** the text of the book, not its sound */
+  kind?: 'text'
   /** the book in Audiobookshelf, while its files are not here */
   item?: string | null
   title: string
@@ -65,7 +67,7 @@ export interface FreeLibraryTransfers {
 export interface FreeLibraryState {
   has_key: boolean
   key_user: string | null
-  source: { kind: 'url' | 'file'; url: string; file: string | null; auto_new: boolean; checked: number | null; error: string | null }
+  source: { kind: 'url' | 'file'; url: string; file: string | null; auto_new: boolean; every: number; checked: number | null; error: string | null }
   catalog: { name: string | null; version: string; voices: number; texts: number; covers?: number } | null
   pending: { version: string; fresh: number; take: number; changed: number; gone: number } | null
   path: string

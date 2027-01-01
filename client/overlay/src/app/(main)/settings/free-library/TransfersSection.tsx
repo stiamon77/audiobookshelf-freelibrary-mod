@@ -1,6 +1,6 @@
 'use client'
 
-import { cancelDownload } from '@/components/free-library/api'
+import { cancelDownload, textCommand } from '@/components/free-library/api'
 import Btn from '@/components/ui/Btn'
 import TextInput from '@/components/ui/TextInput'
 import ToggleSwitch from '@/components/ui/ToggleSwitch'
@@ -55,10 +55,7 @@ export default function TransfersSection({ run, busy, formatSize, formatTime, er
   if (!data || !form) return null
   const { total } = data
 
-  const stop = (item: string) =>
-    cancelDownload([item])
-      .then(refresh)
-      .catch(() => {})
+  const stop = (item: string, text: boolean) => (text ? textCommand(item, 'cancel', '') : cancelDownload([item])).then(refresh).catch(() => {})
 
   const save = async () => {
     const { proxy_password, ...rest } = form
