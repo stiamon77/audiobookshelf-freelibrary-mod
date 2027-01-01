@@ -714,6 +714,26 @@ export default function FreeLibraryClient() {
           onChange={(texts) => setDownload({ ...download, texts })}
         />
         <SwitchRow
+          label={t('FreeLibraryNight')}
+          help={t('FreeLibraryNightHelp')}
+          value={download.night}
+          onChange={(night) => setDownload({ ...download, night })}
+        />
+        {download.night && (
+          <div className="flex flex-wrap items-end gap-3 ps-11">
+            <TextInput
+              label={t('FreeLibraryNightHour')}
+              type="number"
+              min={0}
+              max={23}
+              value={Number.isNaN(download.night_hour) ? '' : download.night_hour}
+              onChange={(hour) => setDownload({ ...download, night_hour: String(hour).trim() === '' ? NaN : Math.round(Number(hour)) })}
+              wrapperClassName="max-w-32"
+            />
+            <span className="text-foreground-muted py-2">{t('FreeLibraryNightClock', { time: state.clock })}</span>
+          </div>
+        )}
+        <SwitchRow
           label={t('FreeLibrarySpace')}
           help={t('FreeLibrarySpaceHelp')}
           value={download.space}
@@ -737,7 +757,10 @@ export default function FreeLibraryClient() {
         <Next
           label={state.library_id ? t('ButtonSave') : undefined}
           busy={busy}
-          problems={download.space && !(download.min_free_gb >= 1) ? [t('FreeLibraryNeedSpace')] : []}
+          problems={[
+            download.space && !(download.min_free_gb >= 1) && t('FreeLibraryNeedSpace'),
+            download.night && !(download.night_hour >= 0 && download.night_hour <= 23) && t('FreeLibraryNeedHour')
+          ].filter((problem) => typeof problem === 'string')}
           onClick={() => goOn(6, () => send('download', download))}
         />
       </>

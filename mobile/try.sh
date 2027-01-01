@@ -45,6 +45,41 @@ adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime: |ERR_|Uncaught" | head 
 adb shell pidof "$id" || fail 'The app has stopped'
 see 'Free Library' first
 ! grep -q 'permissioncontroller' ui.xml || fail 'Android asks something first'
+
+# ---------- in the morning: what has come at night ----------
+cat > news.py <<'P'
+import http.server, json
+books, told = [dict(id='b1', title='First book', author='Ann Author'), dict(id='b2', title='Second book', author='Ann Author')], []
+class H(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        asked = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        told.extend(asked['told'])
+        good = self.headers['Authorization'] == 'Bearer 0123456789abcdef'
+        body = json.dumps(dict(ok=good, data=dict(playlist='p1', books=[b for b in books if b['id'] not in told]))).encode()
+        open('told.txt', 'w').write(' '.join(told))
+        self.send_response(200 if good else 403)
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+http.server.HTTPServer(('', 8124), H).serve_forever()
+P
+python3 news.py 2> news.log & news=$!
+adb root; sleep 3; adb wait-for-device
+adb shell am force-stop "$id"
+echo '<?xml version="1.0" encoding="utf-8" standalone="yes" ?><map><string name="url">http://10.0.2.2:8124/news</string><string name="key">0123456789abcdef</string></map>' > wishes.xml
+adb push wishes.xml /data/local/tmp/wishes.xml
+owner=$(adb shell stat -c %u:%g "/data/data/$id" | tr -d '\r')
+adb shell "mkdir -p /data/data/$id/shared_prefs; cp /data/local/tmp/wishes.xml /data/data/$id/shared_prefs/free_library_wishes.xml; chown -R $owner /data/data/$id/shared_prefs; restorecon -R /data/data/$id/shared_prefs"
+start; sleep 12
+adb shell input keyevent HOME; sleep 2
+job 7312; sleep 8
+adb shell dumpsys notification --noredact > notes.txt
+grep -q '2 books came at night' notes.txt && grep -q 'First book, Second book' notes.txt || { cat news.log; adb logcat -d | grep FreeLibraryWishes; fail 'Nobody tells about the books of the night'; }
+[ "$(cat told.txt)" = 'b1 b2' ] || fail 'The module does not know that the phone has told about them'
+adb shell dumpsys jobscheduler "$id" | grep -q '/7312' || fail 'Nothing looks for news the next morning'
+kill $news
+adb unroot || true; sleep 3; adb wait-for-device
+echo 'OK: in the morning it tells about the books of the night'
 adb uninstall "$id"
 
 # ---------- updates: a small GitHub of our own ----------

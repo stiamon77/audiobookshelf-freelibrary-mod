@@ -91,7 +91,7 @@ class Personal:
             state=state, place=waiting.index(i) + 1 if state == 'queued' else 0,
             current=self.now(now) if state == 'loading' else None, error=row['error'] if state == 'stub' and (row['error'] != 'low_space' or self.low_space) else None,
             size=round((self.st.q('select sum(size) s from files where item=?', i)[0]['s'] if state == 'audio' else 0) or self.whole.size(e)),
-            text=self.text_info(me, i, e),
+            text=self.text_info(me, i, e), wish=i in self.wished(me), wish_at=self.wish_next(),
             can_cancel=state in ('loading', 'queued') and self.may_cancel(me, row['asked_by']), can_download=state not in ('own', 'text') and self.may_download(me), can_remove=state not in ('own', 'text') and self.may_remove(me),
             community=dict(rating=round(rated[0], 1), votes=rated[1]) if (rated := x['ratings'] and x['community'] and self.whole.rating(e)) else None,
             book=mark('book', b['id']) if x['ratings'] and x['own'] else None, voice=mark('voice', i) if x['ratings'] and x['own'] and state != 'text' else None,
@@ -179,13 +179,13 @@ class Personal:
         for r in self.st.q('select id,abs_id from cards where abs_id is not null'):
             if (e := self.whole and self.whole.editions.get(r['id'])) and r['id'] not in hidden and (seen is None or r['abs_id'] in seen):
                 voices[e['book']['id']] = voices.get(e['book']['id'], 0) + (e.get('kind') != 'text')
-        rows = self.known(me, x['items'])
+        rows, wished = self.known(me, x['items']), self.wished(me)
         disk = {r['item']: r['s'] for r in self.st.q(f"select item,sum(size) s from files where item in ({','.join(str(i) for i, _, state in rows if state == 'audio') or 'null'}) group by item")}
         texts = {r['item'] for r in self.st.q("select item from texts where state='here'")}
         for i, abs_id, state in rows:
             e, marks = self.whole.editions[i], marks_of(i)
             out[abs_id] = dict(book=e['book']['id'], voices=voices.get(e['book']['id'], 1), main=main(i), rating=[round(x, 1) if x else None for x in marks], audio=None if state in ('own', 'text') else state == 'audio', sound=self.sound_of(e, state), text=('here' if i in texts else 'away') if e.get('text') and (i in texts or self.text_of(i)) else 'here' if e.get('own_text') else None, size=round(disk.get(i) or self.whole.size(e)),
-                               narrators=[self.whole.readers[n] for n in e['reader_ids'][:5]], genres=self.genres_of(e['book'], tr))
+                               narrators=[self.whole.readers[n] for n in e['reader_ids'][:5]], genres=self.genres_of(e['book'], tr), wish=i in wished)
         return out
 
     @staticmethod
@@ -895,7 +895,7 @@ class Personal:
         """Give every listener exactly the hidden tags of his own list; other restrictions stay as they were."""
         ours = {x['tag'] for x in self.st.get('stop_tags').values()}
         owners = self.stop_owners()
-        left = [r['u'] for r in self.st.q('select owner u from stops union select user from ratings union select owner from mains') if r['u'] != ALL]
+        left = [r['u'] for r in self.st.q('select owner u from stops union select user from ratings union select owner from mains union select user from wishes') if r['u'] != ALL]
         if not ours and not owners and not left:
             return
         users, blocked = self.api('GET', '/api/users', main=True)['users'], set()
@@ -923,6 +923,8 @@ class Personal:
             if u not in ids:  # the user was deleted
                 self.st.q('delete from stops where owner=?', u)
                 self.st.q('delete from ratings where user=?', u)
+                self.st.q('delete from wishes where user=?', u)
+                self.st.q('delete from wish_items where user=?', u)
                 self.st.q('delete from mains where owner=?', u)
 
     def apply_texts(self, books):

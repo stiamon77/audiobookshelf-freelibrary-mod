@@ -121,5 +121,18 @@
   "FreeLibraryFresh_author": "New by the author",
   "FreeLibraryFresh_voice": "New recording",
   "FreeLibraryFresh_narrator": "Narrator you like",
-  "FreeLibraryFresh_like": "New"
+  "FreeLibraryFresh_like": "New",
+  "FreeLibraryWish": "Want to listen",
+  "FreeLibraryWished": "On the list",
+  "FreeLibraryWishRemove": "Remove from “Want to listen”",
+  "FreeLibraryAtNight": "at night",
+  "FreeLibraryWishPlan": "Downloading at {0}",
+  "FreeLibraryWishNoNight": "Downloads at night are off",
+  "FreeLibraryWishGoing": "The books are being downloaded",
+  "FreeLibraryWishAllHere": "All the books are here",
+  "FreeLibraryWishCount": "Books: {0}, {1}",
+  "FreeLibraryWishNow": "Download now",
+  "FreeLibraryWishReady": "ready",
+  "FreeLibraryWishFailed": "not downloaded",
+  "FreeLibraryWishNoRoom": "no room"
 }

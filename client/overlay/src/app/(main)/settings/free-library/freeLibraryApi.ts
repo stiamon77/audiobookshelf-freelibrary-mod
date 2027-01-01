@@ -76,7 +76,9 @@ export interface FreeLibraryState {
   library: { name: string; icon: string; square: boolean; hide_single: boolean; later_only: boolean; percent: number }
   library_id: string | null
   library_missing: boolean
-  download: { all: boolean; fresh: boolean; listen: boolean; space: boolean; min_free_gb: number; texts: boolean }
+  download: { all: boolean; fresh: boolean; listen: boolean; space: boolean; min_free_gb: number; texts: boolean; night: boolean; night_hour: number }
+  /** the time on the server: "12:30" */
+  clock: string
   /** a book with several recordings stands on the shelves once */
   one_card: boolean
   /** a series that is part of another one stands inside it */

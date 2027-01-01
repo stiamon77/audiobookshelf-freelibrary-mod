@@ -1,4 +1,4 @@
-**New:** books on the shelf “You may like” say why they are there: like a book you loved, by the same author, of the same genre, or highly rated. Needs the module 0.16.0; with an older one the shelf looks as before.
+**New:** “Want to listen” on the page of a book puts it on a playlist, and at night the server downloads the books of the list. In the morning the phone tells what has come. A finished book leaves the list by itself. Needs the module 0.17.0; with an older one there is no such button.
 
 ## About the app
 
@@ -8,7 +8,7 @@ Install: download the `.apk` on the phone and open it. Android asks once for the
 
 ---
 
-**Новое:** на полке «Вам может понравиться» у каждой книги написана причина: похожа на любимую, того же автора, того же жанра или с высокой оценкой. Нужен модуль 0.16.0, со старым полка выглядит по-прежнему.
+**Новое:** «Хочу послушать» на странице книги кладёт её в плейлист, и ночью сервер загружает книги из него. Утром телефон скажет, что загрузилось. Дослушанная книга сама уходит из списка. Нужен модуль 0.17.0, со старым такой кнопки нет.
 
 ## О приложении
 

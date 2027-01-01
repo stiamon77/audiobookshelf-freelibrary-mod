@@ -53,6 +53,7 @@ change('pages/item/_id/index.vue',
        ('            <ui-btn v-if="showPlay" color="success"', '            <ui-btn v-if="showPlay && !fl" color="success"'),
        ('            <ui-btn v-if="showRead" color="info"', '            <ui-btn v-if="showRead && !fl" color="info"'),
        ('            <ui-btn color="primary" ' + BUTTON + ' @click="moreButtonPress">',
+        '            <free-library-wish-button v-if="fl && fl.wish !== undefined && fl.state !== \'text\'" :wished="fl.wish" :busy="flBusy" @press="flWishPress" />\n'
         '            <ui-btn v-if="fl && flLibrary && flLibrary.stops" color="primary" ' + BUTTON + ' :aria-label="$strings.FreeLibraryAddToStopList" @click="showStops = true">\n'
         '              <span class="material-symbols text-2xl" aria-hidden="true">visibility_off</span>\n            </ui-btn>\n'
         '            <ui-btn color="primary" ' + BUTTON + ' @click="moreButtonPress">'),
@@ -77,6 +78,12 @@ change('pages/item/_id/index.vue',
        ('  mixins: [cellularPermissionHelpers],', '  mixins: [cellularPermissionHelpers, freeLibraryItem],'),
        ("      return this.mediaMetadata.description || ''", "      return this.fl ? this.$freeLibrary.withoutRatings(this.mediaMetadata.description) : this.mediaMetadata.description || ''"),
        ('      if (this.isPodcast || this.hasLocal) return false\n', '      if (this.isPodcast || this.hasLocal || this.flNothingToSave) return false\n'))
+
+# ---------- the playlist "Want to listen" ----------
+change('pages/playlist/_id.vue',
+       ('        <div class="my-8 max-w-2xl px-3">\n', '        <free-library-wish-panel :playlist-id="playlist.id" :library-id="playlist.libraryId" :items="playlistItems" />\n\n        <div :class="description ? \'my-8\' : \'my-4\'" class="max-w-2xl px-3">\n'))
+change('components/tables/playlist/ItemTableRow.vue',
+       ('<p class="text-xxs text-fg-muted">{{ itemDuration }}</p>', '<p class="text-xxs text-fg-muted">{{ itemDuration }}<free-library-wish-state v-if="!episodeId" :item-id="libraryItem.id" /></p>'))
 
 # ---------- the reader ----------
 # after a turn of the page Chromium may leave the frame unpainted, and the page looks empty; a layer of its own is always painted
@@ -163,6 +170,11 @@ change('android/app/src/main/AndroidManifest.xml',
 '''),
        ('        <provider\n', '''        <service
             android:name=".plugins.FreeLibraryUpdateJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <service
+            android:name=".plugins.FreeLibraryWishJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 

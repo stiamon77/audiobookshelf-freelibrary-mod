@@ -36,6 +36,7 @@ from covers import COVER_TABLES, Covers  # noqa: E402
 from own import OWN_TABLES, Own  # noqa: E402
 from personal import TABLES, WORKER, Personal  # noqa: E402
 from recs import NEWS_TABLE, Recs  # noqa: E402
+from wishes import WISH_TABLES, Wishes  # noqa: E402
 from stub import voices, write_stub  # noqa: E402
 from texts import TEXT_TABLES, Texts  # noqa: E402
 
@@ -155,7 +156,8 @@ DEFAULTS = {
     'path': '',
     'library': {'name': '', 'icon': 'headphones', 'square': True, 'hide_single': False, 'later_only': False, 'percent': 95},
     'library_id': None, 'sel': None, 'placed': False,  # placed: it has been put first in the list, once; after that people arrange it as they like
-    'download': {'all': False, 'fresh': False, 'listen': True, 'space': True, 'min_free_gb': 20, 'texts': False},
+    'download': {'all': False, 'fresh': False, 'listen': True, 'space': True, 'min_free_gb': 20, 'texts': False, 'night': True, 'night_hour': 4},
+    'wish_ran': None,  # the day of the last night the lists were sent for
     'p2p': {'port': 0, 'up_mb': 0, 'down_mb': 0, 'dht': False, 'interface': '', 'proxy_host': '', 'proxy_port': 1080, 'proxy_user': '', 'proxy_password': '', 'at_once': 50},
     'extras': {'ratings': True, 'community': True, 'own': True, 'stops': True, 'stops_own': True, 'stops_common': True, 'recs': True},  # stops: at least one of the two
     'one_card': True,  # a book with several recordings stands on the shelves once
@@ -183,7 +185,7 @@ class State:
               asked integer, evicted integer not null default 0, gone integer not null default 0, error text, error_at integer, got_at integer, meta text,
               uploaded integer not null default 0, stop text not null default '[]', asked_by text);
             create table if not exists files (item integer, n integer, name text, title text, sec real, size integer, primary key (item, n));
-        ''' + TABLES + OWN_TABLES + TEXT_TABLES + COVER_TABLES + NEWS_TABLE + 'create table if not exists links (hash text primary key, uploaded integer not null default 0);')
+        ''' + TABLES + OWN_TABLES + TEXT_TABLES + COVER_TABLES + NEWS_TABLE + WISH_TABLES + 'create table if not exists links (hash text primary key, uploaded integer not null default 0);')
         have = {r['name'] for r in self.q('pragma table_info(items)')}
         for name, kind in {'meta': 'text', 'uploaded': 'integer not null default 0', 'stop': "text not null default '[]'", 'asked_by': 'text'}.items():  # made by an earlier version
             if name not in have:
@@ -209,7 +211,7 @@ class State:
 
 
 # ---------- the module ----------
-class Module(Personal, Own, Texts, Covers, Addons, Recs):
+class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes):
     Fail, UA = Fail, UA
 
     @property
@@ -1831,6 +1833,7 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs):
                     self.library_first()
                     self.watch_own()
                     self.watch_files()
+                    self.wish_night()
                     if dl['space'] and self.free() < self.floor():
                         self.make_room(self.floor())
                     if (voice := self.stub_voice()) != self.st.get('stub_voice'):
@@ -1901,7 +1904,7 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs):
             pending=dict(version=p['version'], fresh=len(p['fresh']), take=len(p['take']), changed=len(p['changed']), gone=len(p['gone'])) if p else None,
             path=s.get('path'), library=dict(lib, name=lib['name'] or self.tr()['library_name']), library_id=s.get('library_id'), library_missing=self.library_missing,
             download=s.get('download'), extras=s.get('extras'), one_card=s.get('one_card'), nested_series=s.get('nested_series'), done=s.get('done'),
-            counts={k: v or 0 for k, v in c.items()}, texts=self.texts_count(), loading=len(self.loading), supported=self.supported(), disk=disk, low_space=self.low_space, job=self.job, module=self.update_state())
+            clock=time.strftime('%H:%M'), counts={k: v or 0 for k, v in c.items()}, texts=self.texts_count(), loading=len(self.loading), supported=self.supported(), disk=disk, low_space=self.low_space, job=self.job, module=self.update_state())
 
     def choice(self, lang):
         if not self.cat:
@@ -1958,7 +1961,8 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs):
         elif name == 'build':
             self.put('build', self.build)
         elif name == 'download':
-            dl = dict(texts=bool(x.get('texts', s.get('download')['texts'])), all=bool(x['all']), space=bool(x['space']), min_free_gb=max(1, int(x['min_free_gb'])))
+            dl = dict(texts=bool(x.get('texts', s.get('download')['texts'])), all=bool(x['all']), space=bool(x['space']), min_free_gb=max(1, int(x['min_free_gb'])),
+                      night=bool(x.get('night', s.get('download')['night'])), night_hour=min(23, max(0, int(x.get('night_hour', s.get('download')['night_hour'])))))
             dl['fresh'] = dl['all'] and bool(x['fresh'])
             dl['listen'] = not dl['fresh'] and bool(x['listen'])
             if dl['all'] and not s.get('download')['all']:
@@ -2075,13 +2079,17 @@ def handler(mod):
             if not me:
                 return
             if url.path == '/my/item':
+                mod.wish_tend(me, self.token)
                 self.run(lambda: mod.about(me, q.get('id'), q.get('lang')))
             elif url.path == '/my/voices':
                 self.run(lambda: mod.voices(me, q.get('item')))
             elif url.path == '/my/authors':
                 self.run(lambda: mod.authors(me))
             elif url.path == '/my/active':
+                mod.wish_tend(me, self.token)
                 self.run(lambda: mod.active(me))
+            elif url.path == '/my/wishes':
+                self.run(lambda: mod.wish_page(me, self.token))
             elif url.path == '/my/version':
                 self.run(lambda: mod.version_note(me))
             elif url.path == '/my/stops':
@@ -2101,6 +2109,9 @@ def handler(mod):
 
         def do_POST(self):
             n = self.headers.get('Content-Length')
+            if self.path == '/my/news' and n and int(n) < 1 << 16:  # with the key of a phone, not with that of a person
+                news = mod.wish_news(self.headers.get('Authorization', '')[7:], json.loads(self.rfile.read(int(n)) or b'{}'))
+                return self.reply(200, {'ok': True, 'data': news}) if news else self.reply(403, {'ok': False, 'error': 'forbidden', 'params': {}})
             me = self.visitor(admin=not self.path.startswith('/my/'))
             if not me:
                 self.close_connection = True
@@ -2113,7 +2124,7 @@ def handler(mod):
                 self.close_connection = True
                 return self.reply(413, {'error': 'too_big'})
             raw = self.rfile.read(int(n))
-            mine = {'/my/rate': mod.rate, '/my/stop': mod.stop, '/my/download': mod.want, '/my/cancel': mod.cancel, '/my/text': mod.text_command, '/my/cards': lambda me, x: mod.cards(me, x, token), '/my/remove': mod.remove_files, '/my/hide': mod.hide,
+            mine = {'/my/rate': mod.rate, '/my/stop': mod.stop, '/my/download': mod.want, '/my/cancel': mod.cancel, '/my/text': mod.text_command, '/my/cards': lambda me, x: mod.cards(me, x, token), '/my/wish': lambda me, x: mod.wish(me, x, token), '/my/remove': mod.remove_files, '/my/hide': mod.hide,
                     '/my/main': mod.main, '/my/uploaded': mod.uploaded, '/my/page': lambda me, x: mod.page(me, x, token), '/my/series': lambda me, x: mod.series_page(me, x, token), '/my/similar': lambda me, x: mod.similar(me, x, token)}.get(self.path)
             token = self.token
             self.run(lambda: mine(me, json.loads(raw or b'{}')) if mine else mod.command(self.path.strip('/'), json.loads(raw or b'{}'), token))

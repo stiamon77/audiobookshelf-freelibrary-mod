@@ -429,12 +429,14 @@ class FreeLibraryUpdater : Plugin() {
     }
     look(activity.intent)
     FreeLibraryUpdates.schedule(context)
+    FreeLibraryWishes.keep(context)
   }
 
   /** Was the app opened from the notification about a new version? */
   private fun look(intent: Intent?) {
     val what = intent?.getStringExtra(FreeLibraryUpdates.OPEN) ?: return
     intent.removeExtra(FreeLibraryUpdates.OPEN)
+    if (what.startsWith("wish:")) FreeLibraryWishes.opened(context)
     if (hasListeners("open")) notifyListeners("open", JSObject().put("what", what)) else open = what
   }
 
@@ -496,6 +498,13 @@ class FreeLibraryUpdater : Plugin() {
     FreeLibraryUpdates.store(context).edit().putBoolean("auto", call.getBoolean("on", true) == true).apply()
     FreeLibraryUpdates.schedule(context)
     call.resolve(FreeLibraryUpdates.status(context))
+  }
+
+  /** Where the morning news of the list "Want to listen" are; an empty key: nowhere any more */
+  @PluginMethod
+  fun watchWishes(call: PluginCall) {
+    FreeLibraryWishes.watch(context, call.getString("url").orEmpty(), call.getString("key").orEmpty())
+    call.resolve()
   }
 
   /** Android's own page "Install unknown apps" for this app */

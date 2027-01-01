@@ -79,12 +79,19 @@ insert(ITEM + 'LibraryItemClient.tsx',
        ('              <div className="mt-6 flex flex-col gap-4">\n                {isBookWithAudio && (\n', '              <FreeLibrarySimilar itemId={libraryItem.id} libraryId={library.id} />\n\n              <div className="mt-6 flex flex-col gap-4">\n                {isBookWithAudio && (\n', 'instead'),
        ('{description && <ExpandableHtml html={description} ', '{withoutRatings(description) && <ExpandableHtml html={withoutRatings(description)} ', 'instead'))
 insert(ITEM + 'LibraryItemActionButtons.tsx',
-       ("'use client'\n\n", "import FreeLibraryItemButtons from '@/components/free-library/FreeLibraryItemButtons'\nimport FreeLibraryMainButtons from '@/components/free-library/FreeLibraryMainButtons'\n"),
+       ("'use client'\n\n", "import FreeLibraryItemButtons from '@/components/free-library/FreeLibraryItemButtons'\nimport FreeLibraryMainButtons from '@/components/free-library/FreeLibraryMainButtons'\nimport { FreeLibraryWishButton } from '@/components/free-library/FreeLibraryWish'\n"),
        ('      <div className="flex flex-wrap items-center justify-start gap-1 pt-4">\n', '        <FreeLibraryMainButtons libraryItem={libraryItem} canPlay={showPlayButton} isPlaying={isItemPlaying} onPlay={onPlay} onRead={handleReadEBook}>\n'),
-       ('        {showQueueBtn && (\n', '        </FreeLibraryMainButtons>\n\n        {showQueueBtn && (\n', 'instead'),
+       ('        {showQueueBtn && (\n', '        </FreeLibraryMainButtons>\n\n        <FreeLibraryWishButton itemId={libraryItem.id} />\n        {showQueueBtn && (\n', 'instead'),
        ('            menuWidth={148}\n', '            autoWidth\n'),
        ("        action: item.func ?? '',\n", '        ...(item.own && { own: true }),\n'),
        ('            className="bg-primary mx-0.5 h-9 w-9 border border-gray-600"\n          />\n        )}\n', "\n        <FreeLibraryItemButtons itemId={libraryItem.id} libraryId={libraryItem.libraryId} title={libraryItem.media.metadata.title ?? ''} />\n"))
+insert('app/(main)/library/[library]/playlist/[playlist]/PlaylistClient.tsx',
+       ("import PlaylistEditModal from '@/components/modals/PlaylistEditModal'\n", "import { FreeLibraryWishPanel } from '@/components/free-library/FreeLibraryWish'\n"),
+       ('          {playlist.description && <p className="text-foreground-muted px-2">{playlist.description}</p>}\n',
+        '          <FreeLibraryWishPanel playlistId={playlist.id} libraryId={playlist.libraryId} items={orderedItems} />\n'))
+insert('components/widgets/compilation/CompilationItemListRow.tsx',
+       ("import PreviewCover from '@/components/covers/PreviewCover'\n", "import { FreeLibraryWishState } from '@/components/free-library/FreeLibraryWish'\n"),
+       ('px-1e truncate text-[0.75em] md:text-[0.875em]">{itemDuration}</p>}\n', '              {!episode && <div className="px-1e"><FreeLibraryWishState itemId={libraryItem.id} /></div>}\n'))
 insert(ITEM + 'LibraryItemDetails.tsx',
        ("'use client'\n\n", "import FreeLibraryOtherVoices from '@/components/free-library/FreeLibraryOtherVoices'\n"),
        ('value={bookMetadata.narrators} filterKey="narrators" libraryId={libraryItem.libraryId} />\n', 'value={bookMetadata.narrators} filterKey="narrators" libraryId={libraryItem.libraryId} after={<FreeLibraryMainMark itemId={libraryItem.id} libraryId={libraryItem.libraryId} />} />\n', 'instead'),
@@ -165,8 +172,8 @@ insert('components/widgets/media-card/MediaCardMoreMenu.tsx',
        ('  func?: string\n', '  /** FreeLibrary: an item of the module */\n  own?: boolean\n'),
        ("    action: item.func ?? '',\n", '    own: item.own,\n'))
 insert('components/widgets/media-card/MediaCardDetailView.tsx',
-       ("'use client'\n\n", "import FreeLibraryCardRatings from '@/components/free-library/FreeLibraryCardRatings'\nimport FreeLibraryWhy from '@/components/free-library/FreeLibraryWhy'\n"),
-       ("          {displayLineTwo || '\\u00A0'}\n        </p>\n      )}\n", '      {!isSkeleton && <FreeLibraryWhy libraryItem={libraryItem} />}\n'),
+       ("'use client'\n\n", "import FreeLibraryCardRatings from '@/components/free-library/FreeLibraryCardRatings'\nimport FreeLibraryWhy from '@/components/free-library/FreeLibraryWhy'\nimport { FreeLibraryWishState } from '@/components/free-library/FreeLibraryWish'\n"),
+       ("          {displayLineTwo || '\\u00A0'}\n        </p>\n      )}\n", '      {!isSkeleton && <FreeLibraryWhy libraryItem={libraryItem} />}\n      {!isSkeleton && <FreeLibraryWishState itemId={libraryItem.id} />}\n'),
        ('className="relative inset-s-0 z-50 mt-2 mb-2 w-full">\n',
         "      {libraryItem.mediaType === 'book' && <FreeLibraryCardRatings itemId={libraryItem.id} series={libraryItem.collapsedSeries?.libraryItemIds} isSkeleton={isSkeleton} />}\n"))
 insert('components/widgets/media-card/AuthorCard.tsx',

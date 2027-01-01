@@ -173,7 +173,7 @@ def settled():
 settled()
 text = call('GET', f'/api/items/{item}', token=token)['media']['metadata']['description']
 ok('the average is in the description', '8.0' in text or '8,0' in text, text)
-ok('icons and ratings for the cards', page('my/cards', {'items': [item, 'none']}) == {item: {'book': 1, 'voices': 1, 'main': [False, False], 'rating': [None, 8.0, None], 'audio': False, 'sound': 'away', 'text': 'away', 'size': info['size'], 'narrators': [], 'genres': [[2, 'Short tales'], [1, 'Tales']]}}, page('my/cards', {'items': [item]}))
+ok('icons and ratings for the cards', page('my/cards', {'items': [item, 'none']}) == {item: {'book': 1, 'voices': 1, 'main': [False, False], 'rating': [None, 8.0, None], 'audio': False, 'sound': 'away', 'text': 'away', 'size': info['size'], 'narrators': [], 'genres': [[2, 'Short tales'], [1, 'Tales']], 'wish': False}}, page('my/cards', {'items': [item]}))
 
 
 # this check is the other server: it shares what ci/make_catalog.py has made. The module is told its address, see release.yml

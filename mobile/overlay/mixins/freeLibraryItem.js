@@ -49,7 +49,7 @@ export default {
       const tile = { icon: 'play_arrow', title: $strings.FreeLibraryListen, details: '', progress: 0, loading: -1, busy: false, disabled: false }
       const length = this.$elapsedPretty(this.duration)
       if (this.flStub && !this.hasLocal) {
-        if (fl.state === 'stub') return { ...tile, icon: 'cloud_download', details: `${$strings.FreeLibraryToLoad} · ${$freeLibrary.size(fl.size)}`, disabled: this.flBusy || !fl.can_download }
+        if (fl.state === 'stub') return { ...tile, icon: 'cloud_download', details: `${fl.wish && fl.wish_at ? $strings.FreeLibraryAtNight : $strings.FreeLibraryToLoad} · ${$freeLibrary.size(fl.size)}`, disabled: this.flBusy || !fl.can_download }
         const { done, total } = fl.current || {}
         const percent = total ? Math.min(99, Math.floor((100 * done) / total)) : 0
         const wait = fl.state === 'queued' || !total
@@ -170,6 +170,10 @@ export default {
       } finally {
         this.flBusy = false
       }
+    },
+    async flWishPress() {
+      await this.flRun(() => this.$freeLibrary.setWish(this.serverLibraryItemId, !this.fl.wish))
+      this.flRefresh()
     },
     flListenPress() {
       if (!this.flStub || this.hasLocal) return this.playClick()

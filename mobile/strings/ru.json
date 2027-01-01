@@ -121,5 +121,18 @@
   "FreeLibraryFresh_author": "Новая книга автора",
   "FreeLibraryFresh_voice": "Новая озвучка",
   "FreeLibraryFresh_narrator": "Читает любимый чтец",
-  "FreeLibraryFresh_like": "Новинка"
+  "FreeLibraryFresh_like": "Новинка",
+  "FreeLibraryWish": "Хочу послушать",
+  "FreeLibraryWished": "В списке",
+  "FreeLibraryWishRemove": "Убрать из «Хочу послушать»",
+  "FreeLibraryAtNight": "ночью",
+  "FreeLibraryWishPlan": "Загрузятся в {0}",
+  "FreeLibraryWishNoNight": "Ночная загрузка выключена",
+  "FreeLibraryWishGoing": "Книги загружаются",
+  "FreeLibraryWishAllHere": "Все книги загружены",
+  "FreeLibraryWishCount": "Книг: {0}, {1}",
+  "FreeLibraryWishNow": "Загрузить сейчас",
+  "FreeLibraryWishReady": "готова",
+  "FreeLibraryWishFailed": "не загрузилась",
+  "FreeLibraryWishNoRoom": "нет места"
 }

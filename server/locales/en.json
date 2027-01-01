@@ -1,6 +1,7 @@
 {
   "provider": "google",
   "library_name": "Free Library",
+  "wish_list": "Want to listen",
   "key_name": "Free Library",
   "rating": "Rating: {rating} of 10 (community, votes: {votes}).",
   "rating_tag": "Rating {n}+",

@@ -48,6 +48,28 @@ export interface ItemInfo {
   hide: StopEntry[]
   /** from the outermost series to the one the book stands in, and its number there */
   series: { names: string[]; num: number | null }[]
+  /** on the list "Want to listen"; modules before 0.17 do not know it */
+  wish?: boolean
+  /** when the next night of downloads begins, seconds since 1970 */
+  wish_at?: number | null
+}
+
+export interface WishedBook {
+  state: ItemInfo['state']
+  size: number
+  percent: number | null
+  error: string | null
+}
+
+/** The playlist "Want to listen" */
+export interface Wishes {
+  playlist: string | null
+  next: number | null
+  items: Record<string, WishedBook>
+  /** how many of them are not on the server, and their size */
+  left: number
+  size: number
+  can_download: boolean
 }
 
 /** A series with the ones inside it. `items` are the books that stand in it directly. */
@@ -101,6 +123,7 @@ export interface CardInfo {
   narrators: string[]
   /** id and name, the narrower ones first */
   genres: [number, string][]
+  wish?: boolean
 }
 
 /** On the shelves the module has picked: why the book is here */
@@ -188,6 +211,8 @@ export const searchStops = (q: string, lang: string) => request<StopEntry[]>(`my
 export const rate = (item: string, kind: 'book' | 'voice', value: number, lang: string) => send<ItemInfo | null>('my/rate', { item, kind, value, lang })
 export const download = (items: string[]) => send<FilesResult>('my/download', { items })
 export const textCommand = (item: string, command: 'load' | 'cancel' | 'remove', lang: string) => send<ItemInfo | null>('my/text', { item, do: command, lang })
+export const getWishes = () => request<Wishes>('my/wishes')
+export const setWish = (items: string[], on: boolean, lang: string) => send<Wishes>('my/wish', { items, on, lang })
 export const cancelDownload = (items: string[]) => send<FilesResult>('my/cancel', { items })
 export const removeFiles = (items: string[]) => send<FilesResult>('my/remove', { items })
 export type MainChange = { mine?: boolean; common?: boolean }

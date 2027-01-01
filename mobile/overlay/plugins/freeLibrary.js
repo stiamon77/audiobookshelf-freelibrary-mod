@@ -7,6 +7,23 @@ const AWAY = ['stub', 'queued', 'loading']
 /** Lists that the module gives better: a book stands there once, series stand inside series, ratings can sort. */
 const LISTS = /^\/api\/libraries\/([\w-]+)\/(items|series|authors|personalized|search)\b/
 
+/**
+ * Opens a page. At the start of the app its own way to the shelves may come after ours and win, on a slow phone much later:
+ * the page is opened again until it is over, unless the person has already touched the screen.
+ */
+async function settle(router, path, seconds) {
+  let touched = false
+  const touch = () => (touched = true)
+  document.addEventListener('pointerdown', touch, { once: true, capture: true })
+  window.addEventListener('popstate', touch, { once: true }) // the "back" of the phone
+  for (let i = 0; i < 2 * seconds && !touched; i++) {
+    if (router.currentRoute.path !== path) router.push(path).catch(() => {})
+    await new Promise((resolve) => setTimeout(resolve, 500))
+  }
+  document.removeEventListener('pointerdown', touch, { capture: true })
+  window.removeEventListener('popstate', touch)
+}
+
 /** Commands of the Free Library module. They go through the web server of Audiobookshelf with the listener's own token. */
 export default function ({ app, store }) {
   /**
@@ -42,14 +59,24 @@ export default function ({ app, store }) {
   let timer = null
   let turn = 0
   const asked = {}
+  let watched = null
 
   /** What the cards on the screen show. It is watched by them. */
-  const state = Vue.observable({ library: null, cards: {}, loading: {}, nested: false, update: null, updateShown: false, module: null, waiting: null })
+  const state = Vue.observable({ library: null, cards: {}, loading: {}, nested: false, update: null, updateShown: false, module: null, waiting: null, wishes: null })
 
   const forget = () => {
     Object.keys(asked).forEach((id) => delete asked[id])
     authors = { at: 0, found: null }
   }
+
+  /** In the morning Android asks the module itself what has come at night, with a key only for that. */
+  const watchNews = ({ key }) =>
+    key && freeLibrary.updater.watchWishes({ url: `${store.state.user.serverConnectionConfig?.address}/internal-api/free-library/my/news`, key }).catch(() => {}) // not Android
+  store.subscribe(({ type }) => {
+    if (type !== 'user/logout') return
+    watched = null
+    freeLibrary.updater.watchWishes({ url: '', key: '' }).catch(() => {})
+  })
 
   /** While cards are shown: what is being downloaded, and did files come or go? */
   async function look() {
@@ -106,21 +133,16 @@ export default function ({ app, store }) {
     /** Follows the updates of the app; a tap on a notification opens the window or the settings. `router` comes when the app is ready. */
     async watchUpdates(router) {
       const bus = app.$eventBus
-      // at the start of the app its own way to the shelves may come after ours and win, on a slow phone much later: the settings are
-      // opened again until it is over, unless the person has already touched the screen
-      const settings = async () => {
-        let touched = false
-        const touch = () => (touched = true)
-        document.addEventListener('pointerdown', touch, { once: true, capture: true })
-        window.addEventListener('popstate', touch, { once: true }) // the "back" of the phone
-        for (let i = 0; i < 40 && !touched; i++) {
-          if (router.currentRoute.path !== '/settings') router.push('/settings').catch(() => {})
-          await new Promise((resolve) => setTimeout(resolve, 500))
-        }
-        document.removeEventListener('pointerdown', touch, { capture: true })
-        window.removeEventListener('popstate', touch)
+      const settings = () => settle(router, '/settings', 20)
+      /** From the morning notification: "wish:item:…", "wish:play:…" or "wish:playlist:…" */
+      const wish = async (what) => {
+        const [, kind, id] = what.split(':')
+        for (let i = 0; i < 60 && !store.state.user.user; i++) await new Promise((resolve) => setTimeout(resolve, 500)) // the app may be just starting
+        if (!store.state.user.user || !id) return
+        await settle(router, kind === 'playlist' ? `/playlist/${id}` : `/item/${id}`, 6)
+        if (kind === 'play') bus.$emit('play-item', { libraryItemId: id })
       }
-      const open = ({ what }) => (what === 'update' ? bus.$emit('free-library-update-window') : settings())
+      const open = ({ what }) => (what.startsWith('wish:') ? wish(what) : what === 'update' ? bus.$emit('free-library-update-window') : settings())
       const status = await this.updateStatus()
       if (!status) return // not Android
       this.updater.addListener('open', open)
@@ -130,6 +152,7 @@ export default function ({ app, store }) {
       })
       if (status.open === 'settings') await settings()
       state.updateShown = true // the window may come now
+      if (status.open?.startsWith('wish:')) wish(status.open)
       if (status.open === 'update') Vue.nextTick(() => open({ what: 'update' }))
     },
     async updateStatus() {
@@ -185,6 +208,10 @@ export default function ({ app, store }) {
         state.cards = {}
         state.loading = {}
       }
+      if (library?.library_id && watched !== server) {
+        watched = server
+        ask('GET', 'wishes').then(watchNews, () => {}) // older modules know nothing of it
+      }
       kept = { server, at: Date.now(), library: library?.library_id ? library : null }
       state.library = kept.library
       return kept.library
@@ -204,6 +231,17 @@ export default function ({ app, store }) {
       return info
     },
     download: (item) => ask('POST', 'download', { items: [item] }),
+    downloadMany: (items) => ask('POST', 'download', { items }),
+    /** The list "Want to listen", for the page of its playlist */
+    async loadWishes() {
+      const list = await ask('GET', 'wishes').catch(() => null)
+      if (list) state.wishes = list
+    },
+    async setWish(item, on) {
+      const list = await ask('POST', 'wish', { items: [item], on, lang: Vue.prototype.$languageCodes.current })
+      watchNews(list)
+      return list
+    },
     /**
      * Every play button comes through here. A book whose files are not on the server yet has only a stand-in: instead of it
      * the files are asked for, and the book starts when they are there. Resolves to true when it has to wait.

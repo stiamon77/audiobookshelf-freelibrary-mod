@@ -82,7 +82,7 @@ export default function FreeLibraryMainButtons({ libraryItem, canPlay, isPlaying
       return {
         icon: 'cloud_download',
         title: t('FreeLibraryListenShort'),
-        details: `${t('FreeLibraryToLoad')} · ${size(info.size)}`,
+        details: `${t(info.wish && info.wish_at ? 'FreeLibraryAtNight' : 'FreeLibraryToLoad')} · ${size(info.size)}`,
         disabled: busy || !info.can_download,
         onClick: async () => {
           await act(() => load([libraryItem.id]))

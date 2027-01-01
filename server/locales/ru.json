@@ -1,6 +1,7 @@
 {
   "provider": "fantlab",
   "library_name": "Free Library",
+  "wish_list": "Хочу послушать",
   "key_name": "Free Library",
   "rating": "Оценка: {rating} из 10 (сообщество, голосов: {votes}).",
   "rating_tag": "Оценка {n}+",

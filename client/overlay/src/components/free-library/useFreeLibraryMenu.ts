@@ -1,10 +1,13 @@
 import type { ConfirmState } from '@/components/widgets/ConfirmDialog'
 import type { MediaCardMoreMenuItem } from '@/components/widgets/media-card/MediaCardMoreMenu'
+import { useGlobalToast } from '@/contexts/ToastContext'
 import { useTypeSafeTranslations } from '@/hooks/useTypeSafeTranslations'
+import { useLocale } from 'next-intl'
 import { usePathname, useRouter } from 'next/navigation'
 import { useCallback, useMemo } from 'react'
 import { useCanCancel, useDownloadState, useFreeLibrary } from './activity'
-import { useCard } from './cards'
+import { setWish } from './api'
+import { refreshCards, useCard } from './cards'
 import { unpackStops, useStopChoices } from './FreeLibraryStopForm'
 import { useMainVoice } from './mainVoice'
 import { useBookCommands } from './useBookCommands'
@@ -26,6 +29,8 @@ interface UseFreeLibraryMenuProps {
 export function useFreeLibraryMenu({ itemId, libraryId, title, author, items, onAction, setConfirmState }: UseFreeLibraryMenuProps) {
   const t = useTypeSafeTranslations()
   const router = useRouter()
+  const locale = useLocale()
+  const { showToast } = useGlobalToast()
   const pathname = usePathname()
   const library = useFreeLibrary(libraryId)
   const card = useCard(library ? itemId : null)
@@ -58,6 +63,7 @@ export function useFreeLibraryMenu({ itemId, libraryId, title, author, items, on
       })
       own.push({ text: t('FreeLibraryAddToStopList'), subitems: choices.map((choice) => ({ ...choice, func: 'freeLibraryHide' })) })
     }
+    if (card.wish !== undefined && card.sound) own.push({ text: t(card.wish ? 'FreeLibraryWishRemove' : 'FreeLibraryWish'), func: 'freeLibraryWish' })
     if (card.audio === false && !loading && library.can_download) own.push({ text: t('FreeLibraryLoadToServer'), func: 'freeLibraryLoad' })
     if (loading && canCancel) own.push({ text: t('FreeLibraryCancel'), func: 'freeLibraryCancel' })
     if (card.audio && library.can_remove) own.push({ text: t('FreeLibraryRemoveFiles'), func: 'freeLibraryRemove' })
@@ -74,6 +80,11 @@ export function useFreeLibraryMenu({ itemId, libraryId, title, author, items, on
     (action: string, data?: Record<string, string>) => {
       if (action === 'freeLibraryLoad') {
         void load([itemId])
+      } else if (action === 'freeLibraryWish') {
+        setWish([itemId], !card?.wish, locale)
+          .then(() => showToast(t(card?.wish ? 'FreeLibraryWishGone' : 'FreeLibraryWishDone'), { type: 'success' }))
+          .catch(() => showToast(t('FreeLibraryError_internal'), { type: 'error' }))
+          .finally(refreshCards)
       } else if (action === 'freeLibraryCancel') {
         void cancel([itemId])
       } else if (action === 'freeLibraryMainOwn') {
@@ -98,7 +109,7 @@ export function useFreeLibraryMenu({ itemId, libraryId, title, author, items, on
         onAction(action, data)
       }
     },
-    [cancel, card, changeMain, hide, itemId, libraryId, load, onAction, pathname, question, remove, router, setConfirmState, title]
+    [cancel, card, changeMain, hide, itemId, libraryId, load, locale, onAction, pathname, question, remove, router, setConfirmState, showToast, t, title]
   )
   return { moreMenuItems, handleMoreAction }
 }

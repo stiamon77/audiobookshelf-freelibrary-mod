@@ -79,6 +79,14 @@ Open the downloaded file on the phone and allow the installation. Later the app 
 - **Similar books:** a row on the page of every book.
 - Everything is counted on your server from genres, authors, ratings and what you have heard. Nothing is sent anywhere. One switch in the settings turns it off.
 
+### Want to listen
+
+- A button on the page of a book puts it on “Want to listen”, an ordinary playlist. Other apps see it too, and every listener has one of their own.
+- At night, at the hour you choose, the module downloads the books of the list to the server, in their order. The hour and the switch are in the settings, “Downloading files”.
+- The page of the playlist shows what is ready and what comes at night. A button there downloads everything at once.
+- A finished book leaves the list by itself.
+- In the morning the Android app tells what has come.
+
 ### Stop lists
 
 - Hide a book, an author, a narrator or a genre. Every listener has a list of his own, and administrators also have a common one for all listeners.
@@ -186,6 +194,7 @@ The official phone app asks Audiobookshelf directly, so it does not get the new 
 |---|---|---|---|
 | Library, cards, listening, download when you press Play | yes | yes | yes |
 | New, recommended and similar books | yes | yes | not shown |
+| Want to listen | yes | yes, with a message in the morning | an ordinary playlist to play and change |
 | Stop lists | yes | your own; the common one in the browser | hides books; edit in the browser |
 | Ratings | yes | yes | shown in the description |
 | One card for a book | yes | yes; Android Auto shows every recording | every recording has a card |
