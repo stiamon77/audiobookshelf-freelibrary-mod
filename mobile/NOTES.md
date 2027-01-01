@@ -1,4 +1,4 @@
-**New:** “Want to listen” on the page of a book puts it on a playlist, and at night the server downloads the books of the list. In the morning the phone tells what has come. A finished book leaves the list by itself. Needs the module 0.17.0; with an older one there is no such button.
+**Fixed:** a small book that came at once did not start by itself after “Listen”. A tap on a notification closes an open window and works only once. If a big book is still on its way in the morning, the phone asks again an hour later.
 
 ## About the app
 
@@ -8,7 +8,7 @@ Install: download the `.apk` on the phone and open it. Android asks once for the
 
 ---
 
-**Новое:** «Хочу послушать» на странице книги кладёт её в плейлист, и ночью сервер загружает книги из него. Утром телефон скажет, что загрузилось. Дослушанная книга сама уходит из списка. Нужен модуль 0.17.0, со старым такой кнопки нет.
+**Исправлено:** маленькая книга, загрузившаяся сразу, не запускалась сама после «Слушать». Нажатие на уведомление закрывает открытое окно и срабатывает один раз. Если утром большая книга ещё загружается, телефон спросит снова через час.
 
 ## О приложении
 

@@ -205,9 +205,11 @@ export default {
     },
     async flDownload() {
       await this.$hapticsImpact()
-      const id = this.serverLibraryItemId
-      if (await this.flRun(() => this.$freeLibrary.download(id))) this.$freeLibrary.holdPlay({ libraryItemId: id, serverLibraryItemId: id }, true)
-      this.flRefresh()
+      const book = { libraryItemId: this.serverLibraryItemId, serverLibraryItemId: this.serverLibraryItemId }
+      const asked = await this.flRun(() => this.$freeLibrary.download(book.libraryItemId))
+      const waits = asked && (await this.$freeLibrary.holdPlay(book, true))
+      await this.flRefresh()
+      if (asked && !waits && this.fl?.state === 'audio' && !this._isDestroyed) this.$eventBus.$emit('play-item', book) // a small book is here at once
     },
     async flCancel() {
       await this.$hapticsImpact()

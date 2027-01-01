@@ -133,13 +133,18 @@ export default function ({ app, store }) {
     /** Follows the updates of the app; a tap on a notification opens the window or the settings. `router` comes when the app is ready. */
     async watchUpdates(router) {
       const bus = app.$eventBus
-      const settings = () => settle(router, '/settings', 20)
+      /** An open window would stay above the new page */
+      const show = (path, seconds) => {
+        bus.$emit('close-modal')
+        return settle(router, path, seconds)
+      }
+      const settings = () => show('/settings', 20)
       /** From the morning notification: "wish:item:…", "wish:play:…" or "wish:playlist:…" */
       const wish = async (what) => {
         const [, kind, id] = what.split(':')
         for (let i = 0; i < 60 && !store.state.user.user; i++) await new Promise((resolve) => setTimeout(resolve, 500)) // the app may be just starting
         if (!store.state.user.user || !id) return
-        await settle(router, kind === 'playlist' ? `/playlist/${id}` : `/item/${id}`, 6)
+        await show(kind === 'playlist' ? `/playlist/${id}` : `/item/${id}`, 6)
         if (kind === 'play') bus.$emit('play-item', { libraryItemId: id })
       }
       const open = ({ what }) => (what.startsWith('wish:') ? wish(what) : what === 'update' ? bus.$emit('free-library-update-window') : settings())
@@ -210,7 +215,9 @@ export default function ({ app, store }) {
       }
       if (library?.library_id && watched !== server) {
         watched = server
-        ask('GET', 'wishes').then(watchNews, () => {}) // older modules know nothing of it
+        ask('GET', 'wishes').then(watchNews, (error) => {
+          if (error.message !== 'no_module' && watched === server) watched = null // no answer: asked again later; older modules know nothing of it
+        })
       }
       kept = { server, at: Date.now(), library: library?.library_id ? library : null }
       state.library = kept.library

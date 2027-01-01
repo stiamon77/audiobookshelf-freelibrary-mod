@@ -9,6 +9,8 @@ interface Entry {
   info: ItemInfo | null
   listeners: Set<() => void>
   timer: ReturnType<typeof setInterval> | null
+  /** commands so far: an answer to a question asked before the last one is out of date */
+  turn: number
 }
 
 const entries = new Map<string, Entry>()
@@ -30,12 +32,14 @@ export function useItemInfo(itemId: string) {
 
   const subscribe = useCallback(
     (listener: () => void) => {
-      const entry = entries.get(key) ?? { info: null, listeners: new Set(), timer: null }
+      const entry = entries.get(key) ?? { info: null, listeners: new Set(), timer: null, turn: 0 }
       entries.set(key, entry)
-      const load = () =>
-        getItem(itemId, locale)
-          .then((info) => put(key, info))
+      const load = () => {
+        const { turn } = entry
+        return getItem(itemId, locale)
+          .then((info) => turn === entry.turn && put(key, info))
           .catch(() => {})
+      }
       if (!entry.listeners.size) {
         load()
         reloads.set(key, load)
@@ -67,11 +71,20 @@ export function useItemInfo(itemId: string) {
   /** Runs a command that answers with fresh information. */
   const run = useCallback(
     async (command: (lang: string) => Promise<ItemInfo | null>) => {
-      put(key, await command(locale))
+      const info = await command(locale)
+      const entry = entries.get(key)
+      if (entry) entry.turn++
+      put(key, info)
       refreshCards()
       pollNow()
     },
     [key, locale]
   )
   return useMemo(() => ({ info, run }), [info, run])
+}
+
+/** While only the stand-in is on the server, its size would mislead: the real one, or null when the files are here. */
+export function useAwaySize(itemId: string) {
+  const { info } = useItemInfo(itemId)
+  return info && ['stub', 'queued', 'loading'].includes(info.state) ? info.size : null
 }

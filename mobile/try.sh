@@ -158,3 +158,10 @@ wait_for "$new"
 echo "OK: installed $new from the settings"
 adb shell am start -n "$id/com.audiobookshelf.app.MainActivity" --es freeLibraryOpen settings >/dev/null
 see "Version $new" updated
+
+# ---------- a notification works once: Android brings the same intent again from the list of recent apps ----------
+again() { adb shell am force-stop "$id"; adb shell am start -n "$id/com.audiobookshelf.app.MainActivity" --es freeLibraryOpen settings --el freeLibraryMade 77 >/dev/null; }
+again; see 'Check for an update' once
+again; sleep 25; screen twice
+if grep -q 'Check for an update' ui.xml; then fail 'An old notification opens the settings again'; fi
+echo 'OK: a notification works once'

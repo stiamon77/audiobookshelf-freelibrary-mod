@@ -10,6 +10,30 @@ export interface FreeLibraryJob {
   params?: Record<string, string | number>
 }
 
+/** A catalog on its way to the server. It may take hours, the rest of the module works meanwhile. */
+export interface BaseLoad {
+  /** wait: the source is silent, it will be asked again at `at` */
+  state: 'run' | 'wait' | 'paused' | 'failed'
+  stage: 'find' | 'get' | 'recheck' | 'check' | 'index' | 'unzip' | 'open' | 'take' | 'copy' | 'upload'
+  done: number
+  total: number
+  /** bytes a second */
+  speed: number
+  /** seconds */
+  eta: number | null
+  seconds: number
+  peers: number | null
+  parts: [number, number] | null
+  /** bytes of this version that were here before */
+  reused: number
+  error: string | null
+  params?: Record<string, string | number>
+  at: number | null
+  /** where it comes from: the link, or the path on the server ('up': sent from a page) */
+  url: string
+  kind: 'url' | 'file'
+}
+
 /** One line of the monitor. What is given depends on the state. */
 export interface FreeLibraryTransfer {
   id: number
@@ -93,6 +117,10 @@ export interface FreeLibraryState {
   disk: { free: number; total: number } | null
   low_space: { need: number; free: number; reserve: number } | null
   job: FreeLibraryJob | null
+  /** the catalog that is being loaded */
+  base: BaseLoad | null
+  /** how the last one came */
+  last_base: { seconds: number; got: number; reused: number; at: number } | null
   module: {
     version: string
     auto: boolean
@@ -158,7 +186,41 @@ export const getTransfers = () => request<FreeLibraryTransfers>('transfers')
 export const getCatalog = (lang: string) => request<FreeLibraryCatalog>(`choice?lang=${encodeURIComponent(lang)}`)
 export const send = <T = FreeLibraryState>(command: string, body: object = {}) =>
   request<T>(command, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-export const upload = (file: File) => request<FreeLibraryState>(`upload?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file })
+
+const PIECE = 8 << 20
+const TRIES = 8
+
+/**
+ * Sends files in pieces: no server or proxy on the way has to take gigabytes in one request, and after a break it goes on
+ * from where it was, even if the page was opened again. `tell` gets how many bytes of all are there.
+ */
+export async function upload(files: File[], tell: (done: number) => void, signal: AbortSignal): Promise<FreeLibraryState> {
+  let before = 0
+  let failed = 0
+  for (const file of files) {
+    // without a piece it only says how much of the file is there
+    const put = (at: number, piece = new Blob([])) =>
+      request<{ at: number }>(
+        `upload?${new URLSearchParams({ name: file.name, size: String(file.size), mark: `${file.size} ${file.lastModified}`, at: String(at) })}`,
+        { method: 'POST', body: piece, signal }
+      )
+    for (let at = -1; at < file.size;) {
+      if (at >= 0) tell(before + at)
+      try {
+        at = (await (at < 0 ? put(-1) : put(at, file.slice(at, at + PIECE)))).at
+        failed = 0
+      } catch (error) {
+        const passing = error instanceof FreeLibraryError && ['module_down', 'internal'].includes(error.code)
+        if (signal.aborted || !passing || ++failed > TRIES) throw error
+        await new Promise((resolve) => setTimeout(resolve, 1000 * failed))
+        at = -1
+      }
+    }
+    before += file.size
+  }
+  tell(before)
+  return send('uploaded', { files: files.map(({ name }) => name) })
+}
 
 /** What an add-on of the module wants to show, see server/addons.py */
 export interface AddonButton {

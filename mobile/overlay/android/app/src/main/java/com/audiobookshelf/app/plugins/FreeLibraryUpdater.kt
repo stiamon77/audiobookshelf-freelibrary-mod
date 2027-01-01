@@ -55,6 +55,8 @@ object FreeLibraryUpdates {
   private const val JOB_LATER = 7303
   /** What a tap on a notification opens: "update", the window, or "settings" */
   const val OPEN = "freeLibraryOpen"
+  /** When the notification was made: a tap on it works once */
+  const val MADE = "freeLibraryMade"
 
   /** What went wrong, in the words of the strings FreeLibraryUpdateError_... */
   class Failure(val code: String, cause: Throwable? = null) : Exception(code, cause)
@@ -357,7 +359,7 @@ object FreeLibraryUpdates {
       channel.enableVibration(false)
       manager.createNotificationChannel(channel)
     }
-    val open = Intent(context, MainActivity::class.java).putExtra(OPEN, what).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val open = Intent(context, MainActivity::class.java).putExtra(OPEN, what).putExtra(MADE, System.currentTimeMillis()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     val tap = PendingIntent.getActivity(context, NOTIFICATION, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     val builder = NotificationCompat.Builder(context, CHANNEL)
       .setSmallIcon(R.drawable.fl_notification)
@@ -436,6 +438,11 @@ class FreeLibraryUpdater : Plugin() {
   private fun look(intent: Intent?) {
     val what = intent?.getStringExtra(FreeLibraryUpdates.OPEN) ?: return
     intent.removeExtra(FreeLibraryUpdates.OPEN)
+    // Android brings the same intent again when the app comes back from the list of recent ones: it works once
+    val made = intent.getLongExtra(FreeLibraryUpdates.MADE, 0)
+    val store = FreeLibraryUpdates.store(context)
+    if (made != 0L && store.getLong("opened", 0) == made) return
+    if (made != 0L) store.edit().putLong("opened", made).apply()
     if (what.startsWith("wish:")) FreeLibraryWishes.opened(context)
     if (hasListeners("open")) notifyListeners("open", JSObject().put("what", what)) else open = what
   }

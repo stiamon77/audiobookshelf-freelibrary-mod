@@ -48,6 +48,12 @@ def num(x):
     return re.sub(r'\.?0+$', '', s) if '.' in s else s
 
 
+def for_adults(limit):
+    """An age such as "18+", 18 or "R18": is the book for adults only?"""
+    age = re.search(r'\d+', str(limit or ''))
+    return bool(age) and int(age[0]) >= 18
+
+
 class Catalog:
     def __init__(self, path):
         try:
@@ -82,7 +88,8 @@ class Catalog:
         q = db.execute
         covers = self._covers(q)
         books = {b['id']: dict(id=b['id'], title=b['title'], subtitle=b['subtitle'], year=b['first_publish_year'], cover=covers.get(('book', b['id'])),
-                               description=b['description'], authors=[], series=[], links=[], ratings={}) for b in q('select * from books')}
+                               description=b['description'], authors=[], series=[], links=[], ratings={},
+                               adult=for_adults(b['age_limit']) if 'age_limit' in b.keys() else False) for b in q('select * from books')}
         E = self.editions = {}
         for e in q("select e.id,e.book_id,e.duration_seconds,e.bitrate_kbps,l.name lang,l.code from editions e "
                    "left join langs l on l.id=e.lang_id where e.format_type='audio' order by e.id"):
@@ -222,6 +229,7 @@ class Catalog:
                 if link not in books[r['b']]['links']:
                     books[r['b']]['links'].append(link)
         for b in books.values():
+            b['adult'] = b['adult'] or any('18+' in (self.genre_names.get(g) or '') for link in b['links'] for g in link)
             with_sub = {g for g, s in b['links'] if s}
             b['links'] = [x for x in b['links'] if x[1] or x[0] not in with_sub] or [(0, 0)]
         self.subs = {}
@@ -287,7 +295,7 @@ class Catalog:
                     subtitle=sub if sub and sub != b['title'] else '', authors=[self.people[a] for a in b['authors']], narrators=e['readers'],
                     series=series, genres=self.genres_of(e, tr), publishedYear=str(b['year']) if b['year'] else None,
                     publisher=e['publisher'], description='\n'.join(text), isbn=None, asin=None,
-                    language=tr.get('langs', {}).get(e['code'], e['lang']), explicit=False, abridged=False)
+                    language=tr.get('langs', {}).get(e['code'], e['lang']), explicit=b['adult'], abridged=False)
 
     def fingerprint(self, e):
         return hashlib.sha1(repr((e, [self.people[a] for a in e['book']['authors']], [self.genre_names.get(i) for x in e['book']['links'] for i in x])).encode()).hexdigest()

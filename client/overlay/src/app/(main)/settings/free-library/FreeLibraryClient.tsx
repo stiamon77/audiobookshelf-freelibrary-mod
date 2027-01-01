@@ -2,7 +2,6 @@
 
 import Modal from '@/components/modals/Modal'
 import Btn from '@/components/ui/Btn'
-import FileInput from '@/components/ui/FileInput'
 import MediaIconPicker from '@/components/ui/MediaIconPicker'
 import TextInput from '@/components/ui/TextInput'
 import ToggleSwitch from '@/components/ui/ToggleSwitch'
@@ -23,11 +22,13 @@ import AddonsSection from './AddonsSection'
 import ChoiceStep from './ChoiceStep'
 import FoldButton from './FoldButton'
 import TransfersSection from './TransfersSection'
+import BaseProgress, { useUnits } from './BaseProgress'
 import {
+  type BaseLoad,
   type Choice,
   type ChoicePreview,
-  FreeLibraryError,
   type FreeLibraryCatalog,
+  FreeLibraryError,
   type FreeLibraryJob,
   type FreeLibraryState,
   getCatalog,
@@ -106,6 +107,8 @@ export default function FreeLibraryClient() {
   const [open, setOpen] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [confirm, setConfirm] = useState<ConfirmState | null>(null)
+  /** Files for the catalog. They are sent after the folder is saved: they go there. */
+  const [picked, setPicked] = useState<File[]>([])
   const [choosingFolder, setChoosingFolder] = useState(false)
   const [more, setMore] = useState(true)
   /** the module is being deleted: this page lives until Audiobookshelf restarts without it */
@@ -116,7 +119,11 @@ export default function FreeLibraryClient() {
   const [folder, setFolder] = useState<{ path: string; problem: string | null } | null>(null)
 
   const [key, setKey] = useState('')
-  const [source, setSource] = useState<{ kind: 'url' | 'file'; url: string; auto: boolean; every: number; path: string } | null>(null)
+  const [source, setSource] = useState<{ kind: 'url' | 'file'; url: string; file: string; auto: boolean; every: number; path: string } | null>(null)
+  /** files that go to the server from this page */
+  const [sending, setSending] = useState<BaseLoad | null>(null)
+  const sendingRef = useRef<AbortController | null>(null)
+  const filesRef = useRef<HTMLInputElement>(null)
   const [library, setLibrary] = useState<FreeLibraryState['library'] | null>(null)
   const [download, setDownload] = useState<FreeLibraryState['download'] | null>(null)
   const [extras, setExtras] = useState<FreeLibraryState['extras'] | null>(null)
@@ -137,6 +144,7 @@ export default function FreeLibraryClient() {
     [number, t]
   )
   const formatTime = (seconds: number) => new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(seconds * 1000)
+  const units = useUnits()
   const errorText = useCallback(
     (code: string, params: Record<string, string | number> = {}) => {
       const known = t(`FreeLibraryError_${code}` as TranslationKey, params)
@@ -156,7 +164,15 @@ export default function FreeLibraryClient() {
     wasSettled.current = settled
     if (!started.current || again) {
       started.current = true
-      setSource({ kind: next.source.kind, url: next.source.url, auto: next.source.auto_new, every: next.source.every, path: next.path })
+      const coming = next.base // it is not saved as the source until it has come
+      setSource({
+        kind: coming?.kind ?? next.source.kind,
+        url: coming?.kind === 'url' ? coming.url : next.source.url,
+        file: coming?.kind === 'file' && coming.url !== 'up' ? coming.url : '',
+        auto: next.source.auto_new,
+        every: next.source.every,
+        path: next.path
+      })
       setLibrary(next.library)
       setDownload(next.download)
       setExtras(next.extras)
@@ -174,15 +190,16 @@ export default function FreeLibraryClient() {
     }
   }, [take])
 
-  const active = isRunning(state?.job ?? null) || !!state?.loading || !!state?.module.asked || (state?.counts.waiting ?? 0) > 0
+  const loadingBase = state?.base?.state === 'run'
+  const active = isRunning(state?.job ?? null) || !!state?.base || !!state?.loading || !!state?.module.asked || (state?.counts.waiting ?? 0) > 0
   useEffect(() => {
     const first = setTimeout(refresh, 0)
-    const timer = setInterval(refresh, active || failure ? 2000 : 10000)
+    const timer = setInterval(refresh, loadingBase ? 1000 : active || failure ? 2000 : 10000)
     return () => {
       clearTimeout(first)
       clearInterval(timer)
     }
-  }, [refresh, active, failure])
+  }, [refresh, active, failure, loadingBase])
 
   const catalogVersion = state?.catalog?.version
   useEffect(() => {
@@ -269,7 +286,12 @@ export default function FreeLibraryClient() {
   const goOn = async (step: number, action: () => Promise<FreeLibraryState>) => {
     if (!(await run(action))) return
     if (settled) showToast(t('FreeLibrarySaved'), { type: 'success' })
-    else setOpen(STEPS[STEPS.indexOf(step as (typeof STEPS)[number]) + 1] ?? null)
+    else showStep(STEPS[STEPS.indexOf(step as (typeof STEPS)[number]) + 1] ?? null)
+  }
+  /** The next step from its beginning: the one before it has just folded, and the page has moved. */
+  const showStep = (step: number | null) => {
+    setOpen(step)
+    setTimeout(() => document.getElementById(`${fieldId}-${step}`)?.closest('li')?.scrollIntoView({ block: 'start' }), 50)
   }
 
   if (!state || !source || !library || !download || !extras) {
@@ -326,21 +348,86 @@ export default function FreeLibraryClient() {
     })
   }
 
-  const saveSource = () =>
-    goOn(2, () =>
-      send('source', {
-        kind: source.kind,
-        url: source.url,
-        auto_new: source.auto,
-        every: source.every || 1,
-        path: source.path,
-        again: state.source.error !== null
+  const applySource = () =>
+    send('source', {
+      kind: source.kind,
+      url: source.url,
+      file: source.kind === 'file' && !picked.length ? source.file : '',
+      auto_new: source.auto,
+      every: source.every || 1,
+      path: source.path,
+      again: state.source.error !== null
+    })
+  /** Everything on this step is as it is on the server, and the catalog is loaded. */
+  const base = sending ?? state.base
+  const sourceApplied =
+    !!state.catalog &&
+    !base &&
+    !picked.length &&
+    state.source.kind === source.kind &&
+    (source.kind === 'url' ? state.source.url === source.url.trim() : !source.file.trim()) &&
+    state.path === folderPath
+  /** The same is being loaded already or waits for its own buttons, and nothing else was changed. */
+  const sourceLoading =
+    !!base && (source.kind === 'url' ? base.url === source.url.trim() : !source.file.trim() || base.url === source.file.trim()) && state.path === folderPath
+  const saveSource = async () => {
+    if (source.kind === 'file' && picked.length) return void ((await run(applySource)) && sendFiles(picked))
+    if (settled) return goOn(2, applySource)
+    if (sourceApplied && state.source.auto_new === source.auto && state.source.every === (source.every || 1)) return showStep(3)
+    await run(applySource)
+  }
+
+  const sendFiles = async (files: File[]) => {
+    if (!files.length) return
+    const total = files.reduce((sum, { size }) => sum + size, 0)
+    const started = Date.now()
+    let first = -1
+    const line: [number, number][] = []
+    const show = (done: number, more: Partial<BaseLoad> = {}) => {
+      if (first < 0) first = done
+      line.push([Date.now(), done])
+      while (line.length > 2 && line[0][0] < Date.now() - 20_000) line.shift()
+      const speed = line.length > 1 ? (1000 * (done - line[0][1])) / Math.max(1, Date.now() - line[0][0]) : 0
+      setSending({
+        state: 'run',
+        stage: 'upload',
+        done,
+        total,
+        speed,
+        eta: speed > 1000 && Date.now() - started > 3000 ? (total - done) / speed : null,
+        seconds: (Date.now() - started) / 1000,
+        peers: null,
+        parts: null,
+        reused: 0,
+        error: null,
+        at: null,
+        url: 'up',
+        kind: 'file',
+        ...more
       })
-    )
+    }
+    const abort = new AbortController()
+    sendingRef.current = abort
+    let sent = 0
+    show(0)
+    try {
+      take(await upload(files, (done) => show((sent = done)), abort.signal))
+      setSending(null)
+      setPicked([])
+    } catch (error) {
+      const { code, params } = error instanceof FreeLibraryError ? error : new FreeLibraryError('internal')
+      if (abort.signal.aborted) setSending(null)
+      else show(sent, { state: 'failed', error: code, params, speed: 0, eta: null })
+    }
+    sendingRef.current = null
+  }
+  const pickFiles = () => filesRef.current?.click()
 
   const sourceProblems = [
     source.kind === 'url' && source.auto && !(source.every >= 1 && source.every <= 168) && t('FreeLibraryError_bad_hours'),
-    source.kind === 'url' ? !source.url.trim() && t('FreeLibraryNeedLink') : !state.catalog && !running && t('FreeLibraryNeedFile'),
+    source.kind === 'url'
+      ? !source.url.trim() && t('FreeLibraryNeedLink')
+      : !state.catalog && !base && !source.file.trim() && !picked.length && t('FreeLibraryNeedFile'),
     !folderPath ? t('FreeLibraryNeedFolder') : askFolder && folder?.path === folderPath && folder.problem
   ].filter((problem) => typeof problem === 'string')
   const buildProblems = [!state.has_key && errorText('no_key'), !state.catalog && errorText('no_catalog'), !state.path && errorText('no_folder')].filter(
@@ -475,6 +562,33 @@ export default function FreeLibraryClient() {
   const saveExtras = (...names: (keyof FreeLibraryState['extras'])[]) =>
     goOn(7, () => send('extras', { ...state.extras, ...Object.fromEntries(names.map((name) => [name, extras[name]])) }))
 
+  const tellBase = (what: 'pause' | 'go' | 'forget') => run(() => send('base', { do: what }))
+  const baseProgress = base && (
+    <BaseProgress
+      base={base}
+      errorText={errorText}
+      busy={busy}
+      fromPage={!!sending}
+      onPause={() => (sending ? sendingRef.current?.abort() : void tellBase('pause'))}
+      onGo={() => (base.url === 'up' && base.state === 'failed' ? (picked.length ? void sendFiles(picked) : pickFiles()) : void tellBase('go'))}
+      onForget={() => {
+        const forget = () => {
+          setConfirm(null)
+          setSending(null)
+          void tellBase('forget')
+        }
+        if (!base.done) return forget()
+        setConfirm({
+          isOpen: true,
+          message: t('FreeLibraryBaseForgetAsk', { size: units.size(base.done) }),
+          yesButtonText: t('FreeLibraryBaseForget'),
+          yesButtonClassName: 'bg-error text-error-foreground',
+          onConfirm: forget
+        })
+      }}
+    />
+  )
+
   const content: Record<number, ReactNode> = {
     1: (
       <>
@@ -501,7 +615,7 @@ export default function FreeLibraryClient() {
           disabled={settled && !key.trim()}
           problems={!key.trim() && !state.has_key ? [t('FreeLibraryNeedKey')] : []}
           busy={busy}
-          onClick={() => (key.trim() ? goOn(1, () => send('key', { key })) : setOpen(2))}
+          onClick={() => (key.trim() ? goOn(1, () => send('key', { key })) : showStep(2))}
         />
       </>
     ),
@@ -558,12 +672,49 @@ export default function FreeLibraryClient() {
               )}
             </>
           ) : (
-            <div className="flex flex-wrap items-center gap-3">
-              <FileInput accept=".sqlite,.gz,.tar" onChange={(file) => run(() => upload(file))}>
-                {t('FreeLibraryPickFile')}
-              </FileInput>
-              <span className="text-foreground-muted min-w-0 break-words">{state.source.file ?? t('FreeLibraryFileHelp')}</span>
-            </div>
+            <>
+              <div className="flex flex-wrap items-center gap-3">
+                <input
+                  ref={filesRef}
+                  type="file"
+                  multiple
+                  accept=".sqlite,.gz,.tar,.json,.sig"
+                  className="hidden"
+                  tabIndex={-1}
+                  aria-label={t('FreeLibraryPickFile')}
+                  onChange={(event) => {
+                    const files = Array.from(event.target.files ?? [])
+                    event.target.value = '' // the same file can be chosen again
+                    if (!files.length) return
+                    setPicked(files)
+                    setSending(null)
+                    setSource({ ...source, file: '' })
+                  }}
+                />
+                <Btn onClick={pickFiles} disabled={!!sending && sending.state === 'run'} className="gap-2 px-4">
+                  <span className="material-symbols text-xl" aria-hidden="true">
+                    upload_file
+                  </span>
+                  {t('FreeLibraryPickFile')}
+                </Btn>
+                <span className="text-foreground-muted min-w-0 flex-1 basis-48 text-sm break-words">
+                  {picked.length
+                    ? t('FreeLibraryPicked', { count: picked.length, size: units.size(picked.reduce((sum, { size }) => sum + size, 0)) })
+                    : (state.source.file ?? t('FreeLibraryFileHelp'))}
+                </span>
+              </div>
+              <TextInput
+                label={t('FreeLibraryServerFile')}
+                value={source.file}
+                onChange={(file) => {
+                  setPicked([])
+                  setSource({ ...source, file })
+                }}
+                placeholder="/data/catalog"
+                trimWhitespace
+              />
+              <p className="text-foreground-muted -mt-1 text-sm">{t('FreeLibraryServerFileHelp')}</p>
+            </>
           )}
         </div>
         <div className="flex flex-wrap items-end gap-3">
@@ -590,11 +741,23 @@ export default function FreeLibraryClient() {
           </p>
         )}
         {askFolder && folder?.path === folderPath && !folder.problem && <Note icon="check_circle">{t('FreeLibraryFolderGood')}</Note>}
-        {state.source.checked && (
+        {base && baseProgress}
+        {!base && state.catalog && (
+          <Note icon="check_circle">
+            {t('FreeLibraryBaseReady', { name: state.catalog.name ?? '', version: state.catalog.version })}
+            {state.last_base && state.last_base.got > 0 && (
+              <span className="text-foreground-muted block text-sm">
+                {t('FreeLibraryBaseStats', { size: units.size(state.last_base.got), time: units.time(state.last_base.seconds) })}
+                {state.last_base.reused > 0 && ` ${t('FreeLibraryBaseStatsReused', { size: units.size(state.last_base.reused) })}`}
+              </span>
+            )}
+          </Note>
+        )}
+        {state.source.checked && !base && (
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-foreground-muted">{t('FreeLibraryChecked', { time: formatTime(state.source.checked) })}</span>
             {state.source.kind === 'url' && state.source.url && (
-              <Btn size="small" onClick={() => run(() => send('check'))} disabled={busy || running}>
+              <Btn size="small" onClick={() => run(() => send('check'))} disabled={busy || !!base}>
                 {t('FreeLibraryCheckNow')}
               </Btn>
             )}
@@ -611,10 +774,9 @@ export default function FreeLibraryClient() {
           </div>
         )}
         <Next
-          label={settled ? t('ButtonSave') : undefined}
+          label={picked.length ? t('FreeLibraryApply') : settled ? t('ButtonSave') : sourceApplied ? undefined : t('FreeLibraryApply')}
           problems={sourceProblems}
-          waits={running}
-          disabled={askFolder && folder?.path !== folderPath}
+          disabled={(askFolder && folder?.path !== folderPath) || (sourceLoading && !picked.length) || (sending?.state === 'run' && source.kind === 'file')}
           busy={busy}
           onClick={saveSource}
         />
@@ -779,6 +941,7 @@ export default function FreeLibraryClient() {
 
   const status = (failure ||
     running ||
+    (base && open !== 2) ||
     job?.error ||
     state.module.available ||
     !state.supported ||
@@ -791,7 +954,8 @@ export default function FreeLibraryClient() {
           {errorText(failure)}
         </Note>
       )}
-      {running && job && (
+      {open !== 2 && baseProgress}
+      {running && job && !(loadingBase && job.kind === 'link') && (
         <div className="flex flex-col gap-1.5">
           <p role="status">{t(`FreeLibraryStage_${job.stage}` as TranslationKey, { done: job.done ?? 0, total: job.total ?? 0 })}</p>
           <ProgressBar value={jobPercent} label={t('FreeLibraryProgress')} />
@@ -871,7 +1035,7 @@ export default function FreeLibraryClient() {
         const done = state.done.includes(n)
         const isOpen = open === n
         return (
-          <li key={n} className="flex gap-3">
+          <li key={n} className="flex scroll-mt-3 gap-3">
             <div aria-hidden="true" className="flex w-8 shrink-0 flex-col items-center">
               <div
                 className={mergeClasses(

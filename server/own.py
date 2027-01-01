@@ -16,9 +16,11 @@ import time
 import unicodedata
 import zlib
 
+from home import HOME
+
 log = logging.getLogger('freelib')
 AUDIO = ('.epub', '.pdf', '.mobi', '.azw3', '.cbz', '.cbr', '.mp3', '.m4b', '.m4a', '.flac', '.opus', '.ogg', '.oga', '.mp4', '.aac', '.wma', '.aiff', '.aif', '.wav', '.webm', '.webma', '.mka', '.awb', '.caf', '.mpeg', '.mpg')
-OURS = re.compile(r'\d\d/\d+(/.*)?|\.free-library(/.*)?')  # 10/1000010 and the module's own folder for downloads
+OURS = re.compile(r'\d\d/\d+(/.*)?|\.(free-library|db)(/.*)?')  # 10/1000010 and the module's own folder for downloads
 
 
 OWN_TABLES = '''
@@ -158,7 +160,7 @@ class Own:
     def keep_own_folder(self, path):
         """The library was deleted and only books that people have put here themselves are left: the folder can be used again."""
         ours = {r['path'].split('/')[0] for r in self.st.q('select path from own')}
-        if ours and os.path.isdir(path) and not set(os.listdir(path)) - ours:
+        if ours and os.path.isdir(path) and not set(os.listdir(path)) - ours - {HOME}:
             os.makedirs(os.path.join(path, '.free-library'), exist_ok=True)
 
     def own_details(self, ids):

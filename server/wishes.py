@@ -20,13 +20,16 @@ LATE = 4 * 3600  # a server that was off at the hour begins later, but not in th
 
 class Wishes:
     """Part of Module."""
-    wish_lock = threading.Lock()
+    wish_locks = {}  # {user: lock}: a slow answer for one does not keep the others waiting
     wish_looking = set()
     wish_ran = None
 
     # ---------- the playlist ----------
     def wish_names(self):
         return {t['wish_list'] for t in self.locales.values()}
+
+    def wish_lock(self, me):
+        return self.wish_locks.setdefault(me['id'], threading.RLock())
 
     def wish_row(self, user):
         return next(iter(self.st.q('select * from wishes where user=?', user)), None)
@@ -42,15 +45,16 @@ class Wishes:
 
     def wish_look(self, me, token):
         """Look what is in the playlist now and put it down. What has been heard since it was put there leaves it."""
-        with self.wish_lock:
+        with self.wish_lock(me):
             found = self.wish_find(me, token)
             ids = [x['libraryItemId'] for x in (found or {}).get('items', [])]
             known = {abs_id: i for i, abs_id, _ in self.known(me, ids)}
             old, now = {r['item']: r for r in self.st.q('select * from wish_items where user=?', me['id'])}, int(time.time())
             heard = {}  # {book: when it was finished}, whoever read it
-            for abs_id, (done, _, last) in (me.get('marks') or {}).items():
-                if done and (r := self.st.q('select id from cards where abs_id=?', abs_id)) and (e := self.whole.editions.get(r[0]['id'])):
-                    heard[e['book']['id']] = max(heard.get(e['book']['id'], 0), last / 1000)
+            finished = {abs_id: last for abs_id, (done, _, last) in (me.get('marks') or {}).items() if done} if known else {}
+            for i, abs_id, _ in self.known(me, finished):
+                b = self.whole.editions[i]['book']['id']
+                heard[b] = max(heard.get(b, 0), finished[abs_id] / 1000)
             gone = [a for a, i in known.items() if i in old and heard.get(self.whole.editions[i]['book']['id'], 0) > old[i]['at']]
             if gone:
                 self.abs.call('POST', f"/api/playlists/{found['id']}/batch/remove", token, {'items': [{'libraryItemId': a} for a in gone]})
@@ -88,17 +92,18 @@ class Wishes:
         items = [a for a in x['items'] if a in known]  # in the order they were named
         if not items:
             raise self.Fail('not_found')
-        found, body = self.wish_look(me, token), {'items': [{'libraryItemId': a} for a in items]}
-        if x.get('on', True):
-            if found:
-                self.abs.call('POST', f"/api/playlists/{found['id']}/batch/add", token, body)
-            else:
-                name = self.tr(x.get('lang'))['wish_list']
-                self.abs.call('POST', '/api/playlists', token, dict(body, name=name, libraryId=self.st.get('library_id')))
-        elif found:
-            self.abs.call('POST', f"/api/playlists/{found['id']}/batch/remove", token, body)
-        self.wish_look(me, token)
-        return self.wish_view(me)
+        with self.wish_lock(me):  # pressed on two devices at once, there is still one playlist
+            found, body = self.wish_look(me, token), {'items': [{'libraryItemId': a} for a in items]}
+            if x.get('on', True):
+                if found:
+                    self.abs.call('POST', f"/api/playlists/{found['id']}/batch/add", token, body)
+                else:
+                    name = self.tr(x.get('lang'))['wish_list']
+                    self.abs.call('POST', '/api/playlists', token, dict(body, name=name, libraryId=self.st.get('library_id')))
+            elif found:
+                self.abs.call('POST', f"/api/playlists/{found['id']}/batch/remove", token, body)
+            self.wish_look(me, token)
+            return self.wish_view(me)
 
     # ---------- what is shown ----------
     def wish_next(self):
@@ -133,7 +138,7 @@ class Wishes:
         """At the hour all the lists are sent for, the first books of everybody first. What there is no room for waits for the next night."""
         dl, now = self.st.get('download'), time.localtime()
         begin = time.mktime((now.tm_year, now.tm_mon, now.tm_mday, dl['night_hour'], 0, 0, 0, 0, -1))
-        day = time.strftime('%Y-%m-%d', now)
+        day = time.strftime('%Y-%m-%d ', now) + str(dl['night_hour'])  # another hour chosen today counts as another night
         if not dl['night'] or not 0 <= time.time() - begin < LATE or self.wish_ran == day or self.st.get('wish_ran') == day:
             return
         self.wish_ran = self.st.set('wish_ran', day)
@@ -142,7 +147,7 @@ class Wishes:
         for r in rows:
             if not (self.cat.editions.get(r['item']) or {}).get('magnets'):
                 continue
-            self.st.q("update items set asked=?,asked_by=?,error=null where id=? and state='stub' and asked is null", at + sent, r['user'], r['item'])
+            self.st.q("update items set asked=?,asked_by=?,night=1,error=null where id=? and state='stub' and asked is null", at + sent, r['user'], r['item'])
             self.st.q('update wish_items set night=?,told=0 where user=? and item=?', at, r['user'], r['item'])
             sent += 1
         if sent:
@@ -150,7 +155,7 @@ class Wishes:
             self.wake.set()
 
     def wish_news(self, key, x):
-        """For the phone: what has come at night and has not been told yet. told: what it has shown."""
+        """For the phone: what has come at night and has not been told yet, and how many books are still on the way. told: what it has shown."""
         row = next(iter(self.st.q('select user from wishes where key=?', key)), None) if len(key) >= 32 else None
         if not row:
             return None
@@ -160,4 +165,6 @@ class Wishes:
         for r in self.st.q("select c.abs_id a,w.item i from wish_items w join cards c on c.id=w.item where w.user=? and w.night>0 and w.told=0 and c.state='audio' order by w.place", row['user']):
             if e := self.whole.editions.get(r['i']):
                 out.append(dict(id=r['a'], title=e['book']['title'], author=', '.join(self.whole.people[a] for a in e['book']['authors'][:2]), seconds=e['seconds']))
-        return dict(playlist=self.wish_row(row['user'])['playlist'], books=out)
+        waiting = set(self.waiting())
+        coming = sum(r['item'] in waiting for r in self.st.q('select item from wish_items where user=? and night>?', row['user'], int(time.time()) - 86400))
+        return dict(playlist=self.wish_row(row['user'])['playlist'], books=out, coming=coming)

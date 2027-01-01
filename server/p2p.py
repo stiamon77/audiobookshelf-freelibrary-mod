@@ -95,7 +95,7 @@ def info_hash(ti):
     return str(ti.info_hashes().v1).upper()
 
 
-def make_torrent(root, folder, files, names=None, at=None):
+def make_torrent(root, folder, files, names=None, at=None, pieces=1500, biggest=1 << 22, tell=lambda: None):
     """The same files give everybody the same hash: sorted names, fixed piece size, nothing else inside.
     names: how the files are called in the torrent, if not as on the disk. at: where they lie, if not in root/folder."""
     fs = lt.file_storage()
@@ -103,12 +103,13 @@ def make_torrent(root, folder, files, names=None, at=None):
     for name, (_, size) in zip(names or [n for n, _ in files], files):
         fs.add_file(f'{folder}/{name}', size)
     piece = 1 << 16
-    while piece < 1 << 22 and total / piece > 1500:
+    while piece < biggest and total / piece > pieces:
         piece *= 2
     t = lt.create_torrent(fs, piece, lt.create_torrent.v1_only)
     rest, number = b'', 0
     for name, _ in files:
         with open(os.path.join(at or os.path.join(root, folder), name), 'rb') as f:
+            tell()
             while part := f.read(piece - len(rest)):
                 rest += part
                 if len(rest) == piece:
@@ -224,16 +225,23 @@ class P2P:
                 self._forget(h, book)
 
     def offer(self, torrent, path):
-        """Share one file that is not of a book: the catalog."""
+        """Share something that is not of a book: the catalog. path: its file, or the folder with its parts."""
         ti = lt.torrent_info(lt.bdecode(torrent))
-        h = info_hash(ti)
-        if ti.num_files() != 1 or not os.path.isfile(path) or os.path.getsize(path) != ti.files().file_size(0):
+        h, fs, whole = info_hash(ti), ti.files(), os.path.isdir(path)
+        names = [os.path.basename(fs.file_path(k)) for k in range(ti.num_files())]
+        if whole and len(names) == 1 and not os.path.exists(os.path.join(path, names[0])):  # one archive, kept under another name
+            names = sorted(os.listdir(path))[:1]
+        folder = path if whole else os.path.dirname(path)
+        if not whole:
+            names = [os.path.basename(path)] if len(names) == 1 else []
+        if not names or any(not os.path.isfile(p := os.path.join(folder, n)) or os.path.getsize(p) != fs.file_size(k) for k, n in enumerate(names)):
             raise OSError(f'{path} is not what the torrent describes')
         with self.lock:
             self._close(h)
-            ti.rename_file(0, os.path.basename(path))
+            for k, n in enumerate(names):
+                ti.rename_file(k, n)
             p = lt.add_torrent_params()
-            p.ti, p.save_path = ti, os.path.dirname(path)
+            p.ti, p.save_path = ti, folder
             p.flags = p.flags & ~(FLAGS.auto_managed | FLAGS.paused) | FLAGS.seed_mode
             self._people(p)
             self.handles[h] = self.session.add_torrent(p)
@@ -306,9 +314,10 @@ class P2P:
             time.sleep(.2)
         return self.nodes or 0
 
-    def fetch(self, link, want, folder, progress, stop, wait=180, find=None, old=None, limit=None):
+    def fetch(self, link, want, folder, progress, stop, wait=180, find=None, old=None, limit=None, skip=None, room=None):
         """Take from a torrent the files of one book. want: {name: size}; None: the sound and the text in it, or of them those whose numbers
         are in the link (so=, BEP 53); 'text': only the text; 'catalog': an archive with the catalog. find: how long to look for somebody. limit: more than this is not one book.
+        skip: function(name, size) -> this part of the catalog is here already; room: called with how much is to come and how much is here.
         old: files of an earlier copy, in order; what is the same in them is not downloaded.
         What an earlier attempt has left in the folder is looked through, and only the rest is downloaded.
         Returns ({name: path}, torrent, {name: number in the torrent}, path of the border pieces)."""
@@ -341,9 +350,15 @@ class P2P:
                 self.known.pop(next(iter(self.known)))
             fs, found = ti.files(), {}
             only = numbers(link)
-            kinds = TEXT if want == 'text' else ('.tar',) if want == 'catalog' else SOUND + TEXT
+            kinds = TEXT if want == 'text' else SOUND + TEXT
             rows = [(fs.file_path(k).replace('\\', '/'), k) for k in range(fs.num_files())]
-            if isinstance(want, dict):
+            if want == 'catalog':
+                parts = any(p.rsplit('/', 1)[-1] == 'manifest.json' for p, _ in rows)
+                found = {p: k for p, k in rows if (not skip(p.rsplit('/', 1)[-1], fs.file_size(k)) if parts else p.endswith('.tar') and len(rows) == 1)}
+                if found:
+                    some = sum(fs.file_size(k) for k in found.values())
+                    room(some, fs.total_size() - some)
+            elif isinstance(want, dict):
                 for path, k in rows:
                     name = path.rsplit('/', 1)[-1]
                     if name not in found and want.get(name) == fs.file_size(k):
@@ -356,7 +371,7 @@ class P2P:
                     raise NotOneBook
             if not found:
                 raise NoFiles
-            want = {n: fs.file_size(k) for n, k in found.items()}
+            catalog, want = want == 'catalog', {n: fs.file_size(k) for n, k in found.items()}
             if not t or len(found) < fs.num_files() or old:
                 people = {x.ip for x in t.get_peer_info()} if t else set()
                 people |= self.near.get(h, set())
@@ -386,13 +401,14 @@ class P2P:
             while True:
                 have = t.file_progress()
                 done, s = sum(have[k] for k in found.values()), t.status()
-                progress(done, s.download_payload_rate, s.num_peers, total)
+                looks = s.state in (s.states.checking_files, s.states.checking_resume_data)
+                progress(done, s.download_payload_rate, s.num_peers, total, *([s.progress if looks else None] if catalog else []))
                 if s.errc.value():
                     raise OSError(s.errc.message())
                 if done >= total:
                     self.near[h] = {x.ip for x in t.get_peer_info()} or self.near.get(h, set())
                     break
-                if done > best or s.state in (s.states.checking_files, s.states.checking_resume_data):
+                if done > best or looks:
                     best, moved = max(best, done), time.time()
                 if time.time() - moved > wait * 2:
                     raise NoPeers(*self._who(t))

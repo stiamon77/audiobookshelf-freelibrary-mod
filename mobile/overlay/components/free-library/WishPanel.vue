@@ -48,7 +48,9 @@ export default {
     async load() {
       clearTimeout(this.timer)
       if (!document.hidden && (await this.$freeLibrary.library())?.library_id === this.libraryId) await this.$freeLibrary.loadWishes()
-      if (!this._isDestroyed) this.timer = setTimeout(this.load, this.going || document.hidden ? POLL_MS : SLOW_MS)
+      clearTimeout(this.timer) // another question may have been answered meanwhile
+      if (this._isDestroyed) this.$freeLibrary.state.wishes = null
+      else this.timer = setTimeout(this.load, this.going || document.hidden ? POLL_MS : SLOW_MS)
     },
     async now() {
       this.busy = true

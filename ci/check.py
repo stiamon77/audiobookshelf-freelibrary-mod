@@ -54,7 +54,9 @@ def ok(what, passed, detail=''):
 def job():
     for _ in range(240):
         s = page('state')
-        if not (s['job'] or {}).get('stage'):
+        b = s['base'] or {}
+        assert b.get('state') in (None, 'run'), b
+        if not b and not (s['job'] or {}).get('stage'):
             assert not (s['job'] or {}).get('error'), s['job']
             return s
         time.sleep(.5)

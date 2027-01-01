@@ -29,6 +29,7 @@ Open the downloaded file on the phone and allow the installation. Later the app 
 - Setup in seven steps in the Audiobookshelf settings: key, catalog, folder, choice of books, downloads, and so on. Each step can be changed later.
 - Choose by recording language, genre, subgenre, author or single book. You see how many books it makes and how much space they take.
 - With a link, the catalog is checked every hour (or as often as you set): a new version is installed and new books of the chosen genres are added by themselves. With a file, upload a newer one.
+- A big catalog is fine. You see a bar, the speed and the time left; the download can be paused, and after a broken connection or a restart it goes on from the same place. If the catalog is laid out [in parts](#a-big-catalog), a new version brings only what has changed.
 - Your own corrections in the cards are not overwritten by catalog updates.
 - Books of your own fit in too: upload them through the usual form or copy them into the folder, and they appear by themselves. Ratings, stop lists and the choice of a recording work for them too, and a book the catalog already has gets your recording as one more voice. They are never shared with other servers, and the module does not delete their files.
 
@@ -78,6 +79,10 @@ Open the downloaded file on the phone and allow the installation. Later the app 
 - **New for you:** the next book of a series, a new book by an author you like, a new recording of a book you know. It fills when the catalog is updated.
 - **Similar books:** a row on the page of every book.
 - Everything is counted on your server from genres, authors, ratings and what you have heard. Nothing is sent anywhere. One switch in the settings turns it off.
+
+### Books for adults
+
+Books marked 18+ in the catalog are seen only by those whom an administrator allows: **Settings**, **Users**, “Can Access Explicit Content”. By default only administrators are.
 
 ### Want to listen
 
@@ -227,7 +232,7 @@ Fill the tables and load the file on the second step of the setup. Books, people
 
 **The file**
 
-- SQLite, optionally gzipped, or a `.tar` archive with covers: `manifest.json` (the checksum of the catalog), `db/catalog.sqlite.gz`, `covers/…`.
+- SQLite, optionally gzipped; a `.tar` archive with covers: `manifest.json` (the checksum of the catalog), `db/catalog.sqlite.gz`, `covers/…`; or a folder with the catalog [in parts](#a-big-catalog).
 - The `meta` table must have `format` = 1, `source_id` and `version`.
 - Never change ids after publishing: ratings, stop lists and downloaded files are tied to them.
 
@@ -239,7 +244,31 @@ Fill the tables and load the file on the second step of the setup. Books, people
 
 **Covers.** The path is in `cover_path` of the book or the edition. A cover chosen by hand is not changed.
 
-**The link to the catalog** may be an ordinary one or a permanent one: `magnet:?xs=urn:btpk:<public key>&s=<name>` ([BEP 46](https://www.bittorrent.org/beps/bep_0046.html)). A signed record in the DHT holds the hash of a torrent with one `.tar` file, and `manifest.sig` inside is signed with the same Ed25519 key.
+**The link to the catalog** may be an ordinary one or a permanent one: `magnet:?xs=urn:btpk:<public key>&s=<name>` ([BEP 46](https://www.bittorrent.org/beps/bep_0046.html)). A signed record in the DHT holds the hash of a torrent with one `.tar` file or a folder of parts. `manifest.sig` inside is signed with the same Ed25519 key.
+
+### A big catalog
+
+Covers take most of the space and seldom change. So a big catalog is better given not as one archive but as a folder:
+
+```
+manifest.json
+db_8c72f89a35fe.sqlite.gz
+covers_00000_acbeef149c5a.tar
+covers_00001_797c2ba93a27.tar
+```
+
+- `manifest.json`: `{"format": "2", "kind": "full", "version": "…", "files": [{"path": "…", "size": …, "sha256": "…"}, …]}`. It lists every part; exactly one of them is the database.
+- After the last `_` of a name stands the fingerprint of the part: when the content changes, so does the name. Parts with a known name are not downloaded again.
+- `covers_*.tar` are plain tar files without compression, with the same paths as in `cover_path`. A thousand covers in each is handy: a new cover then changes one part.
+- The link leads to `manifest.json`, the parts lie next to it. The site should be able to send a file from the middle (`Range`), or a broken part starts over.
+
+**Three ways to connect it:** a link; files from the setup page (choose all at once); a path to a folder or a file that is already on the server. For tens of gigabytes the last one is the fastest: nothing goes through the browser and there is no second copy.
+
+**Where the catalog lies.** In the folder for books, in `.db`: the system disk, above all of a container, is usually small. Downloads go there too. The packed database is deleted once it is unpacked; only the parts with covers stay, and pictures are read right from them. By them the module knows what to download of a new version, and takes covers for books you add later. A catalog that came by a permanent link is also shared further. Audiobookshelf does not see `.db`.
+
+**Space and memory.** The folder for books needs as much as the catalog weighs. The system disk holds only the unpacked SQLite without pictures, about 1–5 KB a book. The service takes about 250 MB of memory for 50 thousand books and about 1 GB for 200 thousand.
+
+**Cards.** A book that is not downloaded needs a stand-in, about 0.55 MB for an hour of sound: ten thousand books of ten hours are 55 GB. Audiobookshelf takes in about 15 books a second. With a big catalog choose genres and authors, not everything at once.
 
 [`ci/make_catalog.py`](ci/make_catalog.py) makes the smallest working example.
 

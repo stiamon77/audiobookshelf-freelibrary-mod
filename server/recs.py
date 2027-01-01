@@ -427,7 +427,7 @@ class Recs:
     # ---------- lists for the pages ----------
     def open_to(self, me, token):
         """{recording: its card in Audiobookshelf} of all that this person may see"""
-        hidden, seen = self.hidden_for(me), self.visible(me, token)
+        hidden, seen = self.hidden_for(me) | self.too_young(me), self.visible(me, token)
         return {r['id']: r['abs_id'] for r in self.st.q('select id,abs_id from cards where abs_id is not null')
                 if r['id'] in self.whole.editions and r['id'] not in hidden and (seen is None or r['abs_id'] in seen)}
 
@@ -458,7 +458,8 @@ class Recs:
         tr, out, titles = self.tr(), [], self.likeness().books
         fresh = self.fresh(me, open_)[:limit]
         new = {b for _, b, _ in fresh}
-        picks = [(None, b, dict(like=titles[a]['title'], why=why) if a else dict(why=why)) for b, a, why in self.picks(me, set(titles) - books) if b not in new]
+        wanted = {self.whole.editions[i]['book']['id'] for i in self.wished(me) if i in self.whole.editions}  # already on the list "Want to listen"
+        picks = [(None, b, dict(like=titles[a]['title'], why=why) if a else dict(why=why)) for b, a, why in self.picks(me, set(titles) - books | wanted) if b not in new]
         for name, key, rows in (('new', 'FreeLibraryShelfNew', fresh), ('for-you', 'FreeLibraryShelfForYou', picks)):
             if cards := self.as_cards(me, rows, open_, limit):
                 out.append(dict(id=f'free-library-{name}', label=tr[f'shelf_{name}'.replace('-', '_')], labelStringKey=key, type='book', entities=cards, total=len(cards)))

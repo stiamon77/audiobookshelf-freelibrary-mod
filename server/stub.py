@@ -1,7 +1,7 @@
 """A stand-in for a book that is not downloaded yet, an m4b of the same length written without ffmpeg.
 
 Audiobookshelf only shows a book that has an audio file. Until the real audio is there, this one
-says what is going on and is silent between the announcements (about 0.4 MB per hour).
+says what is going on and is silent between the announcements (about 0.55 MB per hour).
 """
 import os
 import re

@@ -218,6 +218,16 @@ class Personal:
             return set()
         return self.hidden(me['id']) | (set() if me['type'] in ('root', 'admin') else self.hidden(ALL))
 
+    def adult(self, i):
+        """Is it for adults only?"""
+        return bool(self.whole and i in self.whole.editions and self.whole.editions[i]['book'].get('adult'))
+
+    def too_young(self, me):
+        """Recordings for adults, when this person may not see them. Audiobookshelf leaves them out of its lists itself."""
+        if (me.get('permissions') or {}).get('accessExplicitContent', True):
+            return set()
+        return {i for i in self.whole.editions if self.adult(i)}
+
     def visible(self, me, token):
         """Items this person may see, when an administrator has closed some by tags; None: all of them, but for the stop lists."""
         p = me.get('permissions') or {}
@@ -349,7 +359,7 @@ class Personal:
         def authors(rows):
             if not one:
                 return rows
-            hidden, books, seen = self.hidden_for(me), {}, self.visible(me, token)
+            hidden, books, seen = self.hidden_for(me) | self.too_young(me), {}, self.visible(me, token)
             for abs_id, i in ids.items():
                 if i not in hidden and (seen is None or abs_id in seen):
                     for a in E[i]['book']['authors']:
@@ -383,6 +393,7 @@ class Personal:
                 if s['type'] == 'book' and s['id'] not in ('continue-listening', 'continue-reading', 'listen-again', 'read-again'):
                     rows = once(rows)
                 s['entities'] = ([series(r) for r in rows] if s['type'] == 'series' else authors(rows) if s['type'] == 'authors' else rows)[:limit]
+            got = [s for s in got if s['entities']]  # the phone app draws an empty shelf too
             return self.with_my_shelves(me, token, got, limit) if self.recs_on() else got
         # the cards show other numbers than Audiobookshelf counts, so their order is made here too
         count = {'numBooks': lambda r: len(r['books']) if 'books' in r else r.get('numBooks') or 0,
@@ -694,7 +705,7 @@ class Personal:
             raise self.Fail('forbidden')
         rows = [i for i, _, state in self.known(me, x['items']) if state == 'stub']
         for i in rows:
-            self.st.q("update items set asked=?,asked_by=?,error=null where id=? and state='stub' and asked is null", int(time.time()), me['id'], i)
+            self.st.q("update items set asked=?,asked_by=?,night=0,error=null where id=? and state='stub' and (asked is null or night=1)", int(time.time()), me['id'], i)
             self.refused.pop(self.st.q('select abs_id from items where id=?', i)[0]['abs_id'], None)
         self.wake.set()
         return dict(done=len(rows), playing=0)

@@ -95,6 +95,8 @@ object FreeLibraryWishes {
     }
   }
 
+  private fun daytime() = Calendar.getInstance().get(Calendar.HOUR_OF_DAY) in HOUR until EVENING
+
   /** The whole job. On the worker of the updates: one thing at a time. */
   fun work(context: Context, done: () -> Unit) {
     FreeLibraryUpdates.worker.execute {
@@ -102,13 +104,15 @@ object FreeLibraryWishes {
       try {
         val news = ask(context, JSONArray())
         val books = news?.optJSONArray("books") ?: JSONArray()
-        if (books.length() > 0) {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (books.length() > 0 && (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || manager.areNotificationsEnabled())) {
           tell(context, books, news?.optString("playlist").orEmpty())
           ask(context, JSONArray((0 until books.length()).map { books.getJSONObject(it).getString("id") }))
         }
+        if ((news?.optInt("coming") ?: 0) > 0 && daytime()) wait = TimeUnit.HOURS.toMillis(1) // a big book is still on its way
       } catch (problem: Exception) { // the server is out of reach now: away from home, or asleep
         Log.w(TAG, "No news", problem)
-        if (Calendar.getInstance().get(Calendar.HOUR_OF_DAY) in HOUR until EVENING) wait = TimeUnit.HOURS.toMillis(1)
+        if (daytime()) wait = TimeUnit.HOURS.toMillis(1)
       }
       if (store(context).contains("key")) schedule(context, wait)
       done()
@@ -147,7 +151,7 @@ object FreeLibraryWishes {
   }
 
   private fun open(context: Context, number: Int, what: String): PendingIntent {
-    val intent = Intent(context, MainActivity::class.java).putExtra(FreeLibraryUpdates.OPEN, what).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val intent = Intent(context, MainActivity::class.java).putExtra(FreeLibraryUpdates.OPEN, what).putExtra(FreeLibraryUpdates.MADE, System.currentTimeMillis()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     return PendingIntent.getActivity(context, NOTIFICATION + number, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
   }
 
