@@ -2,24 +2,40 @@
 
 Everything is counted on this server, from the catalog and from what the listener has heard and rated.
 Nothing is asked from outside, and nobody else sees it.
+
+How alike two books are is a sum of points, a point for every doubling: what pairs named by readers have in common twice as often
+as any two books gives one. Books of one author are met among such pairs 32 times more often, so the same author gives 5 points.
+What is not known of a book gives nothing and takes nothing away: with only genres and annotations filled in the choice is rougher, but it is there.
 """
 import hashlib
+import heapq
 import logging
 import math
+import re
 import sqlite3
 import threading
 import time
 import urllib.error
+from array import array
+from collections import Counter
 
 log = logging.getLogger('freelib')
 NEWS_TABLE = 'create table if not exists news (id integer primary key, voice integer not null, at integer not null);'
 DAY = 86400
 NEWS_DAYS = 60
-# how much a trait says about a book: what happens in it says more than for whom it is written
-KINDS = {'plot': 1.0, 'mood': .8, 'place': .6, 'time': .5, 'age': .3}
-ENOUGH, ENOUGH_GENRE = .3, .19  # books less alike than this are not called similar; the second where only the genre is known
-NEWS, NEWS_GENRE = .49, .37  # the same for a new book to be told about
+READERS, AUTHOR, TRANSLATOR = 7, 5, 1
+# the rarer a common mark is, the more it tells: points for every halving of the number of books that have it
+GENRE, WORD = .2, .35
+KINDS = {'plot': .62, 'place': .6, 'mood': .57, 'time': .65, 'age': .45}
+MORE_GENRES, OTHER_GENRE = 2.2, -1.6  # for the second and the third common genre; nothing in common at all
+YEARS = (5, 1.2), (15, .7), (30, .1), (60, -.3), (9999, -1.5)
+ENOUGH, NEWS = 3, 5.5  # books less alike than this stand after the similar ones; a new book is told about from the second
+MOST, AT_LEAST = 4, 5  # of ten books on the shelf not more than four for one reason; by genre alone at least every fifth
+TASTE = 3  # with fewer liked books than this the best of all books help out
+WORDS = 24
 HEAVY = ('audioFiles', 'chapters', 'ebookFile', 'tracks', 'libraryItemId', 'missingParts')
+A_WORD = re.compile('[а-яёa-z]{4,}')
+ENDING = re.compile('(?:ся|[аеиоуыэюяйьё]|[аяие]м|[аяыи]х|[оеё][вм]|[аяиы]ми|[ое]го|[ое]му|ть|л)+$')
 
 
 class Likeness:
@@ -27,28 +43,25 @@ class Likeness:
 
     def __init__(self, whole, books, path):
         self.books = books  # {id: book}
-        self.genres, self.traits, self.pairs = {}, {}, {}
-        alike = {}  # many books have the same genres: one vector for all of them, there is little memory on home servers
+        self.genres, self.roots, self.traits, self.pairs, self.by_author, self.points = {}, {}, {}, {}, {}, {}
+        alike = {}  # many books have the same genres: one record for all of them, there is little memory on home servers
         for i, b in books.items():
-            genres = tuple(sorted({g for link in b['links'] for g in link if g}))
-            self.genres[i] = alike.setdefault(genres, dict.fromkeys(genres, 1.0))
-        self._more(path)
-        self.genre_index, self.trait_index, self.by_author = {}, {}, {}
-        for vectors, index in ((self.genres, self.genre_index), (self.traits, self.trait_index)):
-            for i, v in vectors.items():
-                for f in v:
-                    index.setdefault(f, []).append(i)
-            numbers = {}
-            for v in {id(v): v for v in vectors.values()}.values():  # what few books have tells more
-                for f in v:
-                    v[f] *= math.log(1 + len(books) / len(index[f]))
-                size = math.sqrt(sum(x * x for x in v.values())) or 1
-                for f in v:
-                    x = round(v[f] / size, 3)
-                    v[f] = numbers.setdefault(x, x)
-        for i, b in books.items():
+            for out, marks in (self.genres, {s or g for g, s in b['links']}), (self.roots, {g for g, _ in b['links']}):
+                marks = tuple(sorted(marks - {None}))
+                out[i] = alike.setdefault(marks, marks)
             for a in b['authors']:
                 self.by_author.setdefault(a, []).append(i)
+        kinds = self._more(path)
+        self.genre_index, self.trait_index = self._index(self.genres, lambda g: GENRE), self._index(self.traits, kinds.get)
+        self._words()
+        self.translators = {}
+        for e in getattr(whole, 'editions', {}).values():
+            if e['translators'] and e['book']['id'] in books:
+                self.translators.setdefault(e['book']['id'], set()).update(e['translators'])
+        votes = [self._votes(b) for b in books.values()]
+        known = [r for r, n in votes if n]
+        self.middle = sum(known) / len(known) if known else 7.5
+        self.good = {i: self._good(r, n) for i, (r, n) in zip(books, votes)}
         self.places = {}  # {book: [(series, number)]}
         for s, x in whole.series.items():
             for b, n in x['books']:
@@ -59,21 +72,37 @@ class Likeness:
             for s, n in rows:
                 self.inside.setdefault(s, []).append((b, n))
 
+    def _rare(self, n):
+        """How many times the library is halved until this many books are left. In a small library one cannot tell: it is taken as average."""
+        return math.log2((len(self.books) + 400) / (n + 20))
+
+    def _index(self, marks, points):
+        out = {}
+        for i, v in marks.items():
+            for f in v:
+                out.setdefault(f, array('I')).append(i)
+        for f, v in out.items():
+            self.points[f'{"t" if marks is self.traits else "g"}{f}'] = points(f) * self._rare(len(v))
+        return out
+
     def _more(self, path):
         """Traits of books and pairs named by readers. Catalogs may have them or not."""
+        kinds = {}
         try:
             db = sqlite3.connect(f'file:{path}?mode=ro', uri=True)
         except sqlite3.Error:
-            return
+            return kinds
         try:
             tables = {r[0] for r in db.execute("select name from sqlite_master where type='table'")}
             if {'traits', 'book_traits'} <= tables:
-                kind = dict(db.execute('select id,kind from traits'))
+                kinds = {t: KINDS[k] for t, k in db.execute('select id,kind from traits') if k in KINDS}
+                shares = {}
                 for b, t, share in db.execute('select book_id,trait_id,share from book_traits'):
-                    if b in self.books and kind.get(t) in KINDS:
-                        self.traits.setdefault(b, {})[t] = KINDS[kind[t]] * (1.0 if share is None else float(share))
+                    if b in self.books and t in kinds:
+                        share = 1.0 if share is None else min(1.0, max(0.0, round(float(share), 2)))
+                        self.traits.setdefault(b, {})[t] = shares.setdefault(share, share)
             if 'book_similars' in tables:
-                worths = [.4 / (1 + n / 20) for n in range(100)]
+                worths = [READERS / (1 + n / 20) for n in range(100)]
                 for b, other, place in db.execute('select book_id,similar_book_id,sort_order from book_similars'):
                     if b in self.books and other in self.books and b != other:
                         worth = worths[min(99, max(0, int(place or 0)))]
@@ -84,62 +113,109 @@ class Likeness:
             pass  # not what was expected: without them then
         finally:
             db.close()
+        return kinds
+
+    def _words(self):
+        """The words an annotation stands out by. Endings are cut off: a planet and planets are the same."""
+        number, of, counts = {}, {}, array('I')
+        for i, b in self.books.items():
+            if b.get('description'):
+                mine = Counter()
+                for w in A_WORD.findall(b['description'][:700].lower()):
+                    if (n := number.get(w)) is None:
+                        short = ENDING.sub('', w)[:7]
+                        short = '=' + (short if len(short) > 3 else w[:4])
+                        if (n := number.get(short)) is None:
+                            n = number[short] = len(counts)
+                            counts.append(0)
+                        number[w] = n
+                    mine[n] += 1
+                for n in mine:
+                    counts[n] += 1
+                of[i] = array('I', (n for n, x in mine.items() for _ in range(min(x, 2))))
+        most = max(8, len(self.books) * .06)
+        self.word_points = array('f', (WORD * self._rare(n) if 1 < n <= most else 0 for n in counts))
+        self.words, self.word_index = {}, {}
+        for i, v in of.items():
+            mine = Counter(n for n in v if self.word_points[n])
+            best = heapq.nlargest(WORDS, mine, key=lambda n: (mine[n] * self.word_points[n], n))
+            if best:
+                self.words[i] = array('I', best)
+                for n in best:
+                    self.word_index.setdefault(n, array('I')).append(i)
 
     @staticmethod
-    def _dot(a, b):
-        return sum(x * b[f] for f, x in a.items() if f in b) if a and b else 0
+    def _votes(b):
+        """(rating, votes) of all sites together"""
+        r = b['ratings'].values()
+        votes = sum(max(v, 1) for _, v in r)
+        return (sum(x * max(v, 1) for x, v in r) / votes, votes) if votes else (0, 0)
+
+    def _good(self, rating, votes):
+        """What the community thinks of it, in the same points: a few votes do not decide, no votes say nothing"""
+        if not votes:
+            return 0
+        return round((rating - self.middle) * votes / (votes + 50) + max(0, min(.7, math.log10(votes) / 2 - .75)), 2)
+
+    @staticmethod
+    def _sum(points):
+        """Common marks repeat one another, so each next one adds less"""
+        return sum(x * .7 ** n for n, x in enumerate(sorted(points, reverse=True)))
 
     def like(self, a, b):
-        """How much two books are alike, from 0 to about 1.5. About half of a catalog may have no traits: nothing is known against such
-        a book, but a genre alone says little, and everything of one genre must not stand before what is really alike."""
-        g = self._dot(self.genres[a], self.genres[b])
-        ta, tb = self.traits.get(a), self.traits.get(b)
-        near = .5 * g + (.5 * self._dot(ta, tb) if ta and tb else 0)
-        same = .25 if set(self.books[a]['authors']) & set(self.books[b]['authors']) else 0
-        return near + same + self.pairs.get(a, {}).get(b, 0)
+        """(points, the main reason): how much two books are alike"""
+        A, B, p = self.books[a], self.books[b], self.points
+        same = set(self.genres[a]) & set(self.genres[b])
+        genre = sum(p[f'g{g}'] for g in same) + MORE_GENRES * min(2, len(same) - 1) if same else 0
+        other = not same and self.roots[a] and self.roots[b] and not set(self.roots[a]) & set(self.roots[b])
+        ta, tb = self.traits.get(a) or {}, self.traits.get(b) or {}
+        traits = self._sum([p[f't{t}'] * math.sqrt(x * tb[t]) for t, x in ta.items() if t in tb])
+        words = min(5, self._sum([self.word_points[w] for w in set(self.words.get(a, ())) & set(self.words.get(b, ()))]))
+        about = sorted((genre, traits, words), reverse=True)  # three ways to say the same
+        x = about[0] + .5 * (about[1] + about[2]) + (OTHER_GENRE if other else 0)
+        near, author = self.pairs.get(a, {}).get(b, 0), bool(set(A['authors']) & set(B['authors']))
+        x += near + AUTHOR * author
+        if not author and self.translators.get(a, set()) & self.translators.get(b, set()):
+            x += TRANSLATOR
+        if A.get('year') and B.get('year'):
+            x += next(v for most, v in YEARS if abs(A['year'] - B['year']) <= most)
+        return x, 'readers' if near else 'author' if author else 'traits' if traits >= max(genre, words) else 'words' if words > genre else 'genre'
 
-    def sure(self, a, b):
-        """Is it known what both are about, or have readers named them together? Otherwise only genre and author are compared."""
-        return a in self.traits and b in self.traits or b in self.pairs.get(a, ())
-
-    def enough(self, a, b, x):
-        return x >= (ENOUGH if self.sure(a, b) else ENOUGH_GENRE)
-
-    def around(self, a, most=400):
-        """Books worth comparing with this one: with the same rare marks, by the same author, named by readers."""
-        out = {}
-        for v, index in ((self.genres[a], self.genre_index), (self.traits.get(a) or {}, self.trait_index)):
-            rare = [f for f in v if len(index[f]) <= max(3000, len(self.books) // 10)] or sorted(v, key=lambda f: len(index[f]))[:1]
-            vectors = self.genres if index is self.genre_index else self.traits
-            for f in rare:
-                x = v[f]
-                for b in index[f]:
-                    out[b] = out.get(b, 0) + x * vectors[b][f]
+    def around(self, a, most=150):
+        """Books worth comparing with this one. Each reason brings its own, the best by this reason: the well described must not push out the rest."""
+        out, p, good = set(self.pairs.get(a, ())), self.points, self.good
         for x in self.books[a]['authors']:
-            for b in self.by_author[x]:
-                out[b] = out.get(b, 0) + .25
-        for b, x in self.pairs.get(a, {}).items():
-            out[b] = out.get(b, 0) + x
-        out.pop(a, None)
-        rows = sorted(out, key=lambda b: (-out[b], b))
-        # in their own measure: the traits of the others would leave no place to books without them
-        return rows[:most] + [b for b in rows[most:] if not self.sure(a, b)][:most // 2] if a in self.traits else rows[:most]
-
-    def worth(self, b):
-        """What the community thinks of it: from .5 to 1; a few votes do not decide"""
-        r = self.books[b]['ratings'].values()
-        votes = sum(max(v, 1) for _, v in r)
-        value = (sum(x * max(v, 1) for x, v in r) + 7 * 50) / (votes + 50)
-        return .5 + .5 * min(1, max(0, (value - 6) / 3))
+            out.update(self.by_author[x])
+        limit = max(3000, len(self.books) // 10)
+        for mine, index, key in ((self.genres[a], self.genre_index, 'g'), (self.traits.get(a) or (), self.trait_index, 't'), (self.words.get(a, ()), self.word_index, 'w')):
+            rare = [f for f in mine if len(index[f]) <= limit] or sorted(mine, key=lambda f: len(index[f]))[:1]
+            found = {}
+            for f in rare:
+                x = self.word_points[f] if key == 'w' else p[f'{key}{f}'] + (MORE_GENRES if key == 'g' else 0)
+                for b in index[f]:
+                    found[b] = found.get(b, 0) + x
+            out.update(heapq.nlargest(most, found, key=lambda b: (found[b] + good[b], b)))
+        out.discard(a)
+        return out
 
     def similar(self, a, limit=40, by_one=3):
-        """[(book, how much)], the best first, not more than three by one author"""
+        """[(book, points)], the best first, not more than three by one author"""
         found = []
         for b in self.around(a):
-            x = self.like(a, b)
-            if self.enough(a, b, x) and self.books[b]['title'] != self.books[a]['title']:
-                found.append((x * self.worth(b), b, x))
-        return [(b, x) for _, b, x in self.mixed(sorted(found, key=lambda r: (-r[0], r[1])), by_one)][:limit]
+            x, _ = self.like(a, b)
+            if self.fits(a, b, x) and self.books[b]['title'] != self.books[a]['title']:
+                found.append((x + self.good[b], b, x))
+        found.sort(key=lambda r: (r[2] < ENOUGH, -r[0], r[1]))  # what has only the genre in common fills the places that are left
+        found, of = self.mixed(found, by_one), Counter()
+        for n, (score, b, x) in enumerate(found):  # the second and the third book of one author a little lower
+            who = tuple(sorted(self.books[b]['authors']))
+            found[n] = score - 2 * of[who], b, x
+            of[who] += 1
+        return [(b, x) for _, b, x in sorted(found, key=lambda r: (r[2] < ENOUGH, -r[0], r[1]))][:limit]
+
+    def fits(self, a, b, x):
+        """Alike, or at least of the same genre: where nothing more is known of the books this is all there is"""
+        return x >= ENOUGH or x > .3 and not set(self.genres[a]).isdisjoint(self.genres[b])
 
     def mixed(self, rows, by_one):
         """Not a row of books by one author"""
@@ -150,6 +226,23 @@ class Likeness:
             if seen[who] <= by_one:
                 out.append(r)
         return out
+
+    def best(self, liked, dice, skip):
+        """[(points, book)]: the best of all books, for those of whom little is known. Those in the genres of the liked books go first."""
+        near = {g for a in liked for g in self.genres[a]}
+        rows = []
+        for b, x in self.books.items():
+            if x['ratings'] and not skip(b):
+                rating, votes = self._votes(x)
+                value = (rating * votes + self.middle * 300) / (votes + 300)
+                if votes >= 20 and value > self.middle:
+                    rows.append((value + .5 * bool(near & set(self.genres[b])) + .6 * dice(b), b))
+        seen, out = {}, []
+        for r in self.mixed(sorted(rows, key=lambda r: (-r[0], r[1])), 1):  # of every kind, not one genre that is rated high
+            root = self.roots[r[1]][:1]
+            seen[root] = seen.get(root, 0) + 1
+            out.append((r[0] - .15 * seen[root], r[1]))
+        return [(3 * (x - self.middle), b) for x, b in sorted(out, key=lambda r: (-r[0], r[1]))[:60]]  # what is like a liked book is worth more
 
     def too_early(self, b, heard):
         """Is there a book before it in its series that was not heard yet?"""
@@ -232,7 +325,8 @@ class Recs:
         return liked, bad, heard
 
     def picks(self, me, closed):
-        """[(book, the liked book it is like)] for the shelf; they change a little from day to day"""
+        """[(book, the liked book it is like, why)] for the shelf; they change a little from day to day.
+        why: readers, author, traits, words, genre, and top without a liked book"""
         like = self.likeness()
         liked, bad, heard = self.taste(me)
         day = int(time.time() // DAY)
@@ -240,39 +334,58 @@ class Recs:
         if (kept := self.picked.get(me['id'])) and kept[0] == key:
             return kept[1]
         started = {s for b in heard for s in like.series_of(b)}  # their next books stand on the shelf "Continue series"
-        found = {}
-        for a in sorted((b for b in liked if b in like.books), key=lambda b: (-liked[b], b))[:30]:
-            for b in like.around(a, 250):
-                if b in heard or b in closed:
-                    continue
-                x = like.like(a, b)
-                if like.enough(a, b, x):
-                    found.setdefault(b, []).append((x * liked[a], a))
+
+        def dice(b):
+            return int.from_bytes(hashlib.blake2b(f'{me["id"]}/{day}/{b}'.encode(), digest_size=4).digest(), 'big') / 2 ** 32
+
+        def skip(b):
+            return b in heard or b in closed or b in bad or like.series_of(b) & started or like.too_early(b, heard)
+        known, found = sorted((b for b in liked if b in like.books), key=lambda b: (-liked[b], b))[:30], {}
+        for a in known:
+            for b in like.around(a, 100):
+                x, why = like.like(a, b)
+                if like.fits(a, b, x):
+                    found.setdefault(b, []).append((x * liked[a], a, why))
         rows = []
-        for b, why in found.items():
-            if like.series_of(b) & started or like.too_early(b, heard):
+        for b, near in found.items():
+            if skip(b):
                 continue
-            why.sort(key=lambda r: (-r[0], r[1]))
-            score = (why[0][0] + .15 * min(2, sum(x for x, _ in why[1:]))) * like.worth(b)
+            near.sort(key=lambda r: (-r[0], r[1]))
+            score = near[0][0] + .15 * min(12, sum(r[0] for r in near[1:])) + like.good[b]
             if bad:
-                score *= 1 - .5 * min(1, max((like.like(a, b) for a in bad if a in like.books), default=0))
-            dice = int.from_bytes(hashlib.blake2b(f'{me["id"]}/{day}/{b}'.encode(), digest_size=4).digest(), 'big') / 2 ** 32
-            rows.append((score * (1 + .15 * dice), b, why[0][1]))
-        rows = like.mixed(sorted(rows, key=lambda r: (-r[0], r[1])), 2)
-        out = [(b, a) for _, b, a in self.in_turn(rows, lambda r: like.sure(r[2], r[1]))][:60]
+                score -= .5 * max((like.like(a, b)[0] for a in bad if a in like.books), default=0)
+            rows.append((score + 1.5 * dice(b), b, near[0][1], near[0][2]))
+        rows, of = like.mixed(sorted(rows, key=lambda r: (-r[0], r[1])), 2), Counter()
+        for n, r in enumerate(rows):  # not all of them after one liked book
+            rows[n] = (r[0] - .5 * of[r[2]], *r[1:])
+            of[r[2]] += 1
+        rows = self.in_turn(sorted(rows, key=lambda r: (-r[0], r[1])))[:60]
+        if len(known) < TASTE or len(rows) < 20:
+            there = {r[1] for r in rows}
+            top = [(x, b, None, 'top') for x, b in like.best(known, dice, lambda b: b in there or skip(b))]
+            rows = (self.in_turn(rows + top) if len(known) < TASTE else rows + top)[:60]
+        out = [r[1:] for r in rows]
         if len(self.picked) > 200:
             self.picked.clear()
         self.picked[me['id']] = key, out
         return out
 
     @staticmethod
-    def in_turn(rows, sure):
-        """Every third place for books of which little is known yet, if they do not get it by themselves: otherwise
-        half of the catalog would never come to the shelf."""
-        known, other, out = [r for r in rows if sure(r)], [r for r in rows if not sure(r)], []
-        while known or other:
-            late = other and not any(not sure(r) for r in out[-2:]) and len(out) > 1
-            out.append((other if not known or late or other and other[0][0] > known[0][0] else known).pop(0))
+    def in_turn(rows):
+        """Steps of a ladder: the best go first, but no reason takes more than its part while there are others. So the shelf does not
+        become ten books by the liked authors, and books of which only the genre is known do not stay out of sight."""
+        steps, out = {}, []
+        for r in rows:
+            steps.setdefault('genre' if r[3] in ('genre', 'words') else r[3], []).append(r)
+        while steps:
+            last = Counter('genre' if r[3] in ('genre', 'words') else r[3] for r in out[-9:])
+            free = [s for s in steps if last[s] < MOST] or list(steps)
+            if 'genre' in free and len(out) >= AT_LEAST - 1 and not any(r[3] in ('genre', 'words') for r in out[1 - AT_LEAST:]):
+                free = ['genre']
+            step = max(free, key=lambda s: steps[s][0][0])
+            out.append(steps[step].pop(0))
+            if not steps[step]:
+                del steps[step]
         return out
 
     def fresh(self, me, open_):
@@ -302,7 +415,7 @@ class Recs:
                 why = 'author'
             elif set(e['reader_ids']) & voices:
                 why = 'narrator'
-            elif not r['voice'] and (near := max(((like.like(a, b), a) for a in top), default=None)) and near[0] >= (NEWS if like.sure(near[1], b) else NEWS_GENRE):
+            elif not r['voice'] and (near := max(((like.like(a, b)[0], a) for a in top), default=None)) and near[0] >= NEWS:
                 why, name = 'like', like.books[near[1]]['title']
             else:
                 continue
@@ -345,7 +458,7 @@ class Recs:
         tr, out, titles = self.tr(), [], self.likeness().books
         fresh = self.fresh(me, open_)[:limit]
         new = {b for _, b, _ in fresh}
-        picks = [(None, b, dict(like=titles[a]['title'])) for b, a in self.picks(me, set(titles) - books) if b not in new]
+        picks = [(None, b, dict(like=titles[a]['title'], why=why) if a else dict(why=why)) for b, a, why in self.picks(me, set(titles) - books) if b not in new]
         for name, key, rows in (('new', 'FreeLibraryShelfNew', fresh), ('for-you', 'FreeLibraryShelfForYou', picks)):
             if cards := self.as_cards(me, rows, open_, limit):
                 out.append(dict(id=f'free-library-{name}', label=tr[f'shelf_{name}'.replace('-', '_')], labelStringKey=key, type='book', entities=cards, total=len(cards)))
@@ -358,7 +471,7 @@ class Recs:
         except (OSError, urllib.error.HTTPError) as x:
             log.warning('shelves of one\'s own: %s', x)
             return shelves
-        if any(s['id'] == 'free-library-for-you' and len(s['entities']) >= 4 for s in mine):
+        if any(s['id'] == 'free-library-for-you' and sum('like' in x['freeLibrary'] for x in s['entities']) >= 4 for s in mine):
             shelves = [s for s in shelves if s['id'] != 'discover']
         at = max((n + 1 for n, s in enumerate(shelves) if s['id'].startswith('continue-')), default=0)
         return shelves[:at] + mine + shelves[at:]

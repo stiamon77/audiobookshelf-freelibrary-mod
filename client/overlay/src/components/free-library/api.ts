@@ -107,6 +107,8 @@ export interface CardInfo {
 export interface WhyHere {
   /** the title of a book the listener liked */
   like?: string
+  /** the main reason; modules before 0.16 do not tell it */
+  why?: 'readers' | 'author' | 'traits' | 'words' | 'genre' | 'top'
   fresh?: 'series' | 'author' | 'voice' | 'narrator' | 'like'
   name?: string
 }

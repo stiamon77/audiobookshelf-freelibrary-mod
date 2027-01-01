@@ -40,6 +40,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 -c "import json; json.load(open('NOTES.json', encoding='utf-8'))[open('VERSION').read().strip()]"
+          # Debian 12 and Ubuntu 22.04 have an older Python than this machine
+          docker run --rm -v "$PWD:/m:ro" -w /m python:3.9-slim python -c "import glob; [compile(open(f, encoding='utf-8').read(), f, 'exec') for d in ('server', 'system') for f in glob.glob(d + '/*.py')]"
           mkdir old
           gh release download --pattern 'manifest.json' --dir old || echo 'no release yet'
           python3 ci/publish.py plan old | tee -a "$GITHUB_OUTPUT"

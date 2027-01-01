@@ -69,7 +69,9 @@ export default {
     why() {
       if (!this.note) return ''
       if (this.note.fresh) return this.$strings[`FreeLibraryFresh_${this.note.fresh}`] || ''
-      return this.note.like ? this.$getString('FreeLibraryLike', [this.note.like]) : ''
+      if (this.note.why === 'top') return this.$strings.FreeLibraryLike_top
+      const kind = ['author', 'genre'].includes(this.note.why) ? `FreeLibraryLike_${this.note.why}` : 'FreeLibraryLike'
+      return this.note.like ? this.$getString(kind, [this.note.like]) : ''
     },
     card() {
       return this.series ? null : this.state.cards[this.items[0]] || null

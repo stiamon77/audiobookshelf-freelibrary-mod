@@ -74,7 +74,7 @@ Open the downloaded file on the phone and allow the installation. Later the app 
 
 ### Recommendations
 
-- **You may like:** a shelf on the home page with books similar to those you have finished or rated well. Each says what it is like.
+- **You may like:** a shelf on the home page with books similar to those you have finished or rated well. Everything known is added up: what readers name together, the author, the traits, the genre, the words of the annotation, the year, the ratings. Genres alone are enough. Each card says why it is there. Until your taste is known, these are the books rated best.
 - **New for you:** the next book of a series, a new book by an author you like, a new recording of a book you know. It fills when the catalog is updated.
 - **Similar books:** a row on the page of every book.
 - Everything is counted on your server from genres, authors, ratings and what you have heard. Nothing is sent anywhere. One switch in the settings turns it off.

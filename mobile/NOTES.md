@@ -1,4 +1,4 @@
-**New:** “Listen” on a book that is not on the server yet downloads it, and the book starts by itself. Pressed on a shelf or beside another narrator, it no longer plays a voice that asks to wait and silence. Keep the app open: Android does not let a book start from the background, then a note tells that it is ready.
+**New:** books on the shelf “You may like” say why they are there: like a book you loved, by the same author, of the same genre, or highly rated. Needs the module 0.16.0; with an older one the shelf looks as before.
 
 ## About the app
 
@@ -8,7 +8,7 @@ Install: download the `.apk` on the phone and open it. Android asks once for the
 
 ---
 
-**Новое:** «Слушать» у книги, которой ещё нет на сервере, загружает её, и книга запускается сама. Раньше, если нажать на полке или у другого чтеца, играл голос «подождите» и тишина. Приложение держите открытым: из фона Android запускать книгу не даёт, тогда придёт сообщение, что она готова.
+**Новое:** на полке «Вам может понравиться» у каждой книги написана причина: похожа на любимую, того же автора, того же жанра или с высокой оценкой. Нужен модуль 0.16.0, со старым полка выглядит по-прежнему.
 
 ## О приложении
 

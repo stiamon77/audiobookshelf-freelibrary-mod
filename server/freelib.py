@@ -1432,7 +1432,8 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs):
             want = None if ours or not known else known  # nothing is said of the files: everything there, or what the link names, is the book
             limit = None if ours or want else 3 * self.cat.size(e) + (1 << 26)
             got, shares, asked, complete = {}, [], [], False
-            folders = [f"t{n}-{(re.findall(r'btih:(\w+)', m['link']) or ['x'])[0].upper()[:16]}" for n, m in enumerate(group)]
+            marks = [(re.findall(r'btih:(\w+)', m['link']) or ['x'])[0].upper()[:16] for m in group]
+            folders = [f't{n}-{x}' for n, x in enumerate(marks)]
 
             def progress(d, speed, peers, total):
                 if not want and not asked:

@@ -8,15 +8,24 @@ import type { WhyHere } from './api'
 /** What the module says of a card on its own shelves: whose likeness it is, or what is new about it. */
 const noteOf = (item: LibraryItem) => (item as LibraryItem & { freeLibrary?: WhyHere }).freeLibrary
 
-/** Under the title and the author: "like Gobseck" */
-export default function FreeLibraryWhy({ libraryItem }: { libraryItem: LibraryItem }) {
+/** "like Gobseck", "by the author of Gobseck": the main reason the book is here */
+function useReason(note?: WhyHere) {
   const t = useTypeSafeTranslations()
-  const note = noteOf(libraryItem)
-  const like = note?.like ?? note?.name
-  if (!like) return null
+  const title = note?.like ?? note?.name
+  if (note?.why === 'top') return t('FreeLibraryLike_top')
+  if (!title) return null
+  if (note?.why === 'author') return t('FreeLibraryLike_author', { title })
+  if (note?.why === 'genre') return t('FreeLibraryLike_genre', { title })
+  return t('FreeLibraryLike', { title })
+}
+
+/** Under the title and the author */
+export default function FreeLibraryWhy({ libraryItem }: { libraryItem: LibraryItem }) {
+  const reason = useReason(noteOf(libraryItem))
+  if (!reason) return null
   return (
     <div cy-id="freeLibraryLike" className="min-w-0 text-yellow-400" style={{ fontSize: '0.8em' }}>
-      <TruncatingTooltipText lazy text={t('FreeLibraryLike', { title: like })} position="bottom" />
+      <TruncatingTooltipText lazy text={reason} position="bottom" />
     </div>
   )
 }
@@ -25,7 +34,8 @@ export default function FreeLibraryWhy({ libraryItem }: { libraryItem: LibraryIt
 export function FreeLibraryWhyMark({ libraryItem, bare }: { libraryItem: LibraryItem; bare: boolean }) {
   const t = useTypeSafeTranslations()
   const note = noteOf(libraryItem)
-  const text = note?.fresh ? t(`FreeLibraryFresh_${note.fresh}`) : bare && note?.like ? t('FreeLibraryLike', { title: note.like }) : null
+  const reason = useReason(note)
+  const text = note?.fresh ? t(`FreeLibraryFresh_${note.fresh}`) : bare ? reason : null
   if (!text) return null
   return (
     <span
