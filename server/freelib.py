@@ -83,6 +83,19 @@ def env_file(path):
     return out
 
 
+def outside(path):
+    """In a container: does the folder lie on a disk of the host? What is written beside goes away together with the container."""
+    path, best = os.path.realpath(path), '/'
+    try:
+        for line in open('/proc/self/mountinfo', encoding='utf-8'):
+            at = re.sub(r'\\(\d{3})', lambda m: chr(int(m[1], 8)), line.split()[4])
+            if (path + '/').startswith(at.rstrip('/') + '/') and len(at) > len(best):
+                best = at
+    except OSError:
+        return True
+    return best != '/'
+
+
 class Config:
     def __init__(self):
         abs_env = env_file(os.environ.get('FL_ABS_ENV', '/etc/default/audiobookshelf'))
@@ -100,6 +113,8 @@ class Config:
         self.p2p_peers = [x.rsplit(':', 1) for x in os.environ.get('FL_P2P_PEERS', '').split()]
         self.p2p_trackers = os.environ.get('FL_P2P_TRACKERS', '').split()
         self.p2p_address = os.environ.get('FL_P2P_ADDRESS', '')
+        self.p2p_port = int(os.environ.get('FL_P2P_PORT') or 0)  # in a container it has to be known beforehand
+        self.box = bool(os.environ.get('FL_CONTROL'))  # in a container, see docker/
         self.dht = [(a, int(p)) for a, p in (x.rsplit(':', 1) for x in os.environ.get('FL_DHT', '').split())]
         self.poll = float(os.environ.get('FL_POLL', '5'))
 
@@ -549,6 +564,8 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs):
                 other = os.path.normpath(f['fullPath'])
                 if lib['id'] != self.st.get('library_id') and (path + '/').startswith(other + '/') or (other + '/').startswith(path + '/') and lib['id'] != self.st.get('library_id'):
                     raise Fail('folder_in_library', name=lib['name'])
+        if self.cfg.box and not outside(path):
+            raise Fail('folder_inside')
         return path
 
     def set_folder(self, path):
@@ -1249,7 +1266,7 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs):
     def p2p_settings(self):
         x = self.st.get('p2p')
         if not x['port']:  # the well-known 6881-6889 are the first to be blocked
-            x = self.st.set('p2p', dict(x, port=random.randint(20000, 60000)))
+            x = self.st.set('p2p', dict(x, port=self.cfg.p2p_port or random.randint(20000, 60000)))
         return dict(x, address=self.cfg.p2p_address or '0.0.0.0')
 
     def start_p2p(self):

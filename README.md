@@ -112,11 +112,36 @@ An observer without a VPN still sees that your server talks to many addresses.
 
 ## Requirements
 
-- Audiobookshelf installed from the **deb package** (Debian, Ubuntu) with systemd. Docker is not supported yet.
+- Audiobookshelf in **Docker** (amd64 or arm64) or installed from the **deb package** (Debian, Ubuntu) with systemd.
 - A version of Audiobookshelf that has a build: see the notes of the [latest release](../../releases/latest).
-- Python 3.9 or newer, 500 MB of free disk space and 200 MB of free memory for the installation, plus space for the books.
+- For the package: Python 3.9 or newer. 500 MB of free disk space and 200 MB of free memory for the installation, plus space for the books.
 
 ## Installation
+
+### Docker
+
+Our image is the official Audiobookshelf with the module running beside it. Change the `image` line in your `compose.yml` and open the port for sharing:
+
+```yaml
+    image: ghcr.io/stiamon77/audiobookshelf-freelibrary:latest
+    ports:
+      - 13378:80
+      - 45890:45890
+```
+
+```sh
+docker compose up -d
+```
+
+Folders, users and books stay where they are. The first start makes a copy of the database in `config/free-library/backup`. A whole example is in [`docker/compose.yml`](docker/compose.yml).
+
+- Choose the folder for the books inside a connected one, for example `/audiobooks/free-library`. The module refuses a folder that would go away together with the container.
+- The port for sharing has to be the same on both sides and in the settings of the module.
+- The module lies in `config/free-library` and updates itself. `docker compose pull` is needed only for a new Audiobookshelf.
+- A VPN of the host is not visible inside the container. Run the VPN in a container of its own and join its network: `network_mode: service:vpn`.
+- You can go back at any time: delete the module in its settings and put the former `image` line back.
+
+### deb package
 
 On the server:
 
@@ -131,9 +156,15 @@ From Windows over SSH, with the files of the [`windows`](windows) folder:
 install.cmd root@server
 ```
 
-Audiobookshelf restarts. The installer first makes a copy of its database in `/var/backups/abs-free-library`. Then open **Settings → Free Library** and follow the steps. On the second one give your catalog: a link or a file.
+Audiobookshelf restarts. The installer first makes a copy of its database in `/var/backups/abs-free-library`.
+
+### Then
+
+Open **Settings → Free Library** and follow the steps. On the second one give your catalog: a link or a file.
 
 ## Commands
+
+In Docker write `docker exec <container>` in place of `sudo`. After `uninstall` the container works as plain Audiobookshelf; the command `install` switches the module on again.
 
 | Command | What it does |
 |---|---|
@@ -167,6 +198,7 @@ The official phone app asks Audiobookshelf directly, so it does not get the new 
 - `client/` holds the pages. Audiobookshelf has no plugins, so they are built into a copy of the official web client of exactly the same release. The stock client stays in place.
 - `mobile/` holds the changes that turn the official app into Free Library for Audiobookshelf, and its check on a virtual phone.
 - `system/` holds the systemd units and the updater.
+- `docker/` holds the image and its check: replacing the official image, updates, going back, removal.
 - A stop list is a tag on the hidden books which the listener is not allowed to see. If the owner of the API key hides something, the module creates a service user `free-library`, so that it still sees all books itself.
 
 ## The catalog

@@ -125,7 +125,7 @@ class P2P:
         self.folder, self.trackers, self.peers = folder, trackers or TRACKERS, peers
         self.plain = bool(trackers)  # given explicitly, for tests
         os.makedirs(folder, exist_ok=True)
-        self.lock = threading.RLock()
+        self.lock, self.hearing, self.nodes = threading.RLock(), threading.Lock(), None
         self.index_file = os.path.join(folder, 'index.json')
         try:
             self.index = json.load(open(self.index_file, encoding='utf-8'))
@@ -135,8 +135,8 @@ class P2P:
         self.known, self.near = {}, {}  # {hash: what is inside}, {hash: addresses}: several books from one torrent do not look for the same again
         self.met = {}  # {hash: addresses}: who has come for what is offered
         self.offered = {}  # {hash: path}: what is shared and is not a book, the catalog itself
-        self.session = lt.session(network(cfg))
-        self.session.set_alert_mask(lt.alert.category_t.error_notification | lt.alert.category_t.tracker_notification | lt.alert.category_t.status_notification | lt.alert.category_t.connect_notification)
+        kinds = lt.alert.category_t  # libtorrent 2.1 has neither set_alert_mask() nor status() of a session, the older ones know this way too
+        self.session = lt.session(dict(network(cfg), alert_mask=int(kinds.error_notification | kinds.tracker_notification | kinds.status_notification | kinds.connect_notification)))
         self.listen_error, self.tracker_ok, self.taking = None, 0, set()
         self.asked, self.people = {}, {}  # {hash: when the trackers were asked}; {hash: what they said and what we see}
         if self.plain:
@@ -293,7 +293,18 @@ class P2P:
     def _who(self, t):
         """(addresses known, nodes of the DHT): nobody has it, or nobody answers?"""
         s, own = t.status(), sum(1 for _ in self.peers or [])
-        return max(0, s.list_peers - own), self.session.status().dht_nodes if self.session.is_dht_running() else None
+        return max(0, s.list_peers - own), self._nodes() if self.session.is_dht_running() else None
+
+    def _nodes(self):
+        """How many nodes of the DHT are known. libtorrent answers with an alert, and another thread may be the one that reads it."""
+        self.nodes = None
+        self.session.post_session_stats()
+        for _ in range(15):
+            self._hear()
+            if self.nodes is not None:
+                break
+            time.sleep(.2)
+        return self.nodes or 0
 
     def fetch(self, link, want, folder, progress, stop, wait=180, find=None, old=None, limit=None):
         """Take from a torrent the files of one book. want: {name: size}; None: the sound and the text in it, or of them those whose numbers
@@ -397,18 +408,24 @@ class P2P:
         time.sleep(seconds)
 
     # ---------- what is going on ----------
+    def _hear(self):
+        """What libtorrent reports. The next pop_alerts() destroys these alerts, so one thread at a time."""
+        with self.hearing:
+            for a in self.session.pop_alerts():
+                if isinstance(a, lt.session_stats_alert):
+                    self.nodes = a.values.get('dht.dht_nodes', 0)
+                elif isinstance(a, lt.listen_failed_alert):
+                    self.listen_error = a.error.message() if hasattr(a, 'error') else str(a)
+                elif isinstance(a, lt.listen_succeeded_alert):
+                    self.listen_error = None
+                elif isinstance(a, lt.tracker_reply_alert):
+                    self.tracker_ok = time.time()
+                elif isinstance(a, (lt.peer_connect_alert, lt.peer_disconnected_alert)) and CAME.search(a.message()) and a.handle.is_valid() and (h := str(a.handle.info_hash()).upper()) in self.offered:
+                    self.met.setdefault(h, set()).add(a.endpoint[0])  # who takes the catalog, or has it
+
     def view(self):
         """Totals and one row per book."""
-        now = time.time()
-        for a in self.session.pop_alerts():
-            if isinstance(a, lt.listen_failed_alert):
-                self.listen_error = a.error.message() if hasattr(a, 'error') else str(a)
-            elif isinstance(a, lt.listen_succeeded_alert):
-                self.listen_error = None
-            elif isinstance(a, lt.tracker_reply_alert):
-                self.tracker_ok = now
-            elif isinstance(a, (lt.peer_connect_alert, lt.peer_disconnected_alert)) and CAME.search(a.message()) and a.handle.is_valid() and (h := str(a.handle.info_hash()).upper()) in self.offered:
-                self.met.setdefault(h, set()).add(a.endpoint[0])  # who takes the catalog, or has it
+        self._hear()
         people = {}
         rows, total = {}, dict(up=0, uploaded=0, peers=0, encrypted=0, incoming=False, torrents=0)
         with self.lock:

@@ -147,6 +147,7 @@
   "FreeLibraryError_folder_not_absolute": "Укажите полный путь к папке, например /audiobooks/free-library.",
   "FreeLibraryError_folder_fixed": "Библиотека уже создана, папку изменить нельзя.",
   "FreeLibraryError_folder_in_library": "Папка пересекается с библиотекой «{name}». Нужна отдельная.",
+  "FreeLibraryError_folder_inside": "Эта папка внутри контейнера и пропадёт вместе с ним. Подключите папку для книг в разделе volumes и выберите её.",
   "FreeLibraryError_folder_not_empty": "Выбранная папка не пустая. Выберите пустую или допишите в конце пути имя новой.",
   "FreeLibraryError_folder_not_writable": "Audiobookshelf не может писать в эту папку. Проверьте права пользователя audiobookshelf.",
   "FreeLibraryError_no_folder": "Папка не выбрана, шаг 2.",

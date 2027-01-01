@@ -147,6 +147,7 @@
   "FreeLibraryError_folder_not_absolute": "Enter the full path, for example /audiobooks/free-library.",
   "FreeLibraryError_folder_fixed": "The library already exists, so the folder cannot be changed.",
   "FreeLibraryError_folder_in_library": "The folder overlaps with the library “{name}”. Use a separate one.",
+  "FreeLibraryError_folder_inside": "This folder is inside the container and goes away with it. Connect a folder for the books under volumes and choose that one.",
   "FreeLibraryError_folder_not_empty": "The chosen folder is not empty. Choose an empty one or add a new name to the end of the path.",
   "FreeLibraryError_folder_not_writable": "Audiobookshelf cannot write to this folder. Check the rights of the audiobookshelf user.",
   "FreeLibraryError_no_folder": "No folder chosen, step 2.",

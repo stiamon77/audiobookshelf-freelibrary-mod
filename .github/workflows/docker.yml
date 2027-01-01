@@ -1,0 +1,100 @@
+# The image: the official Audiobookshelf with the module beside it. It is built when there is a release for an
+# Audiobookshelf without an image yet, or when something in docker/ has changed. A new module alone needs no
+# new image: inside a container it updates itself.
+name: Docker image
+
+on:
+  workflow_run: # also four times a day, when the build looks for a new Audiobookshelf
+    workflows: [Build and publish]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/audiobookshelf-freelibrary
+
+jobs:
+  plan:
+    if: vars.RELEASES == 'on' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      abs: ${{ steps.plan.outputs.abs }}
+      parts: ${{ steps.plan.outputs.parts }}
+      build: ${{ steps.plan.outputs.build }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Log in
+        run: echo '${{ github.token }}' | docker login ghcr.io -u '${{ github.actor }}' --password-stdin
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --pattern manifest.json
+          abs=$(python3 -c "import json; print(max(json.load(open('manifest.json'))['clients'], key=lambda v: [int(x) for x in v.split('.')]))")
+          parts=$(cat docker/Dockerfile docker/abs-free-library docker/build.sh | sha256sum | cut -c1-12)
+          docker manifest inspect "ghcr.io/advplyr/audiobookshelf:$abs" > /dev/null # the official one may come later than the package
+          have=$(docker buildx imagetools inspect "$IMAGE:$abs" --format '{{json .Image}}' 2>/dev/null || true)
+          build=true
+          if grep -q "\"$parts\"" <<< "$have"; then build=false; fi
+          printf '%s\n' "abs=$abs" "parts=$parts" "build=$build" | tee -a "$GITHUB_OUTPUT"
+
+  image:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, on: ubuntu-24.04 }
+          - { arch: arm64, on: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.on }}
+    permissions:
+      contents: read
+      packages: write
+    env:
+      ABS: ${{ needs.plan.outputs.abs }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --dir release
+          docker/build.sh release "$ABS" context
+          docker build --tag image --build-arg ABS="$ABS" --build-arg REPO="$GITHUB_REPOSITORY" \
+            --label org.opencontainers.image.source="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label org.opencontainers.image.description='Audiobookshelf with the Free Library module' \
+            --label org.opencontainers.image.version="$ABS" \
+            --label org.opencontainers.image.licenses=GPL-3.0 \
+            --label io.github.stiamon77.parts='${{ needs.plan.outputs.parts }}' context
+      - name: Check
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends python3-libtorrent ffmpeg
+          sudo docker/check.sh image "ghcr.io/advplyr/audiobookshelf:$ABS" release
+      - name: Push
+        run: |
+          echo '${{ github.token }}' | docker login ghcr.io -u '${{ github.actor }}' --password-stdin
+          docker tag image "$IMAGE:$ABS-${{ matrix.arch }}"
+          docker push "$IMAGE:$ABS-${{ matrix.arch }}"
+
+  publish: # only when both are good
+    needs: [plan, image]
+    runs-on: ubuntu-24.04
+    permissions:
+      packages: write
+    env:
+      ABS: ${{ needs.plan.outputs.abs }}
+    steps:
+      - run: |
+          echo '${{ github.token }}' | docker login ghcr.io -u '${{ github.actor }}' --password-stdin
+          docker buildx imagetools create --tag "$IMAGE:$ABS" --tag "$IMAGE:latest" "$IMAGE:$ABS-amd64" "$IMAGE:$ABS-arm64"
+          docker buildx imagetools inspect "$IMAGE:latest"

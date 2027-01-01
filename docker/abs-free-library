@@ -1,0 +1,293 @@
+#!/usr/bin/env python3
+"""Free Library in a container: starts Audiobookshelf and the module beside it.
+
+  abs-free-library run         what the container runs
+  abs-free-library status      what is installed
+  abs-free-library update      look for a new version now and install it
+  abs-free-library export      SQL with files and magnet links of the shared books, for the catalog's keeper
+  abs-free-library uninstall   switch the module off; books, the library and settings stay
+  abs-free-library uninstall --purge        the same, and forget the settings
+  abs-free-library uninstall --everything   delete also the library, the downloaded books and the settings
+  abs-free-library install     switch it on again
+
+The module lies in /config/free-library and updates itself; this program belongs to the image and does as little as
+possible: it chooses the web client, restarts what has to be restarted and passes the log on. If the module
+fails, Audiobookshelf goes on. If Audiobookshelf ends, so does the container, like the official one.
+"""
+import json
+import os
+import random
+import signal
+import socketserver
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+IMAGE = '/opt/abs-free-library'
+APP = os.environ.get('FL_ABS_APP', '/app')
+CONFIG = os.environ.get('CONFIG_PATH', '/config')
+HOME = os.environ.get('FL_HOME') or os.path.join(CONFIG, 'free-library')
+ROOT, OFF = f'{HOME}/module', f'{HOME}/off'
+RUN = os.path.join(tempfile.gettempdir(), f'abs-free-library-{os.getuid()}')
+CONTROL = f'{RUN}/control'
+REQUEST = f'{HOME}/data/update-request'
+SERVER, MODULE = 'audiobookshelf', 'abs-free-library'
+ENV = dict(
+    os.environ, FL_ROOT=ROOT, FL_DATA=f'{HOME}/data', FL_UPDATE_STATUS=f'{HOME}/update/status.json', FL_CLIENTS=f'{ROOT}/clients', FL_ADDONS=f'{HOME}/addons',
+    FL_KEY=f'{IMAGE}/publisher.pem', FL_RUN=RUN, FL_CONTROL=CONTROL, FL_ABS_ENV=f'{RUN}/server.env', FL_ABS_APP=APP, CONFIG_PATH=CONFIG, PYTHONUNBUFFERED='1')
+
+
+def say(text):
+    print('[Free Library]', text, flush=True)
+
+
+def code(name):
+    """A file of the module: the installed one, or the one in the image."""
+    path = f'{ROOT}/current/{name}'
+    return path if os.path.exists(path) else f'{IMAGE}/module/{name}'
+
+
+def version():
+    try:
+        with open(f'{APP}/package.json', encoding='utf-8') as f:
+            return json.load(f)['version']
+    except (OSError, ValueError, KeyError):
+        return ''
+
+
+def client():
+    """Ours when it was built for exactly this server version, otherwise nothing: the stock one."""
+    path = f'{ROOT}/clients/{version()}'
+    return os.path.realpath(path) if not os.path.exists(OFF) and os.path.exists(f'{path}/.complete') and os.path.exists(f'{path}/package.json') else ''
+
+
+class Box:
+    def __init__(self):
+        self.lock = threading.RLock()
+        self.server = self.module = self.updater = None
+        self.ending = False
+        self.again = 0  # when the module may be started again
+        self.stock = False  # our client did not work with this server
+
+    # ---------- processes ----------
+    def start_server(self):
+        ours = '' if self.stock else client()
+        with open(f'{RUN}/client.env', 'w') as f:
+            f.write(f'REACT_CLIENT_PATH={ours}\n' if ours else '')
+        env = dict(os.environ, **({'REACT_CLIENT_PATH': ours} if ours else {}))
+        self.ours, self.started = ours, time.time()
+        self.server = subprocess.Popen(['node', 'dist-server/index.js'], cwd=APP, env=env)
+
+    def start_module(self):
+        if os.path.exists(OFF) or not os.path.exists(f'{ROOT}/current/server/freelib.py'):
+            return
+        os.makedirs(ENV['FL_DATA'], exist_ok=True)
+        self.again = time.time() + 5
+        self.module = subprocess.Popen([sys.executable, '-B', f'{ROOT}/current/server/freelib.py'], env=ENV)
+
+    @staticmethod
+    def stop(p, how=signal.SIGTERM, wait=15):
+        if p and p.poll() is None:
+            p.send_signal(how)
+            try:
+                p.wait(wait)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait()
+
+    def restart(self, name):
+        with self.lock:
+            if name == SERVER:
+                self.stop(self.server, signal.SIGINT)  # the one it finishes its work on
+                self.start_server()
+            else:
+                self.stop(self.module)
+                self.start_module()
+
+    def place(self):
+        if os.path.exists(OFF):
+            return
+        r = subprocess.run([sys.executable, '-B', f'{IMAGE}/module/system/updater.py', '--place', f'{IMAGE}/release'], env=ENV)
+        if r.returncode:
+            say('the module from the image was not installed')
+
+    # ---------- what the updater asks for ----------
+    def answer(self, text):
+        what, _, name = text.partition(' ')
+        if what == 'restart':
+            self.restart(name)
+        elif what == 'state':
+            p = self.server if name == SERVER else self.module
+            return 'active' if p and p.poll() is None else 'inactive'
+        elif what == 'stop':
+            with self.lock:
+                self.stop(self.module)
+                self.module = None
+        elif what == 'off':
+            with self.lock:
+                open(OFF, 'w').close()
+                self.stop(self.module)
+                self.module = None
+                self.restart(SERVER)
+        elif what == 'on':
+            with self.lock:
+                if os.path.exists(OFF):
+                    os.remove(OFF)
+                self.stock = False
+                self.place()
+                self.restart(MODULE)
+                self.restart(SERVER)
+        else:
+            return 'unknown'
+        return 'done'
+
+    def listen(self):
+        box = self
+
+        class Handler(socketserver.StreamRequestHandler):
+            def handle(self):
+                text = self.rfile.readline(200).decode().strip()
+                try:
+                    out = box.answer(text)
+                except Exception as x:
+                    say(f'{text}: {x}')
+                    out = 'failed'
+                self.wfile.write(out.encode() + b'\n')
+        if os.path.lexists(CONTROL):
+            os.remove(CONTROL)
+        s = socketserver.ThreadingUnixStreamServer(CONTROL, Handler)
+        s.daemon_threads = True
+        os.chmod(CONTROL, 0o600)
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+
+    # ---------- the container ----------
+    def end(self, sig, _):
+        if self.ending:
+            return
+        self.ending = True
+        for p, s in ((self.server, sig), (self.module, signal.SIGTERM), (self.updater, signal.SIGTERM)):
+            if p and p.poll() is None:
+                p.send_signal(s)
+
+    def run(self):
+        os.umask(0o022)
+        if os.path.exists(RUN) and (os.path.islink(RUN) or os.stat(RUN).st_uid != os.getuid()):
+            sys.exit(f'{RUN} belongs to somebody else')
+        os.makedirs(RUN, mode=0o700, exist_ok=True)
+        with open(ENV['FL_ABS_ENV'], 'w') as f:
+            for k in ('HOST', 'PORT', 'ROUTER_BASE_PATH'):
+                if k in os.environ:
+                    f.write(f'{k}={os.environ[k]}\n')
+            f.write(f'CONFIG_PATH={CONFIG}\n')
+        try:
+            os.makedirs(HOME, exist_ok=True)
+            fresh = not os.path.exists(f'{ROOT}/current')
+            self.place()
+        except OSError as x:  # Audiobookshelf itself will say what is wrong with the folder
+            say(f'{HOME}: {x}')
+            fresh = False
+        self.listen()
+        signal.signal(signal.SIGTERM, self.end)
+        signal.signal(signal.SIGINT, self.end)
+        self.start_server()
+        self.start_module()
+        check = time.time() + (60 if fresh or not self.ours else 600)  # the image may be older than the module
+        while True:
+            time.sleep(.5)
+            if self.ending:
+                break
+            if not self.lock.acquire(blocking=False):
+                continue  # something is being restarted
+            try:
+                now, busy = time.time(), bool(self.updater and self.updater.poll() is None)
+                if self.server.poll() is not None:
+                    if busy:  # a new version is being tried, the updater will go back
+                        self.start_server()
+                        time.sleep(1)
+                    elif self.ours and self.server.returncode and now - self.started < 60:
+                        say('Audiobookshelf did not start with the client of the module, trying with its own')
+                        self.stock = True
+                        self.start_server()
+                    else:
+                        break
+                if self.module and self.module.poll() is not None and now > self.again:
+                    say(f'the module ended with {self.module.returncode}, starting it again')
+                    self.start_module()
+                if not busy and not os.path.exists(OFF) and (now > check or os.path.exists(REQUEST)):
+                    check = now + 3000 + random.randint(0, 600)
+                    self.updater = subprocess.Popen([sys.executable, '-B', code('system/updater.py')], env=ENV)
+            finally:
+                self.lock.release()
+        self.ending = True
+        for p in (self.server, self.module, self.updater):
+            self.stop(p, wait=8)
+        n = self.server.returncode
+        sys.exit(128 - n if n < 0 else n)
+
+
+# ---------- commands ----------
+def ask(text):
+    import socket
+    try:
+        with socket.socket(socket.AF_UNIX) as s:
+            s.connect(CONTROL)
+            s.sendall(text.encode() + b'\n')
+            return s.makefile().readline().strip()
+    except OSError as x:
+        sys.exit(f'The container does not answer: {x}. Use the same user: docker exec --user …')
+
+
+def status():
+    try:
+        with open(code('server/VERSION')) as f:
+            have = f.read().strip()
+    except OSError:
+        have = '-'
+    off = os.path.exists(OFF)
+    print('Module:', 'switched off' if off else have)
+    print('Audiobookshelf:', version())
+    with open(f'{RUN}/client.env') as f:
+        print('Web client:', 'with the Free Library section' if f.read() else 'stock, without the section')
+    for x in (MODULE, SERVER):
+        print(x + ':', ask('state ' + x))
+    try:
+        with open(ENV['FL_UPDATE_STATUS'], encoding='utf-8') as f:
+            x = json.load(f)
+        print('Update check:', time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(x['checked'])), '| latest', x.get('latest'), '|', x.get('error') or 'ok')
+    except (OSError, ValueError, KeyError):
+        print('Update check: not yet')
+
+
+def main():
+    what, rest = (sys.argv[1:2] or ['run'])[0], sys.argv[2:]
+    if what == 'run':
+        Box().run()
+    elif what == 'status':
+        status()
+    elif what == 'update':
+        if os.path.exists(OFF):
+            sys.exit('The module is switched off')
+        os.makedirs(os.path.dirname(REQUEST), exist_ok=True)
+        with open(REQUEST, 'w') as f:
+            f.write('install')
+        for _ in range(600):
+            time.sleep(1)
+            if not os.path.exists(REQUEST):
+                break
+        status()
+    elif what == 'export':
+        sys.exit(subprocess.run([sys.executable, '-B', code('server/freelib.py'), '--export'], env=ENV).returncode)
+    elif what == 'uninstall' and (not rest or rest in (['--purge'], ['--everything'])):
+        n = subprocess.run([sys.executable, '-B', code('system/updater.py'), '--remove', rest[0][2:] if rest else 'uninstall'], env=ENV).returncode
+        print('Not everything could be deleted, see above.' if n else 'Switched off. Audiobookshelf works as usual. To switch it on again: abs-free-library install')
+        sys.exit(n)
+    elif what == 'install':
+        print(ask('on'))
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == '__main__':
+    main()

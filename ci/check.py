@@ -109,7 +109,7 @@ page('key', {})
 page('upload?name=check.sqlite', raw=open(catalog, 'rb').read())
 s = job()
 ok('catalog accepted', s['catalog']['voices'] == 2)
-ok('a folder with files is refused', call('POST', '/internal-api/free-library/folder', {'path': '/etc'})['error'] in ('folder_not_empty', 'folder_not_writable'))
+ok('a folder with files is refused', call('POST', '/internal-api/free-library/folder', {'path': '/etc'})['error'] in ('folder_not_empty', 'folder_not_writable', 'folder_inside'))  # the last one in a container
 page('source', {'kind': 'file', 'path': folder})
 page('library', dict(s['library'], name='Check library'))
 sel = page('choice?lang=en')['sel']

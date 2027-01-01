@@ -7,12 +7,19 @@ key came with the installation, so neither the download site nor the module can 
 
   updater.py            timer or button: check, install when needed
   updater.py --install FILE_OR_DIR   first installation from local files
+
+In a container (docker/abs-free-library) there is no systemd and no root of its own: the program that started
+the container restarts things when it is asked through a socket, FL_CONTROL.
+  updater.py --place DIR             before Audiobookshelf starts: the version that came with the image
+  updater.py --remove WHAT           uninstall, purge or everything
 """
 import hashlib
 import json
 import os
 import re
 import shutil
+import socket
+import sqlite3
 import subprocess
 import sys
 import tarfile
@@ -21,11 +28,15 @@ import time
 import urllib.request
 
 ROOT = os.environ.get('FL_ROOT', '/opt/abs-free-library')
-STATE = '/var/lib/abs-free-library-update'
-REQUEST = '/var/lib/abs-free-library/update-request'
+DATA = os.environ.get('FL_DATA', '/var/lib/abs-free-library')
+STATE = os.path.dirname(os.environ.get('FL_UPDATE_STATUS', '/var/lib/abs-free-library-update/status.json'))
+RUN = os.environ.get('FL_RUN', '/run/abs-free-library')
+REQUEST = f'{DATA}/update-request'
 CLI = '/usr/local/bin/abs-free-library'
-AUTO = '/var/lib/abs-free-library/update-auto'
-KEY = f'{ROOT}/publisher.pem'
+AUTO = f'{DATA}/update-auto'
+KEY = os.environ.get('FL_KEY', f'{ROOT}/publisher.pem')
+ABS_ENV = os.environ.get('FL_ABS_ENV', '/etc/default/audiobookshelf')
+BOX = os.environ.get('FL_CONTROL', '')  # in a container
 PORT = os.environ.get('FL_PORT', '13379')
 MAX = 400 << 20
 
@@ -36,6 +47,26 @@ class Stop(Exception):
 
 def sh(*a, check=True):
     return subprocess.run(a, check=check, capture_output=True, text=True)
+
+
+def tell(text):
+    """Ask the program that started the container. It answers when the thing is done."""
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(120)
+        s.connect(BOX)
+        s.sendall(text.encode() + b'\n')
+        return s.makefile(encoding='utf-8').readline().strip()
+
+
+def restart(name):
+    if BOX:
+        tell(f'restart {name}')
+    else:
+        sh('systemctl', 'restart', f'{name}.service', check=False)
+
+
+def active(name):
+    return (tell(f'state {name}') if BOX else sh('systemctl', 'is-active', f'{name}.service', check=False).stdout.strip()) == 'active'
 
 
 def source():
@@ -71,6 +102,11 @@ def key(v):
 
 
 def abs_version():
+    if BOX:
+        try:
+            return json.load(open(os.environ.get('FL_ABS_APP', '/app') + '/package.json', encoding='utf-8'))['version']
+        except (OSError, ValueError, KeyError):
+            return ''
     r = sh('dpkg-query', '-W', '-f', '${Version}', 'audiobookshelf', check=False)
     return r.stdout.strip() if not r.returncode else ''
 
@@ -126,7 +162,7 @@ def health(url, seconds):
 def abs_url():
     env = {}
     try:
-        env = dict(x.strip().split('=', 1) for x in open('/etc/default/audiobookshelf') if '=' in x and not x.startswith('#'))
+        env = dict(x.strip().split('=', 1) for x in open(ABS_ENV, encoding='utf-8') if '=' in x and not x.startswith('#'))
     except OSError:
         pass
     host = env.get('HOST', '').strip('"\'')
@@ -146,8 +182,8 @@ def listening():
     return bool(r and json.loads(r).get('busy'))
 
 
-def install(url, m, version, folder):
-    """Put a new module and a client for this server version in place; go back if anything does not start."""
+def lay(url, m, version, folder):
+    """Unpack the module and the client for this server version. Nothing uses them yet. Returns their folders."""
     new, c = m['module'], m['clients'][version]
     old, old_client = os.path.realpath(f'{ROOT}/current'), os.path.realpath(f'{ROOT}/clients/{version}')
     release, client = f'{ROOT}/releases/{new}-{m["server"]["sha256"][:12]}', f'{ROOT}/builds/{version}-{c["sha256"][:12]}'
@@ -159,12 +195,20 @@ def install(url, m, version, folder):
     if client != old_client or not client_build(version):
         tmp = unpack(client_file, client)
         inner = os.path.join(tmp, 'client-react')
-        sh('chown', '-R', 'audiobookshelf:audiobookshelf', inner)  # the server rewrites the base path inside
+        if not BOX:  # there everything has one owner
+            sh('chown', '-R', 'audiobookshelf:audiobookshelf', inner)  # the server rewrites the base path inside
         open(os.path.join(inner, '.complete'), 'w').write(new)
         shutil.rmtree(client, ignore_errors=True)
         os.replace(inner, client)
         shutil.rmtree(tmp, ignore_errors=True)
     os.makedirs(f'{ROOT}/clients', exist_ok=True)
+    return release, client
+
+
+def install(url, m, version, folder):
+    """Put a new module and a client for this server version in place; go back if anything does not start."""
+    old, old_client = os.path.realpath(f'{ROOT}/current'), os.path.realpath(f'{ROOT}/clients/{version}')
+    release, client = lay(url, m, version, folder)
 
     def switch(a, b):
         """a: module folder or None, b: client folder or None"""
@@ -176,21 +220,21 @@ def install(url, m, version, folder):
             point(f'{ROOT}/clients/{version}', b)
         elif os.path.lexists(f'{ROOT}/clients/{version}'):
             os.remove(f'{ROOT}/clients/{version}')
-        sh('systemctl', 'restart', 'abs-free-library.service', check=False)
+        restart('abs-free-library')
         if restart_abs:
-            sh('systemctl', 'restart', 'audiobookshelf.service', check=False)
+            restart('audiobookshelf')
         r = health(f'http://127.0.0.1:{PORT}/health', 30)
         good = bool(r) and (not a or json.loads(r)['version'] == open(f'{a}/server/VERSION').read().strip())
         if not good or health(abs_url() + '/login', 90) is None:
             return False
         try:
-            chosen = open('/run/abs-free-library/client.env').read().strip().partition('=')[2]
+            chosen = open(f'{RUN}/client.env').read().strip().partition('=')[2]
         except OSError:
             chosen = ''
         if b and chosen != b:
             return False
         time.sleep(3)  # a server that keeps restarting may answer for a moment
-        return all(sh('systemctl', 'is-active', x, check=False).stdout.strip() == 'active' for x in ('audiobookshelf.service', 'abs-free-library.service'))
+        return active('audiobookshelf') and active('abs-free-library')
 
     if not switch(release, client):
         print('the new version did not start, going back')
@@ -201,6 +245,8 @@ def install(url, m, version, folder):
 
 
 def units(release):
+    if BOX:
+        return False
     changed = False
     for name in os.listdir(f'{release}/system'):
         if name.startswith('abs-free-library') and '.' in name:
@@ -248,6 +294,8 @@ def read(path):
 
 def command():
     """The command abs-free-library, also the one behind the button "Delete the module", is as new as the module."""
+    if BOX:  # there it belongs to the image
+        return
     try:
         text = open(f'{ROOT}/current/system/install.sh', encoding='utf-8').read()
         if os.path.exists(CLI) and open(CLI, encoding='utf-8').read() != text:
@@ -262,6 +310,8 @@ def command():
 def leave(purge):
     """The button "Delete the module": the same as the command, in a unit of its own, because it removes this one."""
     os.remove(REQUEST)
+    if BOX:
+        return remove('purge' if purge else 'uninstall')
     r = sh('systemd-run', '--collect', '--unit=abs-free-library-remove', '/bin/bash', CLI, 'uninstall', *['--purge'] * purge, check=False)
     if r.returncode:
         print('removal:', r.stderr.strip())
@@ -327,6 +377,66 @@ def check():
            servers=sorted(m['clients']) if m else old.get('servers'))  # versions of Audiobookshelf with a build of ours
 
 
+# ---------- in a container ----------
+def place(folder):
+    """What came with the image. A module that has updated itself since then stays; for an Audiobookshelf
+    that is new to it the check, which comes soon after the start, looks for a client."""
+    m, version = verify(folder), abs_version()
+    if version not in m['clients'] or key(m['module']) < key(installed()):
+        return
+    if not installed():
+        backup()
+    release, client = lay('file://' + os.path.abspath(folder), m, version, folder)
+    point(f'{ROOT}/current', release)
+    point(f'{ROOT}/clients/{version}', client)
+    clean(release, client)
+    status(checked=int(time.time()), latest=m['module'], notes=None, available=False, error=None, abs=version, servers=sorted(m['clients']))
+
+
+def backup():
+    """The module never writes to the database of Audiobookshelf, but it creates a library there through the API."""
+    source, copies = os.path.join(os.environ.get('CONFIG_PATH', '/config'), 'absdatabase.sqlite'), os.path.join(os.path.dirname(ROOT), 'backup')
+    if not os.path.exists(source) or os.path.isdir(copies):
+        return
+    os.makedirs(copies, mode=0o700)
+    target = f'{copies}/absdatabase-{time.strftime("%Y-%m-%d")}.sqlite'
+    try:
+        a, b = sqlite3.connect(f'file:{source}?mode=ro', uri=True), sqlite3.connect(target)
+        a.backup(b)
+        good = b.execute('pragma quick_check').fetchone()[0] == 'ok'
+    except sqlite3.Error as x:
+        good = print('backup:', x)
+    if not good:
+        shutil.rmtree(copies, ignore_errors=True)
+        raise Stop('backup')
+    os.chmod(target, 0o600)
+    print('Copy of the database:', target)
+
+
+def remove(what):
+    """The same as "abs-free-library uninstall" of the package. The image stays and works as plain Audiobookshelf."""
+    code = next((x for x in (f'{ROOT}/current', f'{os.path.dirname(KEY)}/module') if os.path.exists(f'{x}/server/freelib.py')), '')
+    tool = lambda x: sh(sys.executable, '-B', f'{code}/server/freelib.py', x, check=False)  # noqa: E731
+    home, known = os.path.dirname(ROOT), os.path.exists(f'{DATA}/state.sqlite')
+    tell('stop abs-free-library')  # it would hide them again
+    wiped = keys = ''
+    if known:
+        tool('--release')  # nobody must be left with hidden books
+        if what == 'everything':
+            r = tool('--wipe')
+            wiped = r.stdout.strip() if not r.returncode else 'failed'
+            if wiped == 'failed':
+                print((r.stderr.strip().splitlines() or [''])[-1])
+        if wiped != 'failed':
+            r = tool('--forget-keys')
+            keys = r.stdout.strip() if not r.returncode else 'left'
+    tell('off')
+    for x in [ROOT, STATE] + [DATA, f'{home}/addons'] * (what == 'purge' or wiped in ('ok', 'left')):
+        shutil.rmtree(x, ignore_errors=True)
+    print('removed:', what, wiped, keys)
+    return wiped != 'failed'
+
+
 def first(folder):
     m, version = verify(folder), abs_version()
     if version not in m['clients']:
@@ -340,9 +450,16 @@ def first(folder):
 
 if __name__ == '__main__':
     os.umask(0o022)
+    if sys.argv[1:2] == ['--remove']:
+        sys.exit(not remove(sys.argv[2]))
     for d in ('releases', 'builds', 'clients'):
         os.makedirs(f'{ROOT}/{d}', exist_ok=True)
     if len(sys.argv) == 3 and sys.argv[1] == '--install':
         first(sys.argv[2])
+    elif len(sys.argv) == 3 and sys.argv[1] == '--place':
+        try:
+            place(sys.argv[2])
+        except Stop as x:
+            sys.exit(f'The module from the image was not installed: {x}')
     else:
         check()

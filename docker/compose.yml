@@ -1,0 +1,15 @@
+services:
+  audiobookshelf:
+    # the official image is ghcr.io/advplyr/audiobookshelf; put it back, and everything is as it was
+    image: ghcr.io/stiamon77/audiobookshelf-freelibrary:latest
+    ports:
+      - 13378:80
+      # sharing of books; the same number on both sides and in Settings → Free Library
+      - 45890:45890
+    volumes:
+      - ./audiobooks:/audiobooks
+      - ./podcasts:/podcasts
+      - ./metadata:/metadata
+      - ./config:/config
+    restart: unless-stopped
+    # user: 1000:1000
