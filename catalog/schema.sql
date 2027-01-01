@@ -3,6 +3,8 @@
 --
 --   sqlite3 catalog.sqlite < schema.sql
 --
+-- The same as a ready file, for a program such as DB Browser for SQLite: empty.sqlite
+--
 -- Then load the file in Settings -> Free Library, or give a link to it. It may be gzipped (.sqlite.gz), or stand in a .tar
 -- with covers; README.md tells how. Ids must not change once a catalog is published: ratings, stop lists and downloaded files hold on to them.
 -- A working example with two invented books is made by ci/make_catalog.py.
@@ -251,6 +253,33 @@ create table book_types (
   is_cycle integer
 );
 
+-- What a book is like, for “You may like” and similar books. kind: 'mood', 'plot' (what happens), 'place', 'time', 'age' (for whom)
+create table traits (
+  id integer primary key,
+  kind text,
+  parent_id integer,
+  name text,
+  fantlab_id integer
+);
+
+-- Which traits the book has; share from 0 to 1 is how much it fits, empty means 1
+create table book_traits (
+  id integer primary key,
+  book_id integer,
+  trait_id integer,
+  share real,
+  source text
+);
+
+-- Books that readers name as similar. sort_order: 1 is the most similar one. One row is enough for both books
+create table book_similars (
+  id integer primary key,
+  book_id integer,
+  similar_book_id integer,
+  sort_order integer,
+  source text
+);
+
 -- Torrents with texts
 create table torrents (
   id integer primary key,
@@ -304,6 +333,8 @@ create index book_genres_genre_id on book_genres (genre_id);
 create index collection_items_parent_id on collection_items (parent_id);
 create index edition_torrent_files_edition_id on edition_torrent_files (edition_id);
 create index torrent_files_torrent_id_archive_name on torrent_files (torrent_id,archive_name);
+create index book_traits_book_id on book_traits (book_id);
+create index book_similars_book_id on book_similars (book_id);
 
 -- ---------- what has to be there ----------
 insert into meta values ('format', '1'), ('source_id', 'my-catalog'), ('version', '1'), ('name', 'My catalog');
@@ -319,6 +350,8 @@ insert into genres (id, name) values (1, 'Adventure');
 insert into book_genres (book_id, genre_id) values (1, 1);
 insert into editions (id, book_id, format_type, duration_seconds, lang_id) values (1, 1, 'audio', 3600, 1);
 insert into edition_people (edition_id, person_id, role_id) values (1, 2, 3);
+insert into traits (id, kind, name) values (1, 'mood', 'Merry');
+insert into book_traits (book_id, trait_id, share) values (1, 1, 1);
 insert into book_resources (edition_id, source_name, external_id, out_api) values (1, 'magnet', '<info hash>', 'magnet:?xt=urn:btih:<info hash>');
 insert into files (edition_id, file_path, sort_order, title, duration_seconds, file_size_bytes) values (1, '01.mp3', 1, 'Chapter 1', 3600, 50000000);
 

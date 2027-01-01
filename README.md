@@ -212,7 +212,9 @@ You make a catalog yourself, of what you like, and share it by a link or as a fi
 sqlite3 catalog.sqlite < schema.sql
 ```
 
-Fill the tables and load the file on the second step of the setup. Books, people, editions and magnet links are needed; series, genres, ratings and covers are optional.
+The same is ready as an empty file: [`catalog/empty.sqlite`](catalog/empty.sqlite), to be opened with a program such as DB Browser for SQLite.
+
+Fill the tables and load the file on the second step of the setup. Books, people, editions and magnet links are needed; series, genres, ratings and covers are optional. Traits of books (`traits`, `book_traits`) and similar books (`book_similars`) are optional too: with them the recommendations are more exact.
 
 **The file**
 
