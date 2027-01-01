@@ -106,5 +106,14 @@
   "FreeLibraryToLoad": "загрузить",
   "FreeLibrarySoundHere": "Озвучка на сервере",
   "FreeLibrarySoundAway": "Есть озвучка, ещё не загружена",
-  "FreeLibraryKilobytes": "{0} КБ"
+  "FreeLibraryKilobytes": "{0} КБ",
+  "FreeLibraryShelfNew": "Новинки для вас",
+  "FreeLibraryShelfForYou": "Вам может понравиться",
+  "FreeLibrarySimilar": "Похожие книги",
+  "FreeLibraryLike": "похоже на «{0}»",
+  "FreeLibraryFresh_series": "Продолжение серии",
+  "FreeLibraryFresh_author": "Новая книга автора",
+  "FreeLibraryFresh_voice": "Новая озвучка",
+  "FreeLibraryFresh_narrator": "Читает любимый чтец",
+  "FreeLibraryFresh_like": "Новинка"
 }

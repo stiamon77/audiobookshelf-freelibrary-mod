@@ -15,6 +15,8 @@ export interface FreeLibraryTransfer {
   id: number
   /** the text of the book, not its sound */
   kind?: 'text'
+  /** waits for another book from the same torrent */
+  same?: boolean
   /** the book in Audiobookshelf, while its files are not here */
   item?: string | null
   title: string
@@ -79,7 +81,7 @@ export interface FreeLibraryState {
   one_card: boolean
   /** a series that is part of another one stands inside it */
   nested_series: boolean
-  extras: { ratings: boolean; community: boolean; own: boolean; stops: boolean; stops_own: boolean; stops_common: boolean }
+  extras: { ratings: boolean; community: boolean; own: boolean; stops: boolean; stops_own: boolean; stops_common: boolean; recs: boolean }
   done: number[]
   counts: { n: number; audio: number; failed: number; evicted: number; gone: number; waiting: number }
   /** books with a text, and how many of the texts are on the server */

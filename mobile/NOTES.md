@@ -1,6 +1,4 @@
-**New:** two big buttons on the page of a book, “Listen” and “Read”, each with the place where you have stopped. A text that is not on the server yet is downloaded and opens by itself. Reading needs the module 0.12.0. On the covers headphones mean that the book can be listened to, a book that it can be read: colored when it is on the server, white when it has to be downloaded. Lengths are written in your language.
-
-**Fixed:** the page of a book says when the server has no room for it, and comes back by itself after a lost connection.
+**New:** the home page has the shelves “New for you” and “You may like”, with a note on each cover: what is new about the book or what it is like. The page of a book has a row “Similar books”. Needs the module 0.14.0.
 
 ## About the app
 
@@ -10,9 +8,7 @@ Install: download the `.apk` on the phone and open it. Android asks once for the
 
 ---
 
-**Новое:** на странице книги две большие кнопки, «Слушать» и «Читать», в каждой видно, где вы остановились. Текст, которого ещё нет на сервере, скачивается и открывается сам. Для чтения нужен модуль 0.12.0. На обложках наушники значат, что книгу можно слушать, а книга – что читать: цветной значок – уже на сервере, белый – надо скачать. Длительность написана по-русски.
-
-**Исправлено:** страница книги сообщает, если на сервере нет места, и сама восстанавливается после обрыва связи.
+**Новое:** на главной полки «Новинки для вас» и «Вам может понравиться», на обложке написано, чем книга новая или на что похожа. На странице книги – ряд «Похожие книги». Нужен модуль 0.14.0.
 
 ## О приложении
 

@@ -63,7 +63,8 @@ insert(ITEM + 'LibraryItemClient.tsx',
         "import { withoutRatings } from '@/components/free-library/description'\n"
         "import FreeLibraryBookStars from '@/components/free-library/FreeLibraryBookStars'\n"
         "import FreeLibraryProgress from '@/components/free-library/FreeLibraryProgress'\n"
-        "import FreeLibrarySeriesLine from '@/components/free-library/FreeLibrarySeriesLine'\n"),
+        "import FreeLibrarySeriesLine from '@/components/free-library/FreeLibrarySeriesLine'\n"
+        "import FreeLibrarySimilar from '@/components/free-library/FreeLibrarySimilar'\n"),
        ('                {bookSeries.length > 0 && (\n                  <div>\n', '                {bookSeries.length > 0 && (\n                  <FreeLibrarySeriesLine itemId={libraryItem.id} libraryId={library.id} series={bookSeries}>\n                  <div>\n', 'instead'),
        ('                      )\n                    })}\n                  </div>\n                )}\n', '                      )\n                    })}\n                  </div>\n                  </FreeLibrarySeriesLine>\n                )}\n', 'instead'),
        ('          <div className="flex flex-col gap-6 md:flex-row md:gap-8">\n', '          <div className="free-library-page flex flex-col gap-6 md:flex-row md:gap-8">\n', 'instead'),
@@ -71,6 +72,7 @@ insert(ITEM + 'LibraryItemClient.tsx',
        ('                onPlay={handlePlay}\n              />\n            </div>\n', '                onPlay={handlePlay}\n              />\n              <FreeLibraryBookStars itemId={libraryItem.id} />\n            </div>\n', 'instead'),
        ('              {showProgressPanel && userProgress && (\n                <LibraryItemProgressPanel\n', '              {showProgressPanel && userProgress && (\n                <FreeLibraryProgress itemId={libraryItem.id}>\n                <LibraryItemProgressPanel\n', 'instead'),
        ("                  dateFormat={serverSettings?.dateFormat ?? 'MM/dd/yyyy'}\n                />\n              )}\n", "                  dateFormat={serverSettings?.dateFormat ?? 'MM/dd/yyyy'}\n                />\n                </FreeLibraryProgress>\n              )}\n", 'instead'),
+       ('              <div className="mt-6 flex flex-col gap-4">\n                {isBookWithAudio && (\n', '              <FreeLibrarySimilar itemId={libraryItem.id} libraryId={library.id} />\n\n              <div className="mt-6 flex flex-col gap-4">\n                {isBookWithAudio && (\n', 'instead'),
        ('{description && <ExpandableHtml html={description} ', '{withoutRatings(description) && <ExpandableHtml html={withoutRatings(description)} ', 'instead'))
 insert(ITEM + 'LibraryItemActionButtons.tsx',
        ("'use client'\n\n", "import FreeLibraryItemButtons from '@/components/free-library/FreeLibraryItemButtons'\nimport FreeLibraryMainButtons from '@/components/free-library/FreeLibraryMainButtons'\n"),
@@ -93,7 +95,8 @@ BADGE = [("'use client'\n\n", "import FreeLibraryBadge from '@/components/free-l
           '            showProgressBar={showProgressBar}\n          />\n          <FreeLibraryBadge itemId={libraryItem.id} libraryId={libraryItem.libraryId} />\n          </>\n        }\n', 'instead')]
 insert('components/widgets/media-card/MediaCard.tsx',
        *BADGE,
-       ("import FreeLibraryBadge from '@/components/free-library/FreeLibraryBadge'\n", "import FreeLibraryVoicePicker from '@/components/free-library/FreeLibraryVoicePicker'\n"),
+       ("import FreeLibraryBadge from '@/components/free-library/FreeLibraryBadge'\n", "import FreeLibraryVoicePicker from '@/components/free-library/FreeLibraryVoicePicker'\nimport { FreeLibraryWhyMark } from '@/components/free-library/FreeLibraryWhy'\n"),
+       ('          <FreeLibraryBadge itemId={libraryItem.id} libraryId={libraryItem.libraryId} />\n', '          <FreeLibraryWhyMark libraryItem={libraryItem} bare={!isAlternativeBookshelfView && !isAuthorBookshelfView} />\n'),
        ('            overlayModeOverride={overlayMode}\n          />\n        }\n      />\n', """
       {!isPodcast && (
         <FreeLibraryVoicePicker
@@ -158,7 +161,8 @@ insert('components/widgets/media-card/MediaCardMoreMenu.tsx',
        ('  func?: string\n', '  /** FreeLibrary: an item of the module */\n  own?: boolean\n'),
        ("    action: item.func ?? '',\n", '    own: item.own,\n'))
 insert('components/widgets/media-card/MediaCardDetailView.tsx',
-       ("'use client'\n\n", "import FreeLibraryCardRatings from '@/components/free-library/FreeLibraryCardRatings'\n"),
+       ("'use client'\n\n", "import FreeLibraryCardRatings from '@/components/free-library/FreeLibraryCardRatings'\nimport FreeLibraryWhy from '@/components/free-library/FreeLibraryWhy'\n"),
+       ("          {displayLineTwo || '\\u00A0'}\n        </p>\n      )}\n", '      {!isSkeleton && <FreeLibraryWhy libraryItem={libraryItem} />}\n'),
        ('className="relative inset-s-0 z-50 mt-2 mb-2 w-full">\n',
         "      {libraryItem.mediaType === 'book' && <FreeLibraryCardRatings itemId={libraryItem.id} series={libraryItem.collapsedSeries?.libraryItemIds} isSkeleton={isSkeleton} />}\n"))
 insert('components/widgets/media-card/AuthorCard.tsx',

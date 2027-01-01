@@ -8,6 +8,7 @@ export default {
       flLibrary: null,
       flVoices: [],
       flCards: {},
+      flSimilar: [],
       flBusy: false,
       flTimer: null,
       flReading: false, // "Read" was pressed: the text opens as soon as it is on the server
@@ -128,6 +129,8 @@ export default {
       await this.flRefresh()
       if ((!this.fl && !this.flLost) || this._isDestroyed) return // the page may be closed already: nobody would stop the timer
       if (this.fl) this.flLoadVoices()
+      if (this.fl) this.flSimilar = await this.$freeLibrary.similar(id)
+      if (this._isDestroyed) return
       if (!this.flTimer) this.flTimer = setInterval(() => !document.hidden && (this.flStub || this.flLost) && !this.flBusy && this.flRefresh(), POLL_MS)
     },
     async flRefresh() {

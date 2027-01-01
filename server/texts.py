@@ -22,6 +22,8 @@ from fb2 import fb2_to_epub
 
 MAX_TEXT = 500 << 20
 AGAIN = 6 * 3600  # a text that could not be fetched by itself is tried again
+SOON = 3600  # the same when nobody was found who has it: people come and go
+FIND = int(os.environ.get('FL_TEXT_FIND') or 180)  # seconds to look for those who have it
 log = logging.getLogger('freelib')
 
 TEXT_TABLES = '''
@@ -76,7 +78,9 @@ class Texts:
     """Part of the module, see freelib.py"""
 
     def texts_start(self):
-        self.text_wake, self.text_now, self.text_hold = threading.Event(), None, 0
+        self.text_wake, self.texts_now = threading.Event(), {}  # {recording: progress}, each in its own thread
+        self.text_hold = self.text_gentle = self.text_pause = 0
+        self.text_dead = {}  # {torrent: when nobody was found who has it}
         self.text_newer, self.text_tried = set(), {}  # texts that the keeper has changed; when they were looked for
         self.text_wake.set()  # what was asked for before the restart
 
@@ -128,34 +132,79 @@ class Texts:
         asked = sorted((r['asked'], i) for i, r in rows.items() if r['state'] == 'asked' and self.text_of(i))
         out = [i for _, i in asked] + newer
         if self.st.get('download')['texts'] and self.free() > self.floor():
-            old = time.time() - AGAIN
+            now = time.time()
+            again = lambda r: r['state'] == 'failed' and (r['error_at'] or 0) < now - (SOON if r['error'] in ('nobody_shares', 'nobody_answers') else AGAIN)  # noqa: E731
             out += [r['id'] for r in self.st.q('select id from items where gone=0 and abs_id is not null order by id')
-                    if self.text_of(r['id']) and (r['id'] not in rows or rows[r['id']]['state'] == 'failed' and (rows[r['id']]['error_at'] or 0) < old)]
+                    if self.text_of(r['id']) and (r['id'] not in rows or again(rows[r['id']]))]
         elif self.keeper():  # the folder of a book is not whole without its text
             out += [r['id'] for r in self.st.q("select id from items where state='audio' and gone=0 and abs_id is not null order by id") if r['id'] not in rows and self.text_of(r['id'])]
-        return out
+        return self.text_once(out)
+
+    def text_once(self, items):
+        """Recordings of one book have one text: it is fetched for the first of them, the others copy it then"""
+        seen = {}
+        for i in items:
+            if i in self.cat.editions:
+                seen.setdefault(self.cat.editions[i]['text']['id'], i)
+        return list(seen.values())
+
+    @property
+    def text_now(self):
+        """For the add-ons made before 0.13.2, when texts went one by one: the text of this thread, or any"""
+        now = getattr(self.mine, 'now', None)
+        every = list(self.texts_now.values())
+        return now if any(now is x for x in every) else every[0] if every else None
+
+    def text_busy(self):
+        """The torrents of the texts that are being downloaded"""
+        return set().union(*(x['hashes'] for x in list(self.texts_now.values())))
 
     def texts_loop(self):
         while not self.stopping:
             self.text_wake.wait(30)
             self.text_wake.clear()
             try:
-                while not self.stopping and self.cat and self.st.get('key') and self.st.get('library_id') and self.st.get('path') and self.supported():
-                    waiting = [i for i in self.texts_waiting() if i in self.cat.editions]
-                    asked = {r['item'] for r in self.st.q("select item from texts where state='asked'")}
-                    busy = set().union(*(self.torrents_of(i) for i in list(self.loading) if i in self.cat.editions))
-                    waiting = [i for i in waiting if i not in self.loading and not self.text_hashes(i) & busy]  # it comes with the sound
-                    if time.time() < self.text_hold:  # a site asked to wait; a person who presses the button is not kept waiting by it
-                        waiting = [i for i in waiting if i in asked]
-                    if not waiting:
-                        break
-                    if not self.load_text(waiting[0]):
-                        break
-                    if waiting[0] not in asked:
-                        self.text_wake.wait(3)  # nobody waits: be gentle to the site
+                while not self.stopping and self.cat and self.st.get('key') and self.st.get('library_id') and self.st.get('path') and self.supported() and time.time() > self.text_pause:
+                    i = self.next_text() if len(self.texts_now) < self.st.get('p2p')['at_once'] else None
+                    if i is None:
+                        if not self.texts_now:
+                            break
+                        self.text_wake.wait(5)  # one that has ended says so
+                        self.text_wake.clear()
+                        continue
+                    t = self.text_of(i)
+                    self.texts_now[i] = dict(id=i, done=0, total=t['size'] or 0, speed=0, peers=0, source='p2p', room=False, cancel=False, hashes=self.text_hashes(i), site=not t['magnets'])
+                    threading.Thread(target=self.text_thread, args=(i,), daemon=True, name=f'text-{i}').start()
             except Exception as x:
                 log.warning('texts: %s', x, exc_info=not isinstance(x, (self.Fail, OSError)))
                 time.sleep(20)
+
+    def next_text(self):
+        asked = {r['item'] for r in self.st.q("select item from texts where state='asked'")}
+        now = list(self.texts_now.values())
+        busy = self.text_busy().union(*(self.torrents_of(i) for i in list(self.loading) if i in self.cat.editions))
+        taken = {(self.text_of(x['id']) or {}).get('id') for x in now}
+        for i in self.texts_waiting():
+            t = self.text_of(i)
+            if not t or i in self.loading or i in self.texts_now or t['id'] in taken or self.text_hashes(i) & busy:  # it comes with the sound, or after another text of the same torrent
+                continue
+            if not t['magnets'] and (any(x['site'] for x in now) or time.time() < self.text_gentle and i not in asked):
+                continue  # from a site: one at a time and not in a row
+            if time.time() < self.text_hold and i not in asked:  # a site asked to wait; a person who presses the button is not kept waiting by it
+                continue
+            return i
+        return None
+
+    def text_thread(self, i):
+        self.mine.now = self.texts_now[i]
+        try:
+            if not self.load_text(i):
+                self.text_pause = time.time() + 30
+        finally:
+            if self.mine.now['site']:
+                self.text_gentle = time.time() + 3
+            self.texts_now.pop(i, None)
+            self.text_wake.set()
 
     def text_old(self, i):
         """Is it another file than the link of the keeper has?"""
@@ -177,8 +226,6 @@ class Texts:
     # ---------- one text ----------
     def load_text(self, i):
         """False: Audiobookshelf is not answering, later"""
-        t = self.text_of(i)
-        self.mine.now = self.text_now = dict(id=i, done=0, total=t['size'] or 0, speed=0, peers=0, source='p2p', room=False, cancel=False, hashes=self.text_hashes(i))
         tmp = os.path.join(self.st.get('path'), '.free-library', f'{i}-text')
         try:
             self.ready(i)
@@ -205,7 +252,6 @@ class Texts:
                 self.st.q("insert or replace into texts (item,state,error,error_at) select id,'failed','internal',? from items where id=?", int(time.time()), i)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
-            self.text_now = None
             self.text_newer.discard(i)
         return True
 
@@ -223,15 +269,23 @@ class Texts:
         newer = i in self.text_newer
         if t['magnets'] and self.p2p:
             from p2p import NoFiles, NoPeers
+            asked, now = (self.text_row(i) or {}).get('state') == 'asked', self.mine.now
             for n, m in enumerate(m for m in t['magnets'] if m['own'] or not newer):
+                h = (re.findall(r'btih:(\w+)', m['link']) or [''])[0].upper()
+                if not asked and self.text_dead.get(h, 0) > time.time() - SOON:  # another text of this torrent has just waited in vain
+                    why = why or self.Fail('nobody_shares')
+                    continue
                 try:
                     files, torrent, numbers, edges = self.p2p.fetch(
                         m['link'], {t['name']: t['size']} if m['own'] and t['name'] and t['size'] else 'text', os.path.join(tmp, f't{n}'),
-                        lambda d, speed, peers, total: self.text_now.update(done=d, total=total, speed=speed, peers=peers), self.quit, find=60, limit=MAX_TEXT)
+                        lambda d, speed, peers, total: now.update(done=d, total=total, speed=speed, peers=peers), self.quit, wait=90, find=FIND, limit=MAX_TEXT)
                 except (NoPeers, NoFiles, OSError) as x:
-                    log.info('%s: text by link %d: %s', i, n + 1, type(x).__name__)
-                    why = why or self.Fail('nobody_shares')
+                    log.info('%s: text by link %d: %s %s', i, n + 1, type(x).__name__, '(addresses %s, DHT nodes %s)' % x.args if isinstance(x, NoPeers) and len(x.args) == 2 else x)
+                    if isinstance(x, NoPeers):
+                        self.text_dead[h] = time.time()
+                    why = why or self.Fail('text_wrong' if isinstance(x, NoFiles) else 'nobody_answers' if isinstance(x, NoPeers) and x.args and x.args[0] else 'nobody_shares')
                     continue
+                self.text_dead.pop(h, None)
                 got = self.text_among(files)
                 if got:
                     name, file, path = got
@@ -311,7 +365,7 @@ class Texts:
         here = {r['item']: r for r in self.st.q("select * from texts where state='here'")}
         for r in self.st.q('select id,abs_id from items where abs_id is not null order by id'):
             i, t = r['id'], here.get(r['id'])
-            if r['abs_id'] not in known or not t and not self.only_text(i) or self.text_now and self.text_now['id'] == i:
+            if r['abs_id'] not in known or not t and not self.only_text(i) or i in self.texts_now:
                 continue
             path = os.path.join(self.dir(i), t['name'] if t else 'book.epub')
             whole = os.path.isfile(path) and (not t or os.path.getsize(path) == t['size'])
@@ -335,7 +389,7 @@ class Texts:
 
     # ---------- for the listeners ----------
     def text_state(self, i, row=None):
-        if self.text_now and self.text_now['id'] == i:
+        if i in self.texts_now:
             return 'loading'
         row = row or self.text_row(i)
         return {'here': 'here', 'asked': 'queued'}.get(row['state'] if row else None, 'away')
@@ -345,12 +399,13 @@ class Texts:
         t = e.get('text')
         if not t or not self.text_of(i):  # a text that no link leads to is not offered: it would wait for ever
             return None
-        row, now, hidden = self.text_row(i), self.text_now, self.hidden_for(me)
+        row, hidden = self.text_row(i), self.hidden_for(me)
+        now = next((x for n, x in list(self.texts_now.items()) if self.text_of(n) is t), None)
         ids = {r['id']: r['abs_id'] for r in self.st.q('select id,abs_id from items where abs_id is not null')}
         formats = {r['item']: os.path.splitext(r['name'])[1][1:] for r in self.st.q("select item,name from texts where state='here'")}
         same = [dict(item=ids[x], state=self.text_state(x), format=formats.get(x)) for x, y in self.cat.editions.items() if x in ids and x not in hidden and (y.get('text') or {}).get('id') == t['id']]
         return dict(state=self.text_state(i, row), size=row['size'] if row and row['state'] == 'here' else t['size'], pages=t['pages'],
-                    percent=min(99, int(100 * now['done'] / now['total'])) if now and now['total'] and self.text_of(now['id']) is t else 0,
+                    percent=min(99, int(100 * now['done'] / now['total'])) if now and now['total'] else 0,
                     error=row['error'] if row and row['state'] == 'failed' and (row['error_at'] or 0) > time.time() - 600 else None, can_load=self.may_download(me), can_remove=self.may_remove(me), cards=same)
 
     def text_command(self, me, x):
@@ -368,7 +423,7 @@ class Texts:
             row = self.text_row(i)
             if row and row['state'] == 'asked' and self.may_cancel(me, row['asked_by']):
                 self.st.q("delete from texts where item=? and state='asked'", i)
-                if (now := self.text_now) and now['id'] == i:
+                if now := self.texts_now.get(i):
                     now['cancel'] = True
         elif x['do'] == 'remove':
             if not self.may_remove(me):
@@ -388,14 +443,17 @@ class Texts:
         return self.about(me, x['item'], x.get('lang'))
 
     def texts_moving(self):
-        """For the monitor: (the one that is being downloaded, those that wait, those that have failed)"""
+        """For the monitor: (those that are being downloaded, that wait, that have failed)"""
         asked = {r['item']: r['abs_id'] for r in self.st.q("select t.item,i.abs_id from texts t join items i on i.id=t.item where t.state='asked'")}
-        now = self.text_now
+        now = [x for i, x in sorted(self.texts_now.items()) if self.cat and i in self.cat.editions]
+        taken = {(self.cat.editions[x['id']]['text'] or {}).get('id') for x in now}
+        busy = self.text_busy()
         row = lambda i, state, **x: dict(id=i, kind='text', item=asked.get(i), title=self.cat.editions[i]['book']['title'], who='', state=state, **x)  # noqa: E731
-        waiting = [i for i in self.texts_waiting() if i in self.cat.editions and i not in self.loading and not (now and now['id'] == i)] if self.cat else []
+        waiting = [i for i in self.texts_waiting() if i not in self.loading and self.cat.editions[i]['text']['id'] not in taken] if self.cat else []
         failed = [r for r in self.st.q("select item,error from texts where state='failed' order by error_at desc limit 200") if self.cat and r['item'] in self.cat.editions and self.text_of(r['item'])]
-        return ([row(now['id'], 'loading', **self.now(now))] if now and self.cat and now['id'] in self.cat.editions else [], [row(i, 'queued', size=self.cat.editions[i]['text']['size'] or 0) for i in dict.fromkeys(waiting)],
-                [row(r['item'], 'failed', error=r['error']) for r in failed])
+        failed = {r['item']: r['error'] for r in reversed(failed)}
+        once = [i for i in self.text_once(reversed(failed)) if self.cat.editions[i]['text']['id'] not in taken] if failed else []
+        return ([row(x['id'], 'loading', **self.now(x)) for x in now], [row(i, 'queued', size=self.cat.editions[i]['text']['size'] or 0, same=bool(self.text_hashes(i) & busy)) for i in waiting], [row(i, 'failed', error=failed[i]) for i in once])
 
     def texts_count(self):
         """For the settings page"""

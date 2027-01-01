@@ -13,5 +13,7 @@
   "part": "Часть {n}",
   "decimal": ",",
   "genres": {},
-  "langs": {}
+  "langs": {},
+  "shelf_new": "Новинки для вас",
+  "shelf_for_you": "Вам может понравиться"
 }

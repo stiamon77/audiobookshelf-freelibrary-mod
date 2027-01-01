@@ -181,6 +181,8 @@ export default function ({ app, store }) {
       return kept.library
     },
     item: (id) => ask('GET', `item?id=${encodeURIComponent(id)}&lang=${lang()}`),
+    /** Books like this one, as cards; older modules know nothing of it */
+    similar: (item) => ask('POST', 'similar', { item }).catch(() => []),
     voices: (id) => ask('GET', `voices?item=${encodeURIComponent(id)}`),
     async cards(items) {
       const cards = {}

@@ -7,6 +7,11 @@
       </span>
     </div>
 
+    <!-- the same corner on the shelves picked for the listener: what is new, or what the book is like -->
+    <div v-else-if="why && !inline" class="absolute left-0 top-0 max-w-full" style="padding: 0.4em">
+      <p class="truncate rounded-full font-semibold leading-none" :class="note.fresh ? 'bg-yellow-400 text-black' : 'bg-black/80 text-yellow-400'" style="padding: 0.35em 0.7em" :style="{ fontSize: `${Math.max(10.5, 0.8 * pillFont)}px` }">{{ why }}</p>
+    </div>
+
     <!-- below: can it be listened to and read, and under it what is being downloaded, or the ratings in a line -->
     <div :class="inline ? 'flex items-center' : 'absolute inset-x-0 bottom-0'" :style="inline ? { gap: '0.5em' } : { padding: '0 0.35em 0.55em' }">
       <div v-if="sound || (card && card.text)" class="flex" :style="{ gap: inline ? '0.5em' : '0.25em', fontSize: inline ? null : `${pillFont}px`, paddingBottom: inline ? 0 : '0.25em' }">
@@ -38,6 +43,8 @@ export default {
     items: { type: Array, default: () => [] }, // one book, or the books of a series
     libraryId: { type: String, default: null },
     series: Boolean,
+    /** Why the module has put the book on this shelf */
+    note: { type: Object, default: null },
     subseries: { type: Number, default: 0 },
     size: { type: Number, default: 1 },
     /** The room for this, in pixels */
@@ -57,7 +64,12 @@ export default {
       return this.$freeLibrary.state
     },
     shown() {
-      return this.$freeLibrary.isOurs(this.libraryId) && (this.card || this.marks.length || this.subseries || this.percent !== null)
+      return this.$freeLibrary.isOurs(this.libraryId) && (this.card || this.marks.length || this.subseries || this.why || this.percent !== null)
+    },
+    why() {
+      if (!this.note) return ''
+      if (this.note.fresh) return this.$strings[`FreeLibraryFresh_${this.note.fresh}`] || ''
+      return this.note.like ? this.$getString('FreeLibraryLike', [this.note.like]) : ''
     },
     card() {
       return this.series ? null : this.state.cards[this.items[0]] || null

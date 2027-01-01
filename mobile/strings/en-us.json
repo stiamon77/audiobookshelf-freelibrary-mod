@@ -106,5 +106,14 @@
   "FreeLibraryToLoad": "download",
   "FreeLibrarySoundHere": "The recording is on the server",
   "FreeLibrarySoundAway": "Has a recording, not downloaded yet",
-  "FreeLibraryKilobytes": "{0} KB"
+  "FreeLibraryKilobytes": "{0} KB",
+  "FreeLibraryShelfNew": "New for you",
+  "FreeLibraryShelfForYou": "You may like",
+  "FreeLibrarySimilar": "Similar books",
+  "FreeLibraryLike": "like “{0}”",
+  "FreeLibraryFresh_series": "Next in the series",
+  "FreeLibraryFresh_author": "New by the author",
+  "FreeLibraryFresh_voice": "New recording",
+  "FreeLibraryFresh_narrator": "Narrator you like",
+  "FreeLibraryFresh_like": "New"
 }

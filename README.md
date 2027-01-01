@@ -72,6 +72,13 @@ Open the downloaded file on the phone and allow the installation. Later the app 
 - Shelves, series and authors can be sorted by rating.
 - Ratings are also written into the description, and tags such as "Rating 8+" work as a filter, so other apps see them too.
 
+### Recommendations
+
+- **You may like:** a shelf on the home page with books similar to those you have finished or rated well. Each says what it is like.
+- **New for you:** the next book of a series, a new book by an author you like, a new recording of a book you know. It fills when the catalog is updated.
+- **Similar books:** a row on the page of every book.
+- Everything is counted on your server from genres, authors, ratings and what you have heard. Nothing is sent anywhere. One switch in the settings turns it off.
+
 ### Stop lists
 
 - Hide a book, an author, a narrator or a genre. Every listener has a list of his own, and administrators also have a common one for all listeners.
@@ -146,6 +153,7 @@ The official phone app asks Audiobookshelf directly, so it does not get the new 
 | | Browser | Free Library for Android | Official phone app |
 |---|---|---|---|
 | Library, cards, listening, download when you press Play | yes | yes | yes |
+| New, recommended and similar books | yes | yes | not shown |
 | Stop lists | yes | your own; the common one in the browser | hides books; edit in the browser |
 | Ratings | yes | yes | shown in the description |
 | One card for a book | yes | yes; Android Auto shows every recording | every recording has a card |

@@ -284,7 +284,7 @@ class Personal:
         m = PAGES.fullmatch(url.path)
         lib, one, nested = self.st.get('library_id'), self.st.get('one_card'), self.st.get('nested_series')
         by = q.get('sort', '').partition('freeLibrary.')[2]
-        if not m or not self.cat or not lib or m[1] and m[1] != lib or me['type'] == 'guest' or not (one or by or nested):
+        if not m or not self.cat or not lib or m[1] and m[1] != lib or me['type'] == 'guest' or not (one or by or nested or m[2] == 'personalized' and self.recs_on()):
             raise self.Fail('not_found')
         kind = m[2] or 'author'
         ids = {r['abs_id']: r['id'] for r in self.st.q('select id,abs_id from cards where abs_id is not null') if r['id'] in self.whole.editions}
@@ -383,7 +383,7 @@ class Personal:
                 if s['type'] == 'book' and s['id'] not in ('continue-listening', 'continue-reading', 'listen-again', 'read-again'):
                     rows = once(rows)
                 s['entities'] = ([series(r) for r in rows] if s['type'] == 'series' else authors(rows) if s['type'] == 'authors' else rows)[:limit]
-            return got
+            return self.with_my_shelves(me, token, got, limit) if self.recs_on() else got
         # the cards show other numbers than Audiobookshelf counts, so their order is made here too
         count = {'numBooks': lambda r: len(r['books']) if 'books' in r else r.get('numBooks') or 0,
                  'totalDuration': lambda r: sum(b['media'].get('duration') or 0 for b in r.get('books') or [])}.get(q.get('sort')) if one and kind != 'items' else None

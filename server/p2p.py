@@ -132,6 +132,7 @@ class P2P:
         except (OSError, ValueError):
             self.index = {}  # {hash: {book id: {file number in the torrent: path in the library}}}
         self.handles, self.errors, self.library = {}, {}, None
+        self.known, self.near = {}, {}  # {hash: what is inside}, {hash: addresses}: several books from one torrent do not look for the same again
         self.met = {}  # {hash: addresses}: who has come for what is offered
         self.offered = {}  # {hash: path}: what is shared and is not a book, the catalog itself
         self.session = lt.session(network(cfg))
@@ -289,6 +290,11 @@ class P2P:
             h.connect_peer((a, int(b)))
 
     # ---------- downloading ----------
+    def _who(self, t):
+        """(addresses known, nodes of the DHT): nobody has it, or nobody answers?"""
+        s, own = t.status(), sum(1 for _ in self.peers or [])
+        return max(0, s.list_peers - own), self.session.status().dht_nodes if self.session.is_dht_running() else None
+
     def fetch(self, link, want, folder, progress, stop, wait=180, find=None, old=None, limit=None):
         """Take from a torrent the files of one book. want: {name: size}; None: the sound and the text in it, or of them those whose numbers
         are in the link (so=, BEP 53); 'text': only the text; 'catalog': an archive with the catalog. find: how long to look for somebody. limit: more than this is not one book.
@@ -301,6 +307,8 @@ class P2P:
         p.save_path = folder
         p.flags &= ~(FLAGS.auto_managed | FLAGS.paused)
         self._people(p)
+        if h in self.known:
+            p.ti = self.known[h]
         with self.lock:
             shared = h in self.handles
             self.taking.add(h)
@@ -312,8 +320,10 @@ class P2P:
                 # everything is wanted until the file list is known: a node that wants nothing gets disconnected
                 self._pause(t, stop, .1)
                 if time.time() - started > (find or wait):
-                    raise NoPeers
-            ti = t.torrent_file()
+                    raise NoPeers(*self._who(t))
+            ti = self.known[h] = t.torrent_file()
+            while len(self.known) > 100:
+                self.known.pop(next(iter(self.known)))
             fs, found = ti.files(), {}
             only = numbers(link)
             kinds = TEXT if want == 'text' else ('.tar',) if want == 'catalog' else SOUND + TEXT
@@ -334,7 +344,7 @@ class P2P:
             want = {n: fs.file_size(k) for n, k in found.items()}
             if len(found) < fs.num_files() or old:
                 # start again with the choice made: what came before it would lie among the files as a leftover
-                people = {x.ip for x in t.get_peer_info()}
+                people = {x.ip for x in t.get_peer_info()} | self.near.get(h, set())
                 with self.lock:
                     self.handles[h] = t
                     self._close(h)
@@ -360,11 +370,12 @@ class P2P:
                 if s.errc.value():
                     raise OSError(s.errc.message())
                 if done >= total:
+                    self.near[h] = {x.ip for x in t.get_peer_info()} or self.near.get(h, set())
                     break
                 if done > best:
                     best, moved = done, time.time()
                 if time.time() - moved > wait * 2:
-                    raise NoPeers
+                    raise NoPeers(*self._who(t))
                 self._pause(t, stop)
             torrent = lt.bencode({b'info': lt.bdecode(ti.info_section())})
             t.flush_cache()
@@ -396,7 +407,7 @@ class P2P:
                 self.listen_error = None
             elif isinstance(a, lt.tracker_reply_alert):
                 self.tracker_ok = now
-            elif isinstance(a, lt.peer_connect_alert | lt.peer_disconnected_alert) and CAME.search(a.message()) and a.handle.is_valid() and (h := str(a.handle.info_hash()).upper()) in self.offered:
+            elif isinstance(a, (lt.peer_connect_alert, lt.peer_disconnected_alert)) and CAME.search(a.message()) and a.handle.is_valid() and (h := str(a.handle.info_hash()).upper()) in self.offered:
                 self.met.setdefault(h, set()).add(a.endpoint[0])  # who takes the catalog, or has it
         people = {}
         rows, total = {}, dict(up=0, uploaded=0, peers=0, encrypted=0, incoming=False, torrents=0)

@@ -43,6 +43,7 @@ change('nuxt.config.js',
 # ---------- the page of a book ----------
 BUTTON = 'class="flex items-center justify-center mx-1" :padding-x="2"'
 change('pages/item/_id/index.vue',
+       ('        <!-- tables -->\n', '        <free-library-similar v-if="fl" :items="flSimilar" />\n\n        <!-- tables -->\n'),
        ('        <div v-if="!isPodcast" class="absolute bottom-0 left-0 h-1 z-10', '        <free-library-cover-badge v-if="fl" :sound="flSound" :text="flTextState" :voices="flVoices.filter((voice) => !voice.text).length" />\n        <div v-if="!isPodcast" class="absolute bottom-0 left-0 h-1 z-10'),
        ('          <div v-if="showPlay || showRead" class="flex mt-4 -mx-1">',
         '          <div v-if="fl && (showPlay || showRead)" class="flex mt-4" style="gap: 8px">\n'
@@ -91,7 +92,7 @@ change('pages/bookshelf/index.vue', ('await this.$nativeHttp.get(`/api/libraries
 change('pages/bookshelf/authors.vue', ('await this.$nativeHttp\n', 'await this.$freeLibrary\n'))
 change('pages/search.vue', ('await this.$nativeHttp.get(`/api/libraries/${this.currentLibraryId}/search?q=${value}`)', 'await this.$freeLibrary.get(`/api/libraries/${this.currentLibraryId}/search?q=${encodeURIComponent(value)}`)'))
 # before the bar of progress, so that it lies over the line of ratings
-change('components/cards/LazyBookCard.vue', ('    <!-- No progress shown for collapsed series in library -->\n', '    ' + MARKS + ' :size="sizeMultiplier" :width="width" />\n\n    <!-- No progress shown for collapsed series in library -->\n'))
+change('components/cards/LazyBookCard.vue', ('    <!-- No progress shown for collapsed series in library -->\n', '    ' + MARKS + ' :note="_libraryItem.freeLibrary" :size="sizeMultiplier" :width="width" />\n\n    <!-- No progress shown for collapsed series in library -->\n'))
 change('components/cards/LazyListBookCard.vue',
        ('        <p v-if="numEpisodesIncomplete" class="truncate', '        ' + MARKS + ' :width="width - coverWidth - 60" inline />\n\n        <p v-if="numEpisodesIncomplete" class="truncate'))
 change('components/cards/LazySeriesCard.vue',

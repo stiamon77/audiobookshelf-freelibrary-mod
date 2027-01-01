@@ -36,9 +36,6 @@ import {
   upload
 } from './freeLibraryApi'
 
-/** A small catalog to try the module with; people make catalogs of their own */
-const DEMO_CATALOG = 'https://raw.githubusercontent.com/stiamon77/audiobookshelf-freelibrary-mod/main/catalog/library_free.tar'
-
 /** The numbers the module knows the steps by, in the order of the page: the library is created when everything is decided. */
 const STEPS = [1, 2, 3, 4, 6, 7, 5] as const
 const FIXED = [1, 2, 3, 4] as const
@@ -48,6 +45,7 @@ const STOP_LISTS = 72
 /** These have no step: they work as they are */
 const VOICES = 73
 const SERIES = 74
+const RECS = 75
 
 /** Everything is set up: the steps give way to the settings. They come back when the library is deleted. */
 const isSettled = (state: FreeLibraryState) => state.has_key && !!state.library_id && !state.library_missing && state.done.includes(5)
@@ -328,7 +326,6 @@ export default function FreeLibraryClient() {
     })
   }
 
-  const isDemo = source.kind === 'url' && source.url === DEMO_CATALOG
   const saveSource = () =>
     goOn(2, () =>
       send('source', {
@@ -471,6 +468,9 @@ export default function FreeLibraryClient() {
       )}
     </div>
   ))
+  const recsField = (
+    <SwitchRow label={t('FreeLibraryRecs')} help={t('FreeLibraryRecsHelp')} value={extras.recs} onChange={(recs) => setExtras({ ...extras, recs })} />
+  )
   /** Ratings and stop lists are saved together on the server, but each card saves only its own part. */
   const saveExtras = (...names: (keyof FreeLibraryState['extras'])[]) =>
     goOn(7, () => send('extras', { ...state.extras, ...Object.fromEntries(names.map((name) => [name, extras[name]])) }))
@@ -507,86 +507,64 @@ export default function FreeLibraryClient() {
     ),
     2: (
       <>
-        <div className="flex flex-col gap-4 md:flex-row md:gap-6">
-          <div className="flex min-w-0 flex-1 flex-col gap-3">
-            <div role="group" aria-label={t('FreeLibraryStep2')} className="flex flex-wrap gap-2">
-              {(['url', 'file'] as const).map((kind) => (
-                <button
-                  key={kind}
-                  type="button"
-                  aria-pressed={source.kind === kind}
-                  onClick={() => setSource({ ...source, kind })}
-                  className={mergeClasses(
-                    'border-border flex h-10 cursor-pointer items-center gap-2 rounded-md border px-4',
-                    source.kind === kind ? 'bg-button-selected-bg' : 'bg-primary'
-                  )}
-                >
-                  <span className="material-symbols text-xl" aria-hidden="true">
-                    {kind === 'url' ? 'link' : 'upload_file'}
-                  </span>
-                  {kind === 'url' ? t('FreeLibraryByLink') : t('FreeLibraryByFile')}
-                </button>
-              ))}
-            </div>
-            {source.kind === 'url' ? (
-              <>
-                <TextInput
-                  label={t('FreeLibraryLink')}
-                  value={source.url}
-                  onChange={(url) => setSource({ ...source, url })}
-                  placeholder="https://…/library_free.tar"
-                  trimWhitespace
-                />
-                <p className="text-foreground-muted text-sm">{t('FreeLibraryLinkHelp')}</p>
-                <SwitchRow
-                  label={t('FreeLibraryAutoNew')}
-                  help={t('FreeLibraryAutoNewHelp')}
-                  value={source.auto}
-                  onChange={(auto) => setSource({ ...source, auto })}
-                />
-                {source.auto && (
-                  <div className="ps-11">
-                    <TextInput
-                      label={t('FreeLibraryEvery')}
-                      type="number"
-                      min={1}
-                      max={168}
-                      value={source.every || ''}
-                      onChange={(hours) => setSource({ ...source, every: Math.round(Number(hours)) })}
-                      wrapperClassName="max-w-56"
-                    />
-                  </div>
+        <div className="flex min-w-0 flex-col gap-3">
+          <div role="group" aria-label={t('FreeLibraryStep2')} className="flex flex-wrap gap-2">
+            {(['url', 'file'] as const).map((kind) => (
+              <button
+                key={kind}
+                type="button"
+                aria-pressed={source.kind === kind}
+                onClick={() => setSource({ ...source, kind })}
+                className={mergeClasses(
+                  'border-border flex h-10 cursor-pointer items-center gap-2 rounded-md border px-4',
+                  source.kind === kind ? 'bg-button-selected-bg' : 'bg-primary'
                 )}
-              </>
-            ) : (
-              <div className="flex flex-wrap items-center gap-3">
-                <FileInput accept=".sqlite,.gz,.tar" onChange={(file) => run(() => upload(file))}>
-                  {t('FreeLibraryPickFile')}
-                </FileInput>
-                <span className="text-foreground-muted min-w-0 break-words">{state.source.file ?? t('FreeLibraryFileHelp')}</span>
-              </div>
-            )}
+              >
+                <span className="material-symbols text-xl" aria-hidden="true">
+                  {kind === 'url' ? 'link' : 'upload_file'}
+                </span>
+                {kind === 'url' ? t('FreeLibraryByLink') : t('FreeLibraryByFile')}
+              </button>
+            ))}
           </div>
-          <div className="border-border flex flex-col items-start gap-2 border-t pt-4 md:w-80 md:shrink-0 md:border-s md:border-t-0 md:ps-6 md:pt-0">
-            <button
-              type="button"
-              aria-pressed={isDemo}
-              aria-describedby="free-library-demo"
-              onClick={() => setSource({ ...source, kind: 'url', url: DEMO_CATALOG })}
-              className={mergeClasses(
-                'border-border flex min-h-10 cursor-pointer items-center gap-2 rounded-md border px-4 text-start',
-                isDemo ? 'bg-button-selected-bg' : 'bg-primary'
+          {source.kind === 'url' ? (
+            <>
+              <TextInput
+                label={t('FreeLibraryLink')}
+                value={source.url}
+                onChange={(url) => setSource({ ...source, url })}
+                placeholder="https://…/catalog.tar"
+                trimWhitespace
+              />
+              <p className="text-foreground-muted text-sm">{t('FreeLibraryLinkHelp')}</p>
+              <SwitchRow
+                label={t('FreeLibraryAutoNew')}
+                help={t('FreeLibraryAutoNewHelp')}
+                value={source.auto}
+                onChange={(auto) => setSource({ ...source, auto })}
+              />
+              {source.auto && (
+                <div className="ps-11">
+                  <TextInput
+                    label={t('FreeLibraryEvery')}
+                    type="number"
+                    min={1}
+                    max={168}
+                    value={source.every || ''}
+                    onChange={(hours) => setSource({ ...source, every: Math.round(Number(hours)) })}
+                    wrapperClassName="max-w-56"
+                  />
+                </div>
               )}
-            >
-              <span className="material-symbols text-xl" aria-hidden="true">
-                science
-              </span>
-              {t('FreeLibraryDemo')}
-            </button>
-            <p id="free-library-demo" className="text-foreground-muted text-sm">
-              {t('FreeLibraryDemoHelp')}
-            </p>
-          </div>
+            </>
+          ) : (
+            <div className="flex flex-wrap items-center gap-3">
+              <FileInput accept=".sqlite,.gz,.tar" onChange={(file) => run(() => upload(file))}>
+                {t('FreeLibraryPickFile')}
+              </FileInput>
+              <span className="text-foreground-muted min-w-0 break-words">{state.source.file ?? t('FreeLibraryFileHelp')}</span>
+            </div>
+          )}
         </div>
         <div className="flex flex-wrap items-end gap-3">
           <div className="min-w-64 grow">
@@ -767,6 +745,7 @@ export default function FreeLibraryClient() {
     7: (
       <>
         {ratingFields}
+        {recsField}
         {stopFields}
         <Next label={state.library_id ? t('ButtonSave') : undefined} busy={busy} waits={running} onClick={() => goOn(7, () => send('extras', extras))} />
       </>
@@ -943,6 +922,16 @@ export default function FreeLibraryClient() {
         <>
           {ratingFields}
           <Next label={t('ButtonSave')} busy={busy} waits={running} onClick={() => saveExtras('ratings', 'community', 'own')} />
+        </>
+      )}
+      {row(
+        RECS,
+        'recommend',
+        t('FreeLibraryCardRecs'),
+        t(state.extras.recs ? 'FreeLibraryRecsOn' : 'FreeLibraryRecsOff'),
+        <>
+          {recsField}
+          <Next label={t('ButtonSave')} busy={busy} waits={running} onClick={() => saveExtras('recs')} />
         </>
       )}
       {row(

@@ -103,6 +103,14 @@ export interface CardInfo {
   genres: [number, string][]
 }
 
+/** On the shelves the module has picked: why the book is here */
+export interface WhyHere {
+  /** the title of a book the listener liked */
+  like?: string
+  fresh?: 'series' | 'author' | 'voice' | 'narrator' | 'like'
+  name?: string
+}
+
 export type RatingSort = 'community' | 'book' | 'voice'
 
 export type HideKind = 'book' | 'author' | 'narrator' | `genre:${number}`
@@ -157,6 +165,8 @@ export const getVoices = (item: string) => request<Voice[]>(`my/voices?${query({
 export const getCards = (items: string[]) => send<Record<string, CardInfo>>('my/cards', { items })
 /** { author: average of the books, by the community and by this server } */
 export const getAuthors = () => request<Record<string, [number | null, number | null]>>('my/authors')
+/** Books like this one, as cards */
+export const getSimilar = (item: string) => send<LibraryItem[]>('my/similar', { item })
 export const getActivity = () => request<Activity>('my/active')
 export interface ModVersion {
   version: string

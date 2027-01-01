@@ -62,8 +62,14 @@ export default function TransfersMonitor({ data, formatSize, errorText, onCancel
     [t('FreeLibraryUploaded'), bytes(data.uploaded)]
   ]
 
+  /** Nobody who has it is found yet: a percentage would say that it goes on, but slowly */
+  const searching = (row: FreeLibraryTransfer) => row.state === 'loading' && row.source !== null && !row.done && !row.speed && !row.peers
+  const { dht, proxy_host: proxy, interface: way } = data.settings
+  const lonely = !dht && !proxy && !data.vpn.includes(way) && (data.loading.some(searching) || data.failed.some((row) => row.error === 'nobody_shares'))
+
   const details = (row: FreeLibraryTransfer) => {
     if (row.state === 'loading') {
+      if (searching(row)) return []
       return [
         row.source === 'p2p' ? t('FreeLibraryFromPeers', { n: row.peers ?? 0 }) : row.source,
         row.total ? t('FreeLibraryDoneOf', { done: bytes(row.done ?? 0), total: bytes(row.total) }) : null,
@@ -71,7 +77,7 @@ export default function TransfersMonitor({ data, formatSize, errorText, onCancel
         left(row.eta)
       ]
     }
-    if (row.state === 'queued') return [row.size ? bytes(row.size) : null]
+    if (row.state === 'queued') return [row.size ? bytes(row.size) : null, row.same ? t('FreeLibraryQueuedSame') : null]
     if (row.state === 'failed') return [errorText(row.error ?? 'internal')]
     return [
       t('FreeLibraryPeersCount', { n: row.peers ?? 0 }),
@@ -94,6 +100,8 @@ export default function TransfersMonitor({ data, formatSize, errorText, onCancel
           </div>
         ))}
       </dl>
+
+      {lonely && <p className="border-warning/50 rounded-md border p-3 text-sm">{t('FreeLibraryDhtOff')}</p>}
 
       <div role="group" aria-label={t('FreeLibraryState')} className="flex flex-wrap gap-2">
         {tabs.map((name) => (
@@ -136,8 +144,8 @@ export default function TransfersMonitor({ data, formatSize, errorText, onCancel
                     <span className={mergeClasses('material-symbols text-lg', tone)} aria-hidden="true">
                       {icon}
                     </span>
-                    {t(`FreeLibraryState_${row.state}`)}
-                    {loading && <span className="tabular-nums">{t('FreeLibraryPercentOf', { n: percent })}</span>}
+                    {searching(row) ? t('FreeLibrarySearching') : t(`FreeLibraryState_${row.state}`)}
+                    {loading && !searching(row) && <span className="tabular-nums">{t('FreeLibraryPercentOf', { n: percent })}</span>}
                   </p>
                 </div>
                 {loading && (
