@@ -9,8 +9,8 @@ job() { adb shell cmd jobscheduler run -f -u 0 "$id" "$1"; } # 7302 a few times 
 fail() { echo "::error::$1"; adb exec-out screencap -p > screen-failed.png; adb logcat -d | grep -E "FreeLibrary|PackageInstaller|AndroidRuntime|JobScheduler.*$id" | tail -60; exit 1; }
 screen() { # name: a picture, and the text as a screen reader gets it in ui.xml
   adb exec-out screencap -p > "screen-$1.png"
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
-  adb shell cat /sdcard/ui.xml > ui.xml
+  adb shell 'rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml' >/dev/null || true # now and then Android kills it: whoever looks for a text tries again
+  adb shell 'cat /sdcard/ui.xml 2>/dev/null' > ui.xml || true
 }
 see() { for _ in $(seq 20); do screen "$2"; grep -q "$1" ui.xml && return; sleep 2; done; grep -o 'text="[^"]\+"' ui.xml | head -40; fail "Not on the screen: $1"; }
 tap() { # the middle of the element with this text

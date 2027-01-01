@@ -106,12 +106,19 @@ export default function ({ app, store }) {
     /** Follows the updates of the app; a tap on a notification opens the window or the settings. `router` comes when the app is ready. */
     async watchUpdates(router) {
       const bus = app.$eventBus
-      // at the start of the app its own way to the shelves may come after ours and win
+      // at the start of the app its own way to the shelves may come after ours and win, on a slow phone much later: the settings are
+      // opened again until it is over, unless the person has already touched the screen
       const settings = async () => {
-        for (let i = 0; i < 5 && router.currentRoute.path !== '/settings'; i++) {
-          router.push('/settings')
-          await new Promise((resolve) => setTimeout(resolve, 3000))
+        let touched = false
+        const touch = () => (touched = true)
+        document.addEventListener('pointerdown', touch, { once: true, capture: true })
+        window.addEventListener('popstate', touch, { once: true }) // the "back" of the phone
+        for (let i = 0; i < 40 && !touched; i++) {
+          if (router.currentRoute.path !== '/settings') router.push('/settings').catch(() => {})
+          await new Promise((resolve) => setTimeout(resolve, 500))
         }
+        document.removeEventListener('pointerdown', touch, { capture: true })
+        window.removeEventListener('popstate', touch)
       }
       const open = ({ what }) => (what === 'update' ? bus.$emit('free-library-update-window') : settings())
       const status = await this.updateStatus()
