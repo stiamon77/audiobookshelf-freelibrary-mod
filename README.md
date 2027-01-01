@@ -88,7 +88,7 @@ Open the downloaded file on the phone and allow the installation. Later the app 
 - When the keeper of the catalog puts in order a book you already have, only what differs is downloaded, and the book is shared under the new link.
 - On the disk files get plain names such as `001.mp3`, but they are still shared under the original torrent, without its extra files.
 - The monitor shows what is downloading, queued and shared, with speed and peers. You can limit the speed and the number of books at once.
-- Connections are always encrypted, trackers are asked over https only, and the program does not name itself. DHT is on only inside a VPN or when you switch it on.
+- Connections are always encrypted, trackers are asked over https only, and the program does not name itself. DHT is on only inside a VPN or when you switch it on. The exception is a permanent link to a catalog: once in 6 hours the server asks the DHT which version is the newest, and never about books.
 - Choose a VPN interface, and sharing uses nothing else. If the VPN goes down, sharing stops. A SOCKS5 proxy is supported too.
 
 An observer without a VPN still sees that your server talks to many addresses.
@@ -168,17 +168,17 @@ The official phone app asks Audiobookshelf directly, so it does not get the new 
 A small catalog for a demonstration. The button **Use the test catalog** on the second step of the setup fills in its link:
 
 ```text
-https://raw.githubusercontent.com/stiamon77/audiobookshelf-freelibrary-mod/main/catalog/library_free.sqlite.gz
+https://raw.githubusercontent.com/stiamon77/audiobookshelf-freelibrary-mod/main/catalog/library_free.tar
 ```
 
-- 67 books in 89 recordings, 568 hours, 48 texts to read. The library shows only those that have a magnet link already: nine recordings now. The rest and the texts come by themselves when the keeper of the catalog begins to share them and updates the catalog.
+- 67 books with covers in 89 recordings, 568 hours, 48 texts to read. The covers were drawn for this catalog and may be used and shared freely. The library shows only those that have a magnet link already: nine recordings now. The rest and the texts come by themselves when the keeper of the catalog begins to share them and updates the catalog.
 - Works in the public domain: Balzac, Verne, Doyle, Dickens, Burroughs, Lovecraft, Pushkin, Turgenev, Chekhov and others. Almost all the recordings are made by the volunteers of [LibriVox](https://librivox.org).
 - Recordings in English (44), Russian (40), French (3) and German (2). Titles, authors and genres are in Russian.
 - It has every case the module can show: nested series, several recordings of a book, one recording with several books, radio plays.
 
 ### Your own
 
-Make a catalog of what you like and share the link or the file with others. It is an SQLite file, optionally gzipped, or a tar archive with covers: `manifest.json` (the checksum of the catalog), `db/catalog.sqlite.gz`, `covers/…`. The path of a cover is in `cover_path` of the book or the edition; a cover chosen by hand is not changed. The tables and columns the module reads are listed in [`server/catalog.py`](server/catalog.py) (`NEEDED`). The `meta` table must have `format` = 1, `source_id` and `version`. Never change ids after publishing: ratings, stop lists and downloaded files are tied to them. The text of a book is an edition (`editions`) with `format_type` = `text` and a language. Its link is of the same kind, a magnet in `book_resources.out_api`; the module does not use ordinary links to sites. A recording gets the text in its own language. The size comes from `files`, the number of pages from `page_count`. [`ci/make_catalog.py`](ci/make_catalog.py) makes the smallest working example.
+Make a catalog of what you like and share the link or the file with others. The link may be an ordinary one or a permanent magnet link `magnet:?xs=urn:btpk:<public key>&s=<name>` ([BEP 46](https://www.bittorrent.org/beps/bep_0046.html)): a signed record in the DHT holds the hash of a torrent with one `.tar` file, and `manifest.sig` inside is signed with the same Ed25519 key. It is an SQLite file, optionally gzipped, or a tar archive with covers: `manifest.json` (the checksum of the catalog), `db/catalog.sqlite.gz`, `covers/…`. The path of a cover is in `cover_path` of the book or the edition; a cover chosen by hand is not changed. The tables and columns the module reads are listed in [`server/catalog.py`](server/catalog.py) (`NEEDED`). The `meta` table must have `format` = 1, `source_id` and `version`. Never change ids after publishing: ratings, stop lists and downloaded files are tied to them. The text of a book is an edition (`editions`) with `format_type` = `text` and a language. Its link is of the same kind, a magnet in `book_resources.out_api`; the module does not use ordinary links to sites. A recording gets the text in its own language. The size comes from `files`, the number of pages from `page_count`. [`ci/make_catalog.py`](ci/make_catalog.py) makes the smallest working example.
 
 ## Development
 

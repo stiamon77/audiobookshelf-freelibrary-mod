@@ -29,7 +29,7 @@
   "FreeLibraryUploadAdded": "On the shelves now:",
   "FreeLibraryUploadLater": "Uploaded. The library is busy, the book appears on the shelves by itself in a few minutes.",
   "FreeLibraryDemo": "Use the test catalog",
-  "FreeLibraryDemoHelp": "For a demonstration: free books, with nested series and books read by several narrators. Those that have a download link are shown: nine now, the rest of the 89 recordings come by themselves with the updates of the catalog.",
+  "FreeLibraryDemoHelp": "A demonstration: free books with covers, nested series and books with several narrators. You see those that already have a download link; the rest of the 89 recordings will appear with updates of the catalog.",
   "FreeLibraryLink": "Link to the catalog file",
   "FreeLibraryAutoNew": "Add new books to the library automatically",
   "FreeLibraryAutoNewHelp": "The link is checked every 6 hours, and new books of the chosen genres and subgenres are added.",
@@ -150,7 +150,7 @@
   "FreeLibraryError_folder_not_empty": "The chosen folder is not empty. Choose an empty one or add a new name to the end of the path.",
   "FreeLibraryError_folder_not_writable": "Audiobookshelf cannot write to this folder. Check the rights of the audiobookshelf user.",
   "FreeLibraryError_no_folder": "No folder chosen, step 2.",
-  "FreeLibraryError_bad_link": "The link must start with http:// or https://.",
+  "FreeLibraryError_bad_link": "The link must start with http:// or https://, or be the permanent magnet link of a catalog (magnet:?xs=urn:btpk:…).",
   "FreeLibraryError_link_http": "The site answered with error {status}.",
   "FreeLibraryError_link_failed": "The catalog could not be downloaded from this link.",
   "FreeLibraryError_no_link": "No catalog link is set.",
@@ -441,5 +441,14 @@
   "LabelDurationCompactMinutes": "{count}m",
   "LabelDurationCompactSeconds": "{count}s",
   "ButtonResetProgress": "Reset progress",
-  "LabelYourProgressWithPercent": "Your Progress: {0}%"
+  "LabelYourProgressWithPercent": "Your Progress: {0}%",
+  "FreeLibraryLinkHelp": "An ordinary address of a file, or the permanent magnet link of a catalog: it always leads to the newest version.",
+  "FreeLibraryCoversCount": "{count, plural, one {# cover} other {# covers}}",
+  "FreeLibraryStage_find": "Finding out which version is the newest",
+  "FreeLibraryError_bad_signature": "The catalog is signed with another key than the one in the link, or the file is damaged. It was not installed.",
+  "FreeLibraryError_link_no_record": "Nothing is published under this link now. Check that it was copied whole, or try later.",
+  "FreeLibraryError_link_no_dht": "The DHT network does not answer, and only it knows the newest version. Outgoing UDP may be closed on this server.",
+  "FreeLibraryError_link_no_peers": "The newest version is known, but nobody is sharing it now. Try later.",
+  "FreeLibraryError_link_proxy": "The permanent link does not work through a proxy: the request would go past it. Use an ordinary address of a file.",
+  "FreeLibraryError_link_no_p2p": "The permanent link needs p2p sharing, and it is not running on this server."
 }

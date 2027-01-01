@@ -37,7 +37,7 @@ import {
 } from './freeLibraryApi'
 
 /** A small catalog to try the module with; people make catalogs of their own */
-const DEMO_CATALOG = 'https://raw.githubusercontent.com/stiamon77/audiobookshelf-freelibrary-mod/main/catalog/library_free.sqlite.gz'
+const DEMO_CATALOG = 'https://raw.githubusercontent.com/stiamon77/audiobookshelf-freelibrary-mod/main/catalog/library_free.tar'
 
 /** The numbers the module knows the steps by, in the order of the page: the library is created when everything is decided. */
 const STEPS = [1, 2, 3, 4, 6, 7, 5] as const
@@ -109,7 +109,7 @@ export default function FreeLibraryClient() {
   const [busy, setBusy] = useState(false)
   const [confirm, setConfirm] = useState<ConfirmState | null>(null)
   const [choosingFolder, setChoosingFolder] = useState(false)
-  const [more, setMore] = useState(false)
+  const [more, setMore] = useState(true)
   /** the module is being deleted: this page lives until Audiobookshelf restarts without it */
   const [leaving, setLeaving] = useState(false)
   const moduleRef = useRef<HTMLElement>(null)
@@ -343,7 +343,8 @@ export default function FreeLibraryClient() {
   const summaries: Record<number, string> = {
     1: state.has_key ? t('FreeLibraryKeyReady', { user: state.key_user ?? '' }) : t('FreeLibraryStep1Help'),
     2: state.catalog
-      ? t('FreeLibraryCatalogLine', { name: state.catalog.name ?? '', version: state.catalog.version, voices: state.catalog.voices })
+      ? t('FreeLibraryCatalogLine', { name: state.catalog.name ?? '', version: state.catalog.version, voices: state.catalog.voices }) +
+        (state.catalog.covers ? `, ${t('FreeLibraryCoversCount', { count: state.catalog.covers })}` : '')
       : t('FreeLibraryStep2Help'),
     3: t('FreeLibraryLibraryLine', { name: library.name, percent: library.percent }),
     4: chosenBooks === null ? t('FreeLibraryStep4Help') : t('FreeLibraryChosenShort', { books: chosenBooks.books, voices: chosenBooks.voices }),
@@ -523,9 +524,10 @@ export default function FreeLibraryClient() {
                   label={t('FreeLibraryLink')}
                   value={source.url}
                   onChange={(url) => setSource({ ...source, url })}
-                  placeholder="https://…/library_free.sqlite.gz"
+                  placeholder="https://…/library_free.tar"
                   trimWhitespace
                 />
+                <p className="text-foreground-muted text-sm">{t('FreeLibraryLinkHelp')}</p>
                 <SwitchRow
                   label={t('FreeLibraryAutoNew')}
                   help={t('FreeLibraryAutoNewHelp')}

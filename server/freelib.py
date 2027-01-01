@@ -31,6 +31,7 @@ import urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from addons import Addons  # noqa: E402
 from catalog import BadCatalog, Catalog, is_text  # noqa: E402
+import forever  # noqa: E402
 from covers import COVER_TABLES, Covers  # noqa: E402
 from own import OWN_TABLES, Own  # noqa: E402
 from personal import TABLES, WORKER, Personal  # noqa: E402
@@ -57,6 +58,7 @@ STUB = 'stub.m4b'
 FIND_OWN = 60  # seconds to look for people with a link of our own, when there are others to try
 MARK = '.free-library'
 UA = {'User-Agent': f'abs-free-library/{VERSION}'}
+DEMO = 'https://raw.githubusercontent.com/stiamon77/audiobookshelf-freelibrary-mod/main/catalog/library_free'
 MAX_FILE, MAX_DB = 1 << 30, 4 << 30
 log = logging.getLogger('freelib')
 
@@ -98,6 +100,7 @@ class Config:
         self.p2p_peers = [x.rsplit(':', 1) for x in os.environ.get('FL_P2P_PEERS', '').split()]
         self.p2p_trackers = os.environ.get('FL_P2P_TRACKERS', '').split()
         self.p2p_address = os.environ.get('FL_P2P_ADDRESS', '')
+        self.dht = [(a, int(p)) for a, p in (x.rsplit(':', 1) for x in os.environ.get('FL_DHT', '').split())]
         self.poll = float(os.environ.get('FL_POLL', '5'))
 
 
@@ -128,10 +131,10 @@ class Abs:
 # ---------- state ----------
 DEFAULTS = {
     'key': None, 'key_user': None,
-    'source': {'kind': 'url', 'url': '', 'file': None, 'etag': None, 'auto_new': True, 'checked': None, 'error': None},
+    'source': {'kind': 'url', 'url': '', 'file': None, 'etag': None, 'seq': 0, 'auto_new': True, 'checked': None, 'error': None},
     'path': '',
     'library': {'name': '', 'icon': 'headphones', 'square': True, 'hide_single': False, 'later_only': False, 'percent': 95},
-    'library_id': None, 'sel': None,
+    'library_id': None, 'sel': None, 'placed': False,  # placed: it has been put first in the list, once; after that people arrange it as they like
     'download': {'all': False, 'fresh': False, 'listen': True, 'space': True, 'min_free_gb': 20, 'texts': False},
     'p2p': {'port': 0, 'up_mb': 0, 'down_mb': 0, 'dht': False, 'interface': '', 'proxy_host': '', 'proxy_port': 1080, 'proxy_user': '', 'proxy_password': '', 'at_once': 50},
     'extras': {'ratings': True, 'community': True, 'own': True, 'stops': True, 'stops_own': True, 'stops_common': True},  # stops: at least one of the two
@@ -206,9 +209,12 @@ class Module(Personal, Own, Texts, Covers, Addons):
         self.wake, self.due = threading.Event(), threading.Event()
         self.texts_due, self.blocked, self.applying = set(), set(), False
         self.p2p, self.p2p_error, self.counted, self.next_byte = None, None, {}, 0
+        self.covers_seen = None, 0
         self.counting, self.settle_at, self.settler = threading.Lock(), 0, None
         self.texts_start()
         self.addons, self.addons_broken, self.tried = {}, {}, {}
+        if self.st.get('source')['url'] == DEMO + '.sqlite.gz':  # the same catalog, now with covers
+            self.st.merge('source', url=DEMO + '.tar', etag=None)
         self.st.q("update items set error=null where error like 'archive%'")  # of the versions that downloaded from a site
         self.write_auto()
         x = self.st.get('extras')
@@ -561,6 +567,8 @@ class Module(Personal, Own, Texts, Covers, Addons):
 
     def load_url(self, url):
         """Download the catalog. Returns False when the source says nothing changed."""
+        if forever.parse(url):
+            return self.load_forever(url)
         src = self.st.get('source')
         if urllib.parse.urlsplit(url).scheme not in ('http', 'https'):
             raise Fail('bad_link')
@@ -585,21 +593,111 @@ class Module(Personal, Own, Texts, Covers, Addons):
         except (OSError, ValueError) as x:
             raise Fail('link_failed') from x
         self.take(raw, etag)
-        self.st.merge('source', kind='url', url=url, file=None, checked=int(time.time()), error=None)
+        self.base_drop()
+        self.st.merge('source', kind='url', url=url, file=None, seq=0, checked=int(time.time()), error=None)
         if self.st.get('path'):
             self.did(2)
         return True
 
-    def take(self, raw, etag=None):
-        """Unpack and check a new catalog; use it at once or keep it until confirmed."""
+    # ---------- the catalog by a link that never changes ----------
+    def load_forever(self, url):
+        """The DHT says which torrent is the newest catalog, the torrent brings it, the key in the link proves that it is the right one."""
+        key, salt = forever.parse(url)
+        src, x = self.st.get('source'), self.p2p_settings()
+        if not self.p2p:
+            raise Fail('link_no_p2p')
+        if x['proxy_host']:
+            raise Fail('link_proxy')
+        self.step('find')
+        try:
+            with forever.Net(self.cfg.dht, x['interface'], self.file('dht.json')) as net:
+                r = net.get(key, salt)
+        except forever.NoRecord as e:
+            raise Fail('link_no_record' if e.answered else 'link_no_dht') from e
+        except OSError as e:
+            raise Fail('link_no_dht') from e
+        h, same = r['v'][b'ih'].hex().upper(), src['url'] == url
+        if same and self.cat and (src['etag'] == h or r['seq'] < src['seq'] or self.pending and self.pending['etag'] == h):
+            self.st.merge('source', checked=int(time.time()), error=None)
+            return False
+        raw, wait, torrent = self.file('incoming.raw'), self.file('incoming.base'), None
+        try:
+            if mine := self.p2p.offered.get(h):  # made on this very server
+                shutil.copyfile(mine, raw)
+            else:
+                found, torrent, _, _ = self.p2p.fetch('magnet:?xt=urn:btih:' + h, 'catalog', wait, lambda done, speed, peers, total: self.step('get', done, total), lambda: self.stopping, limit=MAX_FILE)
+                if len(found) != 1:
+                    raise Fail('database_damaged')
+                os.replace(*found.values(), raw)
+                self.base_wait(raw, torrent)
+        except InterruptedError as e:
+            raise Fail('link_failed') from e
+        except OSError as e:
+            raise Fail('link_failed') from e
+        except Fail:
+            raise
+        except Exception as e:  # of the p2p part, which is imported only where libtorrent is
+            raise Fail({'NoPeers': 'link_no_peers', 'NoFiles': 'database_damaged', 'NotOneBook': 'file_too_big'}.get(type(e).__name__, 'link_failed')) from e
+        finally:
+            shutil.rmtree(wait, ignore_errors=True)
+        self.take(raw, h, key)
+        self.base_drop()
+        if torrent:
+            self.base_keep()
+        self.st.merge('source', kind='url', url=url, file=None, seq=r['seq'], checked=int(time.time()), error=None)
+        if self.st.get('path'):
+            self.did(2)
+        return True
+
+    def base_wait(self, raw, torrent):
+        """The catalog that has come by p2p is shared further: the more servers have it, the less it depends on the first one."""
+        home = self.file('base')
+        os.makedirs(home, exist_ok=True)
+        for n in ('new.tar', 'new.torrent'):
+            if os.path.exists(os.path.join(home, n)):
+                os.remove(os.path.join(home, n))
+        if shutil.disk_usage(home).free > 2 << 30:
+            os.link(raw, os.path.join(home, 'new.tar'))
+            with open(os.path.join(home, 'new.torrent'), 'wb') as f:
+                f.write(torrent)
+
+    def base_keep(self):
+        home = self.file('base')
+        if os.path.exists(os.path.join(home, 'new.torrent')):
+            for n in ('tar', 'torrent'):
+                os.replace(os.path.join(home, 'new.' + n), os.path.join(home, 'catalog.' + n))
+            self.base_share()
+
+    def base_share(self):
+        path = self.file('base/catalog.tar')
+        if self.p2p and os.path.exists(path):
+            try:
+                with open(self.file('base/catalog.torrent'), 'rb') as f:
+                    self.p2p.offer(f.read(), path)
+            except (OSError, RuntimeError) as x:
+                log.warning('the catalog is not shared: %s', x)
+
+    def base_drop(self):
+        """Another catalog is in use, or another way to it."""
+        path = self.file('base/catalog.tar')
+        for h in [h for h, p in self.p2p.offered.items() if p == path] if self.p2p else []:
+            self.p2p.withdraw(h)
+        for p in (path, self.file('base/catalog.torrent')):
+            if os.path.exists(p):
+                os.remove(p)
+
+    def take(self, raw, etag=None, key=None):
+        """Unpack and check a new catalog; use it at once or keep it until confirmed. key: whose signature it must have."""
         self.step('check')
         new = self.file('incoming.sqlite')
         try:
             with open(raw, 'rb') as f:
                 packed = f.read(2) == b'\x1f\x8b'
             shutil.rmtree(self.file('incoming.covers'), ignore_errors=True)  # of a catalog that was not used in the end
-            if self.unpack(raw, new):
+            if self.unpack(raw, new, key):
                 pass
+            elif key:
+                raise Fail('bad_signature')
             elif packed:
                 n = 0
                 with gzip.open(raw) as f, open(new, 'wb') as o:
@@ -781,6 +879,21 @@ class Module(Personal, Own, Texts, Covers, Addons):
             self.sync(sorted(want - have), sorted(have - want), auto=True, scan=True)
         self.did(5)
 
+    def library_first(self):
+        """Our library stands first in the list of Audiobookshelf. Done once: whoever moves it later has the last word."""
+        lib = self.st.get('library_id')
+        if not lib or self.st.get('placed'):
+            return
+        try:
+            every = [x['id'] for x in self.api('GET', '/api/libraries')['libraries']]
+            if lib not in every:
+                return
+            if every[0] != lib:
+                self.api('POST', '/api/libraries/order', [dict(id=x, newOrder=n) for n, x in enumerate([lib, *(x for x in every if x != lib)], 1)])
+            self.st.set('placed', True)
+        except (Fail, OSError) as x:  # not a reason to stop; the watch comes back to it
+            log.warning('the library could not be put first: %s', x)
+
     def find_library(self):
         if self.st.get('library_id'):
             try:
@@ -828,6 +941,8 @@ class Module(Personal, Own, Texts, Covers, Addons):
             self.step('library')
             self.st.set('library_id', self.api('POST', '/api/libraries', {**self.library_body(), 'mediaType': 'book', 'folders': [{'fullPath': path}]})['id'])
             self.library_missing = False
+            self.st.set('placed', False)
+            self.library_first()
             scan = True
         elif any(self.only_text(i) for i in add):
             self.take_texts()
@@ -1142,6 +1257,7 @@ class Module(Personal, Own, Texts, Covers, Addons):
                 self.use_trackers()
             if self.st.get('path'):
                 self.p2p.start(self.st.get('path'))
+            self.base_share()
         except ImportError:
             self.p2p_error = 'no_libtorrent'
             log.warning('libtorrent is not installed: no downloads, no sharing')
@@ -1646,6 +1762,7 @@ class Module(Personal, Own, Texts, Covers, Addons):
                                 self.wake.set()
                 if time.time() - last_space > 60:
                     last_space = time.time()
+                    self.library_first()
                     self.watch_own()
                     self.watch_files()
                     if dl['space'] and self.free() < self.floor():
@@ -1714,7 +1831,7 @@ class Module(Personal, Own, Texts, Covers, Addons):
         return dict(
             has_key=bool(s.get('key')), key_user=s.get('key_user'),
             source={k: src[k] for k in ('kind', 'url', 'file', 'auto_new', 'checked', 'error')},
-            catalog=dict(name=self.cat.meta.get('name'), version=self.cat.meta['version'], voices=sum(e['kind'] == 'audio' for e in self.cat.editions.values()), texts=len([1 for e in self.cat.editions.values() if e['text']])) if self.cat else None,
+            catalog=dict(name=self.cat.meta.get('name'), version=self.cat.meta['version'], voices=sum(e['kind'] == 'audio' for e in self.cat.editions.values()), texts=len([1 for e in self.cat.editions.values() if e['text']]), covers=self.covers_count()) if self.cat else None,
             pending=dict(version=p['version'], fresh=len(p['fresh']), take=len(p['take']), changed=len(p['changed']), gone=len(p['gone'])) if p else None,
             path=s.get('path'), library=dict(lib, name=lib['name'] or self.tr()['library_name']), library_id=s.get('library_id'), library_missing=self.library_missing,
             download=s.get('download'), extras=s.get('extras'), one_card=s.get('one_card'), nested_series=s.get('nested_series'), done=s.get('done'),
@@ -1745,7 +1862,7 @@ class Module(Personal, Own, Texts, Covers, Addons):
             if x.get('path') and x['path'] != s.get('path'):
                 self.set_folder(x['path'])
             url = (x.get('url') or '').strip()
-            if x.get('kind') == 'url' and url and (url != s.get('source')['url'] or not self.cat or x.get('again')):
+            if x.get('kind') == 'url' and url and (url != s.get('source')['url'] or s.get('source')['kind'] != 'url' or not self.cat or x.get('again')):
                 self.put('link', self.load_url, url)
             if self.cat and s.get('path'):
                 self.did(2)
@@ -1952,7 +2069,8 @@ def handler(mod):
 
             def job():
                 mod.take(raw)
-                mod.st.merge('source', kind='file', file=os.path.basename(name)[:200], etag=None, checked=int(time.time()), error=None)
+                mod.base_drop()
+                mod.st.merge('source', kind='file', file=os.path.basename(name)[:200], etag=None, seq=0, checked=int(time.time()), error=None)
                 if mod.st.get('path'):
                     mod.did(2)
             mod.put('link', job)

@@ -29,7 +29,7 @@
   "FreeLibraryUploadAdded": "Уже на полках:",
   "FreeLibraryUploadLater": "Загружено. Библиотека сейчас занята, книга появится на полках сама через несколько минут.",
   "FreeLibraryDemo": "Использовать тестовую базу",
-  "FreeLibraryDemoHelp": "Демонстратор: свободные книги, есть вложенные серии и книги с несколькими чтецами. Видны те, у которых уже есть ссылка для скачивания: сейчас девять, остальные из 89 озвучек появятся сами с обновлениями базы.",
+  "FreeLibraryDemoHelp": "Демонстратор: свободные книги с обложками, есть вложенные серии и книги с несколькими чтецами. Видны те, у которых уже есть ссылка для скачивания; остальные из 89 озвучек появятся сами с обновлениями базы.",
   "FreeLibraryLink": "Ссылка на файл базы",
   "FreeLibraryAutoNew": "Добавлять новинки в библиотеку автоматически",
   "FreeLibraryAutoNewHelp": "Раздел сам проверяет ссылку раз в 6 часов и добавляет новые книги выбранных жанров и поджанров.",
@@ -150,7 +150,7 @@
   "FreeLibraryError_folder_not_empty": "Выбранная папка не пустая. Выберите пустую или допишите в конце пути имя новой.",
   "FreeLibraryError_folder_not_writable": "Audiobookshelf не может писать в эту папку. Проверьте права пользователя audiobookshelf.",
   "FreeLibraryError_no_folder": "Папка не выбрана, шаг 2.",
-  "FreeLibraryError_bad_link": "Ссылка должна начинаться с http:// или https://.",
+  "FreeLibraryError_bad_link": "Нужна ссылка, которая начинается с http:// или https://, либо постоянная magnet-ссылка базы (magnet:?xs=urn:btpk:…).",
   "FreeLibraryError_link_http": "Сайт ответил ошибкой {status}.",
   "FreeLibraryError_link_failed": "Не удалось скачать базу по ссылке.",
   "FreeLibraryError_no_link": "Ссылка на базу не указана.",
@@ -441,5 +441,14 @@
   "LabelDurationCompactMinutes": "{count} мин",
   "LabelDurationCompactSeconds": "{count} с",
   "ButtonResetProgress": "Сбросить прогресс",
-  "LabelYourProgressWithPercent": "Ваш прогресс: {0} %"
+  "LabelYourProgressWithPercent": "Ваш прогресс: {0} %",
+  "FreeLibraryLinkHelp": "Обычный адрес файла или постоянная magnet-ссылка базы: она всегда ведёт на последнюю версию.",
+  "FreeLibraryCoversCount": "{count, plural, one {# обложка} few {# обложки} many {# обложек} other {# обложки}}",
+  "FreeLibraryStage_find": "Узнаю, какая версия базы последняя",
+  "FreeLibraryError_bad_signature": "База подписана не тем ключом, что в ссылке, или файл повреждён. Она не установлена.",
+  "FreeLibraryError_link_no_record": "По этой ссылке сейчас ничего не опубликовано. Проверьте, что она скопирована целиком, или попробуйте позже.",
+  "FreeLibraryError_link_no_dht": "Сеть DHT не отвечает, а без неё последнюю версию не узнать. Возможно, на сервере закрыты исходящие соединения UDP.",
+  "FreeLibraryError_link_no_peers": "Последняя версия известна, но её сейчас никто не раздаёт. Попробуйте позже.",
+  "FreeLibraryError_link_proxy": "Постоянная ссылка не работает через прокси: запрос прошёл бы мимо него. Укажите обычный адрес файла.",
+  "FreeLibraryError_link_no_p2p": "Для постоянной ссылки нужна раздача по p2p, а она на этом сервере не запущена."
 }

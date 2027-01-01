@@ -14,6 +14,7 @@ import shutil
 import tarfile
 
 from catalog import COVER
+from forever import verify
 
 MAX_COVER, MAX_COVERS = 30 << 20, 40 << 30
 log = logging.getLogger('freelib')
@@ -31,21 +32,23 @@ def sha(path):
 class Covers:
     """Part of the module, see freelib.py"""
 
-    def unpack(self, raw, db):
+    def unpack(self, raw, db, key=None):
         """An archive with the covers: its database goes to db, the covers wait in a folder. False: not an archive.
-        The archive comes from outside, so only what is expected there is taken, and nothing is written outside of the folder."""
+        key: whose signature it must have. The archive comes from outside, so only what is expected there is taken, and nothing is written outside of the folder."""
         if not tarfile.is_tarfile(raw):
             return False
         wait = self.file('incoming.covers')
         shutil.rmtree(wait, ignore_errors=True)
         os.makedirs(wait)
-        man, packed, total, gone = None, None, 0, []
+        man, sig, packed, total, gone = None, b'', None, 0, []
         with tarfile.open(raw, 'r:') as t:
             for m in t:
                 if not m.isfile():
                     continue
                 if m.name == 'manifest.json' and m.size < 1 << 20:
-                    man = json.loads(t.extractfile(m).read())
+                    man = t.extractfile(m).read()
+                elif m.name == 'manifest.sig' and m.size < 1 << 10:
+                    sig = t.extractfile(m).read()
                 elif m.name == 'removed.txt' and m.size < 1 << 26:
                     gone = [x for x in t.extractfile(m).read().decode().split('\n') if re.fullmatch(COVER, x) and '..' not in x]
                 elif m.name == 'db/catalog.sqlite.gz':
@@ -61,6 +64,9 @@ class Covers:
                     with open(path, 'wb') as f:
                         shutil.copyfileobj(t.extractfile(m), f, 1 << 20)
         try:
+            if key and not (man and verify(key, man, sig)):
+                raise self.Fail('bad_signature')
+            man = json.loads(man or b'null')
             if not packed or not isinstance(man, dict):
                 raise self.Fail('database_damaged')
             said = next((x.get('sha256') for x in man.get('files', []) if x.get('path') == 'db/catalog.sqlite.gz'), None)
@@ -109,6 +115,13 @@ class Covers:
                     pass
         shutil.rmtree(wait, ignore_errors=True)
 
+    def covers_count(self):
+        """Books of the catalog that have a cover on this server."""
+        if self.covers_seen[0] is not self.cat:
+            has = lambda c: c and os.path.isfile(self.file(c))  # noqa: E731
+            self.covers_seen = self.cat, len({e['book']['id'] for e in self.cat.editions.values() if has(e['cover']) or has(e['book']['cover'])}) if self.cat else 0
+        return self.covers_seen[1]
+
     def cover_place(self, i):
         """Put the cover into the folder of the book. True: something has changed there. Call it with `busy` held."""
         e, d = self.cat.editions.get(i), self.dir(i)
@@ -116,7 +129,7 @@ class Covers:
         if not src or not os.path.isdir(d):
             return False
         ours = next((r['sha'] for r in self.st.q('select sha from covers where item=?', i)), None)
-        have = [n for n in os.listdir(d) if re.fullmatch(r'cover\\.(jpe?g|png|webp)', n)]
+        have = [n for n in os.listdir(d) if re.fullmatch(r'cover\.(jpe?g|png|webp)', n)]
         new = sha(src)
         if have:
             if sha(os.path.join(d, have[0])) != ours or ours == new:  # chosen by somebody, or the same

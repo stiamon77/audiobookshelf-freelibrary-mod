@@ -128,6 +128,7 @@ class P2P:
         except (OSError, ValueError):
             self.index = {}  # {hash: {book id: {file number in the torrent: path in the library}}}
         self.handles, self.errors, self.library = {}, {}, None
+        self.offered = {}  # {hash: path}: what is shared and is not a book, the catalog itself
         self.session = lt.session(network(cfg))
         self.session.set_alert_mask(lt.alert.category_t.error_notification | lt.alert.category_t.tracker_notification | lt.alert.category_t.status_notification)
         self.listen_error, self.tracker_ok, self.taking = None, 0, set()
@@ -216,6 +217,29 @@ class P2P:
             for h in [h for h, books in self.index.items() if str(book) in books]:
                 self._forget(h, book)
 
+    def offer(self, torrent, path):
+        """Share one file that is not of a book: the catalog."""
+        ti = lt.torrent_info(lt.bdecode(torrent))
+        h = info_hash(ti)
+        if ti.num_files() != 1 or not os.path.isfile(path) or os.path.getsize(path) != ti.files().file_size(0):
+            raise OSError(f'{path} is not what the torrent describes')
+        with self.lock:
+            self._close(h)
+            ti.rename_file(0, os.path.basename(path))
+            p = lt.add_torrent_params()
+            p.ti, p.save_path = ti, os.path.dirname(path)
+            p.flags = p.flags & ~(FLAGS.auto_managed | FLAGS.paused) | FLAGS.seed_mode
+            self._people(p)
+            self.handles[h] = self.session.add_torrent(p)
+            self.offered[h] = path
+            self._call(self.handles[h])
+        return h
+
+    def withdraw(self, h):
+        with self.lock:
+            if self.offered.pop(h, None):
+                self._close(h)
+
     def _close(self, h):
         t = self.handles.pop(h, None)
         if t:
@@ -262,7 +286,7 @@ class P2P:
     # ---------- downloading ----------
     def fetch(self, link, want, folder, progress, stop, wait=180, find=None, old=None, limit=None):
         """Take from a torrent the files of one book. want: {name: size}; None: the sound and the text in it, or of them those whose numbers
-        are in the link (so=, BEP 53); 'text': only the text. find: how long to look for somebody. limit: more than this is not one book.
+        are in the link (so=, BEP 53); 'text': only the text; 'catalog': an archive with the catalog. find: how long to look for somebody. limit: more than this is not one book.
         old: files of an earlier copy, in order; what is the same in them is not downloaded.
         Returns ({name: path}, torrent, {name: number in the torrent}, path of the border pieces)."""
         shutil.rmtree(folder, ignore_errors=True)
@@ -287,7 +311,7 @@ class P2P:
             ti = t.torrent_file()
             fs, found = ti.files(), {}
             only = numbers(link)
-            kinds = TEXT if want == 'text' else SOUND + TEXT
+            kinds = TEXT if want == 'text' else ('.tar',) if want == 'catalog' else SOUND + TEXT
             rows = [(fs.file_path(k).replace('\\', '/'), k) for k in range(fs.num_files())]
             if isinstance(want, dict):
                 for path, k in rows:
@@ -398,13 +422,16 @@ class P2P:
     def _said(t, s):
         """What the trackers know of everybody: how many have the whole, how many are downloading, how many have downloaded.
         The same people are on all the trackers, so it is the greatest number, not the sum. None: no tracker has said."""
-        done = [s.num_complete], [s.num_incomplete], []
+        names = 'scrape_complete', 'scrape_incomplete', 'scrape_downloaded'
+        heard = []
         for x in t.trackers():
             for y in [x, *(z for p in x.get('endpoints', []) for z in p.get('info_hashes', []))]:
-                for out, name in zip(done, ('scrape_complete', 'scrape_incomplete', 'scrape_downloaded')):
-                    out.append(y.get(name, -1))
-        # libtorrent says 0 or 0xffffff where nobody has answered yet
-        top = [max([n for n in x if isinstance(n, int) and 0 <= n < 0xffffff], default=None) for x in done]
+                # libtorrent says -1, 0 or 0xffffff where nobody has answered yet
+                n = [v if isinstance(v := y.get(k, -1), int) and 0 <= v < 0xffffff else None for k in names]
+                if s.is_seeding and n[0] == 0:
+                    continue  # this server has the whole and is not counted: such a tracker (t.213891.xyz) takes it for one who downloads
+                heard.append(n)
+        top = [max([n[k] for n in heard if n[k] is not None], default=None) for k in range(3)]
         return dict(seeds=top[0], leechers=top[1], downloaded=top[2])
 
     def ask(self, some=20, again=int(os.environ.get('FL_P2P_ASK') or 900)):

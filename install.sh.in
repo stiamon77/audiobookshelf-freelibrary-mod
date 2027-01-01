@@ -185,7 +185,7 @@ case "${1:-install}" in
   uninstall)
     need_root
     case "${2:-}" in --everything) remove keys everything ;; *) remove keys ;; esac
-    if [ "${2:-}" = --purge ] || [ "$WIPED" = ok ] || [ "$WIPED" = left ]; then rm -rf /var/lib/abs-free-library "$CONF"; fi
+    if [ "${2:-}" = --purge ] || [ "$WIPED" = ok ] || [ "$WIPED" = left ]; then rm -rf /var/lib/abs-free-library "$CONF" /opt/abs-free-library-addons; fi
     rm -f /usr/local/bin/abs-free-library
     case "$WIPED" in
       ok) say "Removed together with the library, the downloaded books and the settings." "Удалено вместе с библиотекой, скачанными файлами книг и настройками." ;;

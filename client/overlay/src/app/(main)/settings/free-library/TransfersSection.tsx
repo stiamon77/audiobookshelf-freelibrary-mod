@@ -31,7 +31,6 @@ export default function TransfersSection({ run, busy, formatSize, formatTime, er
   const titleId = useId()
   const [data, setData] = useState<FreeLibraryTransfers | null>(null)
   const [form, setForm] = useState<(P2PSettings & { proxy_password: string }) | null>(null)
-  const [open, setOpen] = useState(false)
   const [part, setPart] = useState<'speed' | 'network' | null>(null)
 
   const refresh = useCallback(async () => {
@@ -251,21 +250,9 @@ export default function TransfersSection({ run, busy, formatSize, formatTime, er
               <div id={`${titleId}-more`} className="border-border bg-primary/40 mt-2 flex flex-col gap-4 rounded-md border p-3 sm:p-4">
                 <h3 className="text-lg font-semibold">{t('FreeLibrarySpeedAndQueue')}</h3>
                 {speedFields}
-                <div>
-                  <button
-                    type="button"
-                    aria-expanded={open}
-                    onClick={() => setOpen(!open)}
-                    className="flex min-h-10 cursor-pointer items-center gap-1 font-semibold"
-                  >
-                    {t('FreeLibraryPrivacy')}
-                    <span className="material-symbols text-xl" aria-hidden="true">
-                      {open ? 'expand_less' : 'expand_more'}
-                    </span>
-                  </button>
-                  <p className="text-foreground-muted text-sm">{t('FreeLibraryPrivacyHelp')}</p>
-                  {open && <div className="border-border bg-primary/40 mt-3 flex flex-col gap-4 rounded-md border p-3 sm:p-4">{networkFields} </div>}
-                </div>
+                <h3 className="text-lg font-semibold">{t('FreeLibraryPrivacy')}</h3>
+                <p className="text-foreground-muted text-sm">{t('FreeLibraryPrivacyHelp')}</p>
+                {networkFields}
                 {saveButton}
               </div>
             )}

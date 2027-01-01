@@ -3,6 +3,7 @@
 import Btn from '@/components/ui/Btn'
 import Dropdown from '@/components/ui/Dropdown'
 import IconBtn from '@/components/ui/IconBtn'
+import Modal from '@/components/modals/Modal'
 import TextInput from '@/components/ui/TextInput'
 import ToggleSwitch from '@/components/ui/ToggleSwitch'
 import Tooltip from '@/components/ui/Tooltip'
@@ -11,6 +12,7 @@ import { copyToClipboard } from '@/lib/clipboard'
 import { Fragment, useCallback, useEffect, useId, useState } from 'react'
 import { type AddonBlock, type AddonButton, type AddonRow, type AddonView, FreeLibraryError, getAddons, sendAddon } from './freeLibraryApi'
 import FoldButton from './FoldButton'
+import LibraryFolderChooser from '../libraries/LibraryFolderChooser'
 
 const TONES = { ok: 'text-success', warn: 'text-warning', error: 'text-error', info: 'text-info' } as const
 const ICONS = { ok: 'check_circle', warn: 'warning', error: 'error', info: 'info' } as const
@@ -44,6 +46,7 @@ export default function AddonsSection({ ask, errorText }: AddonsSectionProps) {
   const [failure, setFailure] = useState<string | null>(null)
   // what is being typed; the page is asked again every few seconds and must not wipe it
   const [typed, setTyped] = useState<Record<string, Values>>({})
+  const [choosing, setChoosing] = useState<{ label: string; take: (path: string) => void } | null>(null)
   const [orders, setOrders] = useState<Record<string, Order>>({})
   const [copied, setCopied] = useState<{ row: string; done: boolean } | null>(null)
 
@@ -152,14 +155,30 @@ export default function AddonsSection({ ask, errorText }: AddonsSectionProps) {
                 </div>
               ) : (
                 <div key={f.key} className={f.wide ? 'w-full' : f.type === 'number' ? 'w-28' : 'w-full sm:w-64'}>
-                  <TextInput
-                    label={f.label}
-                    type={f.type}
-                    autocomplete={f.type === 'password' ? 'new-password' : 'off'}
-                    placeholder={f.placeholder}
-                    value={values[f.key] as string | number}
-                    onChange={(value) => set(f.key, f.type === 'number' ? Number(value) : value)}
-                  />
+                  <div className="flex flex-wrap items-end gap-3">
+                    <div className="min-w-0 grow basis-60">
+                      <TextInput
+                        label={f.label}
+                        type={f.type === 'folder' ? 'text' : f.type}
+                        autocomplete={f.type === 'password' ? 'new-password' : 'off'}
+                        placeholder={f.placeholder}
+                        value={values[f.key] as string | number}
+                        onChange={(value) => set(f.key, f.type === 'number' ? Number(value) : value)}
+                      />
+                    </div>
+                    {f.type === 'folder' && (
+                      <Btn
+                        onClick={() => setChoosing({ label: f.label, take: (path) => set(f.key, path) })}
+                        ariaLabel={`${t('FreeLibraryPickFolder')}: ${f.label}`}
+                        className="gap-2 px-4"
+                      >
+                        <span className="material-symbols text-xl" aria-hidden="true">
+                          folder_open
+                        </span>
+                        {t('FreeLibraryPickFolder')}
+                      </Btn>
+                    )}
+                  </div>
                   {f.help && <p className="text-foreground-muted mt-1 text-sm">{f.help}</p>}
                 </div>
               )
@@ -235,7 +254,7 @@ export default function AddonsSection({ ask, errorText }: AddonsSectionProps) {
     )
   }
 
-  return addons.map((addon) => (
+  const sections = addons.map((addon) => (
     <section key={addon.id} aria-label={addon.title} className="border-border mt-5 rounded-md border p-3 sm:p-4">
       <h2 className="flex items-center gap-2 text-lg font-semibold">
         <span className="material-symbols text-foreground-muted text-xl leading-none" aria-hidden="true">
@@ -273,4 +292,23 @@ export default function AddonsSection({ ask, errorText }: AddonsSectionProps) {
       })}
     </section>
   ))
+  return (
+    <>
+      {sections}
+      <Modal isOpen={!!choosing} onClose={() => setChoosing(null)}>
+        {/* the chooser fills the window it is in, the same as in the settings of a library */}
+        <p className="bg-bg rounded-t-lg px-4 py-3 text-sm font-semibold">{choosing?.label}</p>
+        <div className="relative h-[32rem] max-h-[calc(100dvh-8rem)] overflow-hidden rounded-b-lg">
+          <LibraryFolderChooser
+            paths={[]}
+            onBack={() => setChoosing(null)}
+            onSelect={(path) => {
+              choosing?.take(path)
+              setChoosing(null)
+            }}
+          />
+        </div>
+      </Modal>
+    </>
+  )
 }
