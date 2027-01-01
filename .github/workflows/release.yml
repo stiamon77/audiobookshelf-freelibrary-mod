@@ -126,7 +126,7 @@ jobs:
           test -n "$FL_SIGNING_KEY" || { echo '::error::The secret FL_SIGNING_KEY is not set'; exit 1; }
           (umask 077; printf '%s\n' "$FL_SIGNING_KEY" > /tmp/publisher.key)
           mkdir old
-          if [ '${{ needs.plan.outputs.reuse }}' = true ]; then gh release download --dir old; fi
+          if [ '${{ needs.plan.outputs.reuse }}' = true ]; then gh release download --pattern '*' --dir old; fi
           python3 release.py pack --clients new --old old --servers '${{ needs.plan.outputs.servers }}' \
             --key /tmp/publisher.key --repo "$GITHUB_REPOSITORY" --out dist
           rm /tmp/publisher.key

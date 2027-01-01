@@ -67,7 +67,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download --dir release
+          gh release download --pattern '*' --dir release
           docker/build.sh release "$ABS" context
           docker build --tag image --build-arg ABS="$ABS" --build-arg REPO="$GITHUB_REPOSITORY" \
             --label org.opencontainers.image.source="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
