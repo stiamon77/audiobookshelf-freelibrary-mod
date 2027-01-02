@@ -1,5 +1,6 @@
 import { request, send } from '@/app/(main)/settings/free-library/freeLibraryApi'
 import type { LibraryItem } from '@/types/api'
+import type { PickCounts } from './pick'
 
 export type StopKind = 'book' | 'author' | 'narrator' | 'genre'
 
@@ -178,6 +179,8 @@ export interface Activity {
   sorts: RatingSort[]
   can_download: boolean
   can_remove: boolean
+  /** the shelf can be narrowed by the panel "Choose books"; modules before 0.20 do not tell it */
+  pick?: boolean
   /** another number when a book was downloaded or its files deleted */
   version: number
   queue: string[]
@@ -208,6 +211,8 @@ export interface ModVersion {
 }
 
 export const getModVersion = () => request<ModVersion>('my/version')
+/** path: the address of the shelf; find: what has been typed to find a narrator or a genre */
+export const getPickCounts = (path: string, find: { voice: string; genre: string }, lang: string) => send<PickCounts>('my/pick', { path, find, lang })
 export const getStops = () => request<StopLists>('my/stops')
 export const searchStops = (q: string, lang: string) => request<StopEntry[]>(`my/search?${query({ q, lang })}`)
 export const rate = (item: string, kind: 'book' | 'voice', value: number, lang: string) => send<ItemInfo | null>('my/rate', { item, kind, value, lang })

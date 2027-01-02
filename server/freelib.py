@@ -36,6 +36,7 @@ from recs import NEWS_TABLE, Recs  # noqa: E402
 from home import HOME, Home  # noqa: E402
 from intake import Intake  # noqa: E402
 from jobs import Jobs  # noqa: E402
+from pick import Pick  # noqa: E402
 from people import PEOPLE_TABLE, People  # noqa: E402
 from wishes import WISH_TABLES, Wishes  # noqa: E402
 from stub import KIND, STUB, is_ours, voices, write_stub  # noqa: E402
@@ -166,7 +167,7 @@ DEFAULTS = {
     'key_id': None, 'work_key': None, 'made_keys': None, 'stop_tags': {},
     'want': None,  # the catalog that is being loaded: {url, kind, apply, paused}
     'bad_base': None,  # the version that came and could not be used
-    'base_was': None,  # the catalog that was deleted: if the same one comes back, ratings and stop lists fit it
+    'base_was': None,  # the catalog that was deleted with a button of 0.19: if the same one comes back, ratings and stop lists fit it
     'last_base': None,  # how the last one came: {seconds, got, reused, at}
     'unfinished': [],  # books whose files are being changed right now or could not be, see settle()
     'adult_marked': False,  # books for adults got their mark, which versions before 0.18 did not write
@@ -225,7 +226,7 @@ class State:
 
 
 # ---------- the module ----------
-class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home, Jobs, People):
+class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home, Jobs, People, Pick):
     Fail, UA = Fail, UA
 
     @property
@@ -614,33 +615,6 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home, J
         self.st.set('path', path)
         self.home_settle()
 
-    def remove_base(self):
-        """The button "Delete the catalog": another one can be connected then. The library was made of it, so it goes first."""
-        self.step('erase')
-        if self.base:
-            self.base_forget()
-        if self.st.get('library_id'):
-            self.remove_library()
-        was = self.cat
-        with self.busy, self.covers_lock:
-            self.cat = self.pending = None
-            self.home_withdraw()
-            if self.covers_db:
-                self.covers_db.close()
-                self.covers_db = None
-            self.home_clear('get', 'up', 'made', 'ready', 'files')
-            for n in ('base', 'incoming', 'covers'):
-                shutil.rmtree(self.file(n), ignore_errors=True)
-            for n in ('catalog.sqlite', 'catalog.sqlite-wal', 'catalog.sqlite-shm'):
-                if os.path.exists(self.file(n)):
-                    os.remove(self.file(n))
-        if was:
-            self.st.set('base_was', was.meta['source_id'])
-        self.st.q('delete from news')
-        for k in ('source', 'sel', 'plan', 'bad_base', 'last_base'):
-            self.st.set(k, DEFAULTS[k])
-        self.st.set('done', [n for n in self.st.get('done') if n not in (2, 4, 5)])
-
     def other_base(self):
         """The numbers of the next catalog mean other books and people. What was said about the former ones goes, except about books of one's own: theirs are below zero."""
         for r in self.st.q('select id from items'):
@@ -690,6 +664,11 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home, J
         want = set(cat.wanted(self.st.get('sel'))) if self.st.get('sel') else set()
         return dict(fresh=fresh, take=[i for i in fresh if i in want and self.obtainable(i, cat)], gone=[i for i in old if i not in new],
                     changed=[i for i in new if i in old and cat.fingerprint(new[i]) != self.cat.fingerprint(old[i])])
+
+    def doubtful(self):
+        """The waiting version has lost a good part of the books: more likely a mistake of whoever made it. It is not taken into use by itself."""
+        gone = len(self.pending['gone']) if self.pending else 0
+        return gone >= 20 and gone > .3 * len(self.cat.editions)
 
     def check_source(self, apply=None):
         src = self.st.get('source')
@@ -1756,7 +1735,7 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home, J
                     elif f'{(voice := self.stub_voice())} {KIND}' != self.st.get('stub_voice'):
                         self.put('voices', self.refresh_stubs, voice)
                     src = self.st.get('source')
-                    if self.pending and src['kind'] == 'url' and src['auto_new'] and not self.job_due() and not self.base:
+                    if self.pending and src['kind'] == 'url' and src['auto_new'] and not self.doubtful() and not self.job_due() and not self.base:
                         self.put('update', self.apply_update)  # a restart came between
                     if src['kind'] == 'url' and src['auto_new'] and src['url'] and not self.base and (src['checked'] or 0) < time.time() - src['every'] * 3600:
                         self.check_source(True)
@@ -1821,7 +1800,7 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home, J
             has_key=bool(s.get('key')), key_user=s.get('key_user'),
             source={k: src[k] for k in ('kind', 'url', 'file', 'auto_new', 'every', 'checked', 'error')},
             catalog=dict(name=self.cat.meta.get('name'), version=self.cat.meta['version'], voices=sum(e['kind'] == 'audio' for e in self.cat.editions.values()), texts=len([1 for i, e in self.cat.editions.items() if e['text'] and self.text_of(i)]), covers=self.covers_count()) if self.cat else None,
-            pending=dict(version=p['version'], fresh=len(p['fresh']), take=len(p['take']), changed=len(p['changed']), gone=len(p['gone'])) if p else None,
+            pending=dict(version=p['version'], fresh=len(p['fresh']), take=len(p['take']), changed=len(p['changed']), gone=len(p['gone']), doubt=self.doubtful()) if p else None,
             path=s.get('path'), library=dict(lib, name=lib['name'] or self.tr()['library_name']), library_id=s.get('library_id'), library_missing=self.library_missing,
             download=s.get('download'), extras=s.get('extras'), one_card=s.get('one_card'), nested_series=s.get('nested_series'), done=s.get('done'),
             clock=time.strftime('%H:%M'), counts={k: v or 0 for k, v in c.items()}, texts=self.texts_count(), loading=len(self.loading), supported=self.supported(), disk=disk, low_space=self.low_space, job=job, base=base, last_base=s.get('last_base'), module=self.update_state())
@@ -1878,7 +1857,7 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home, J
                 self.base_start(file, kind='file')
             elif x.get('kind') == 'url' and url and (url != s.get('source')['url'] or s.get('source')['kind'] != 'url' or not self.cat or x.get('again')):
                 self.base_start(url)
-            elif x.get('kind') == 'url' and self.pending and s.get('source')['auto_new']:
+            elif x.get('kind') == 'url' and self.pending and s.get('source')['auto_new'] and not self.doubtful():
                 self.put('update', self.apply_update)  # switched on while a version was waiting
             if self.cat and s.get('path'):
                 self.did(2)
@@ -1938,8 +1917,6 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home, J
             s.set('nested_series', bool(x['nested_series']))
         elif name == 'remove-library':
             self.put('erase', self.remove_library)
-        elif name == 'remove-base':
-            self.put('erase', self.remove_base)
         elif name == 'leave':
             self.put('leave', self.leave, bool(x.get('everything')))
         elif name == 'retry':
@@ -2087,7 +2064,7 @@ def handler(mod):
                 return self.reply(413, {'error': 'too_big'})
             raw = self.rfile.read(int(n))
             mine = {'/my/rate': mod.rate, '/my/stop': mod.stop, '/my/download': mod.want, '/my/cancel': mod.cancel, '/my/text': mod.text_command, '/my/cards': lambda me, x: mod.cards(me, x, token), '/my/wish': lambda me, x: mod.wish(me, x, token), '/my/remove': mod.remove_files, '/my/hide': mod.hide,
-                    '/my/main': mod.main, '/my/uploaded': mod.uploaded, '/my/page': lambda me, x: mod.page(me, x, token), '/my/series': lambda me, x: mod.series_page(me, x, token), '/my/similar': lambda me, x: mod.similar(me, x, token)}.get(self.path)
+                    '/my/main': mod.main, '/my/uploaded': mod.uploaded, '/my/page': lambda me, x: mod.page(me, x, token), '/my/pick': lambda me, x: mod.pick_page(me, x, token), '/my/series': lambda me, x: mod.series_page(me, x, token), '/my/similar': lambda me, x: mod.similar(me, x, token)}.get(self.path)
             token = self.token
             self.run(lambda: mine(me, json.loads(raw or b'{}')) if mine else mod.command(self.path.strip('/'), json.loads(raw or b'{}'), token))
 

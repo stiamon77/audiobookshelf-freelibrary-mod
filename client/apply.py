@@ -257,6 +257,25 @@ insert('app/(main)/library/[library]/LibrarySortSelect.tsx',
 insert('lib/libraryMediaTypeSortFilter.ts',
        ("import type { Library } from '@/types/api'\n", "import { isRatingSort } from '@/components/free-library/shelfSort'\n"),
        ("  const updates = getLibrarySortFilterUpdates({ orderBy: sort ?? '', filterBy", "  // another library has no ratings to sort by\n  if (isRatingSort(sort)) {\n    params.delete('sort')\n    params.delete('desc')\n  }\n\n  const updates = getLibrarySortFilterUpdates({ orderBy: sort ?? '', filterBy", 'instead'))
+# choosing books by several conditions at once
+insert('app/(main)/library/[library]/[entityType]/BookshelfClient.tsx',
+       ("import Btn from '@/components/ui/Btn'\n", "import { FreeLibraryPickNothing, FreeLibraryPickShelf, useIsPicked } from '@/components/free-library/FreeLibraryPick'\n"),
+       ("  const query = queryOverride ?? defaultQuery\n", "  // FreeLibrary: the shelf with all the books can be narrowed by the module\n  const canPick = entityType === 'items' && !usesExternalQuery && !onIssuesPage\n  const isPicked = useIsPicked() && canPick\n"),
+       ('  return (\n    <div\n      ref={containerRef}\n', '  return (\n    <FreeLibraryPickShelf on={canPick}>\n    <div\n      ref={containerRef}\n', 'instead'),
+       ("              {entityType === 'items' && !onIssuesPage && filterBy === 'all' ? (\n", "              {isPicked ? (\n                <FreeLibraryPickNothing />\n              ) : entityType === 'items' && !onIssuesPage && filterBy === 'all' ? (\n", 'instead'),
+       ('        </div>\n      )}\n    </div>\n  )\n}\n', '        </div>\n      )}\n    </div>\n    </FreeLibraryPickShelf>\n  )\n}\n', 'instead'))
+insert('app/(main)/library/[library]/Toolbar.tsx',
+       ("import ContextMenuDropdown from '@/components/ui/ContextMenuDropdown'\n", "import { useIsPicked } from '@/components/free-library/FreeLibraryPick'\n"),
+       ("  const isIssuesPage = isLibraryIssuesPage(pathname)\n", "  const isPicked = useIsPicked() // FreeLibrary: then an empty shelf is not an empty library\n"),
+       ("  const isBookshelfEmpty = itemCount === 0 && activeFilter === 'all'\n", "  const isBookshelfEmpty = itemCount === 0 && activeFilter === 'all' && !(isPicked && pathname.endsWith('/items'))\n", 'instead'))
+insert('app/(main)/library/[library]/ItemsToolbarExtras.tsx',
+       ("'use client'\n\n", "import { FreeLibraryPickButton } from '@/components/free-library/FreeLibraryPick'\n"),
+       ('    <>\n', '      {!onIssuesPage && <FreeLibraryPickButton />}\n'))
+insert('hooks/useBookshelfQuery.ts',
+       ("import { LibrarySettingKey, useLibrary } from '@/contexts/LibraryContext'\n", "import { usePickParam } from '@/components/free-library/pick'\n"),
+       ("  const isIssuesPage = isLibraryIssuesPage(pathname)\n", "  const pick = usePickParam(library.id) // FreeLibrary\n"),
+       ("          params.set('collapseseries', '1')\n        }\n", "        if (pick && !isIssuesPage) params.set('pick', pick)\n"),
+       ("    authorSortDesc,\n    isIssuesPage\n", "    authorSortDesc,\n    isIssuesPage,\n    pick\n", 'instead'))
 en = json.loads((here / 'locales/en-us.json').read_text(encoding='utf-8'))
 for f in sorted((here / 'locales').glob('*.json')):
     own = json.loads(f.read_text(encoding='utf-8'))

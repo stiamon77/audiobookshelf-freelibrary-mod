@@ -15,6 +15,7 @@ import urllib.parse
 import zlib
 
 from catalog import num
+from pick import read
 
 log = logging.getLogger('freelib')
 ALL = '*'  # owner of the common stop list
@@ -294,7 +295,10 @@ class Personal:
         m = PAGES.fullmatch(url.path)
         lib, one, nested = self.st.get('library_id'), self.st.get('one_card'), self.st.get('nested_series')
         by = q.get('sort', '').partition('freeLibrary.')[2]
-        if not m or not self.cat or not lib or m[1] and m[1] != lib or me['type'] == 'guest' or not (one or by or nested or m[2] == 'personalized' and self.recs_on()):
+        pick = read(q.pop('pick', None)) if m and m[2] == 'items' else None
+        if pick:  # a folded series is not a book: with conditions every book stands for itself
+            q.pop('collapseseries', None)
+        if not m or not self.cat or not lib or m[1] and m[1] != lib or me['type'] == 'guest' or not (one or by or nested or pick or m[2] == 'personalized' and self.recs_on()):
             raise self.Fail('not_found')
         kind = m[2] or 'author'
         ids = {r['abs_id']: r['id'] for r in self.st.q('select id,abs_id from cards where abs_id is not null') if r['id'] in self.whole.editions}
@@ -407,7 +411,7 @@ class Personal:
         if not by and q.get('filter') == 'issues':  # here every recording matters
             raise self.Fail('not_found')
         # Audiobookshelf gives pages of recordings, so the whole shelf is asked for and the pages are made here
-        if kind == 'items' and not (one or by or x.get('whole') or nested and q.get('collapseseries') == '1'):
+        if kind == 'items' and not (one or by or pick or x.get('whole') or nested and q.get('collapseseries') == '1'):
             raise self.Fail('not_found')
         limit, number, down = max(0, int(q.pop('limit', 0))), max(0, int(q.pop('page', 0))), q.get('desc', '1' if by else '0') == '1'
         if by:
@@ -421,6 +425,8 @@ class Personal:
         rows = got.get('results') or got.get('authors') or []
         if kind == 'items' and (hidden := self.hidden_for(me)):  # just hidden, and the kept shelf does not know it yet
             rows = [r for r in rows if r.get('collapsedSeries') or ids.get(r['id']) not in hidden]
+        if pick:
+            rows = self.pick_out(me, pick, rows, ids)
         rows = [series(r) for r in outer(rows)] if kind == 'series' else authors(rows) if kind == 'authors' else shelf(rows)
         if by:
             rows = self.sorted_by(me, kind, by, down, rows, ids)
@@ -666,7 +672,7 @@ class Personal:
         ids = {r['id']: r['abs_id'] for r in rows}
         x, here = self.st.get('extras'), self.st.q("select group_concat(id) i from (select id from items where state='audio' order by id)")[0]['i'] or ''
         texts = self.st.q("select group_concat(item) i from (select item from texts where state='here' order by item)")[0]['i'] or ''
-        return dict(library_id=self.st.get('library_id'), paused=self.paused, admin=me['type'] in ('root', 'admin'), one_card=self.st.get('one_card') and me['type'] != 'guest', can_cancel=[r['abs_id'] for r in rows if self.may_cancel(me, r['asked_by'])], ratings=bool(x['ratings'] and (x['community'] or x['own'])),
+        return dict(library_id=self.st.get('library_id'), paused=self.paused, pick=me['type'] != 'guest', admin=me['type'] in ('root', 'admin'), one_card=self.st.get('one_card') and me['type'] != 'guest', can_cancel=[r['abs_id'] for r in rows if self.may_cancel(me, r['asked_by'])], ratings=bool(x['ratings'] and (x['community'] or x['own'])),
                     stops=self.may_list(me)[0] and me['id'] not in self.blocked, stops_common=self.may_list(me)[1], sorts=self.sorts(), can_download=self.may_download(me), can_remove=self.may_remove(me),
                     version=zlib.crc32(f'{here};{texts}'.encode()),  # changes together with the set of downloaded books
                     queue=[ids[i] for i in waiting if i in ids],

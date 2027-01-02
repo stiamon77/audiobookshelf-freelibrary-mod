@@ -24,6 +24,8 @@ async function settle(router, path, seconds) {
   window.removeEventListener('popstate', touch)
 }
 
+const NOTHING = { len: [], has: [], mine: [], rating: null, voice: [], genre: [] }
+
 /** Commands of the Free Library module. They go through the web server of Audiobookshelf with the listener's own token. */
 export default function ({ app, store }) {
   /**
@@ -62,7 +64,7 @@ export default function ({ app, store }) {
   let watched = null
 
   /** What the cards on the screen show. It is watched by them. */
-  const state = Vue.observable({ library: null, cards: {}, loading: {}, nested: false, update: null, updateShown: false, module: null, waiting: null, wishes: null })
+  const state = Vue.observable({ library: null, cards: {}, loading: {}, nested: false, update: null, updateShown: false, module: null, waiting: null, wishes: null, picks: {} })
 
   const forget = () => {
     Object.keys(asked).forEach((id) => delete asked[id])
@@ -183,6 +185,44 @@ export default function ({ app, store }) {
       if (!(await this.library())) return {}
       if (!authors.found || Date.now() - authors.at > CARDS_MS) authors = { at: Date.now(), found: ask('GET', 'authors').catch(() => ({})) }
       return authors.found
+    },
+    /** The conditions of "Choose books"; the same as in the browser */
+    pickKinds: { len: ['1', '5', '10', '20', 'more'], has: ['sound', 'text', 'here'], mine: ['new', 'begun', 'done'], rating: [9, 8, 7] },
+    /** What the shelf of the library is narrowed by. Kept until the app is closed. */
+    pickOf: (library) => state.picks[library] || NOTHING,
+    /** Everything that is chosen, in words, each with what would be left without it */
+    pickChips(library) {
+      const pick = this.pickOf(library)
+      const { $strings, $getString } = Vue.prototype
+      const plain = (kind, text) => this.pickKinds[kind].filter((value) => pick[kind].includes(value)).map((value) => ({ key: `${kind}-${value}`, text: $strings[`${text}_${value}`], less: { ...pick, [kind]: pick[kind].filter((one) => one !== value) } }))
+      const named = (kind, text) => pick[kind].map(({ id, name }) => ({ key: `${kind}-${id}`, text: text(name), less: { ...pick, [kind]: pick[kind].filter((one) => one.id !== id) } }))
+      return [
+        ...plain('len', 'FreeLibraryPickLen'),
+        ...plain('has', 'FreeLibraryPickChip'),
+        ...named('voice', (name) => $getString('FreeLibraryPickVoiceOf', [name])),
+        ...named('genre', (name) => name),
+        ...plain('mine', 'FreeLibraryPickMine'),
+        ...(pick.rating ? [{ key: 'rating', text: $getString('FreeLibraryPickRatingOf', [pick.rating]), less: { ...pick, rating: null } }] : [])
+      ]
+    },
+    /** For the address of the shelf; empty: nothing is chosen */
+    pickParam(library) {
+      const { rating, ...lists } = this.pickOf(library)
+      const param = {}
+      for (const [kind, list] of Object.entries(lists)) if (list.length) param[kind] = list.map((one) => one.id ?? one)
+      if (rating) param.rating = rating
+      return Object.keys(param).length ? JSON.stringify(param) : ''
+    },
+    setPick(library, pick) {
+      state.picks = { ...state.picks, [library]: pick || NOTHING }
+      Vue.nextTick(() => app.$eventBus.$emit('free-library-pick')) // the shelf measures itself when the line above it is there
+    },
+    pickCounts(library, filter, find) {
+      const params = new URLSearchParams()
+      if (filter && filter !== 'all') params.set('filter', filter)
+      const pick = this.pickParam(library)
+      if (pick) params.set('pick', pick)
+      return ask('POST', 'pick', { path: `/api/libraries/${library}/items?${params}`, find, lang: Vue.prototype.$languageCodes.current })
     },
     stops: () => ask('GET', 'stops'),
     search: (text) => ask('GET', `search?q=${encodeURIComponent(text)}&lang=${lang()}`),

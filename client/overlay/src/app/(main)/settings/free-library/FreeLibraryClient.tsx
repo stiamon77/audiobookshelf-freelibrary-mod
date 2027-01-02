@@ -476,26 +476,6 @@ export default function FreeLibraryClient() {
       }
     })
 
-  const askRemoveBase = () =>
-    setConfirm({
-      isOpen: true,
-      message: (
-        <>
-          <p>
-            {t('FreeLibraryRemoveBaseConfirm', { name: state.catalog?.name ?? '' })}{' '}
-            {state.library_id && t('FreeLibraryRemoveBaseLibrary', { name: state.library.name, n: state.counts.n, audio: state.counts.audio })}
-          </p>
-          <p className="text-foreground-muted mt-2 text-base">{t('FreeLibraryRemoveBaseKeeps')}</p>
-        </>
-      ),
-      yesButtonText: t('FreeLibraryRemoveBase'),
-      yesButtonClassName: 'bg-error text-error-foreground',
-      onConfirm: () => {
-        setConfirm(null)
-        void run(() => send('remove-base'))
-      }
-    })
-
   const askLeave = () =>
     setConfirm({
       isOpen: true,
@@ -785,23 +765,13 @@ export default function FreeLibraryClient() {
         )}
         {state.pending && (
           <div className="border-border flex flex-col gap-2 rounded-md border p-3">
-            <p>{t('FreeLibraryPending', state.pending)}</p>
+            {state.pending.doubt && <p role="alert">{t('FreeLibraryPendingDoubt', { gone: state.pending.gone })}</p>}
+            <p>{t('FreeLibraryPending', { ...state.pending, doubt: '' })}</p>
             <div>
               <Btn size="small" color="bg-success" onClick={() => run(() => send('apply'))} disabled={busy || running}>
                 {t('FreeLibraryApplyUpdate')}
               </Btn>
             </div>
-          </div>
-        )}
-        {state.catalog && (
-          <div className="flex flex-col items-start gap-1">
-            <Btn size="small" disabled={busy || running} onClick={askRemoveBase} className="text-error! gap-2 px-4">
-              <span className="material-symbols text-xl" aria-hidden="true">
-                delete
-              </span>
-              {t('FreeLibraryRemoveBase')}
-            </Btn>
-            <p className="text-foreground-muted text-sm">{t('FreeLibraryRemoveBaseHelp')}</p>
           </div>
         )}
         <Next

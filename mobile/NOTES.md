@@ -1,4 +1,4 @@
-**New:** when the administrator has paused the downloads to the server, the page of the book says so.
+**New:** choosing books by several conditions at once, the same as in the browser: length, narrator, genre, readers’ rating, is there a text, is the book on the server, what you have or have not listened to. The button is above the shelf of books. Needs the module 0.20.0 on the server.
 
 ## About the app
 
@@ -8,7 +8,7 @@ Install: download the `.apk` on the phone and open it. Android asks once for the
 
 ---
 
-**Новое:** если администратор поставил загрузки на сервер на паузу, на странице книги это написано.
+**Новое:** отбор книг сразу по нескольким условиям, такой же, как в браузере: длительность, чтец, жанр, оценка читателей, есть ли текст, на сервере ли книга, что вы уже слушали, а что нет. Кнопка – над полкой с книгами. На сервере нужен модуль 0.20.0.
 
 ## О приложении
 

@@ -28,7 +28,7 @@ Open the downloaded file on the phone and allow the installation. Later the app 
 
 - Setup in seven steps in the Audiobookshelf settings: key, catalog, folder, choice of books, downloads, and so on. Each step can be changed later.
 - Choose by recording language, genre, subgenre, author or single book. You see how many books it makes and how much space they take.
-- With a link, the catalog is checked every hour (or as often as you set): a new version is installed and new books of the chosen genres are added by themselves. With a file, upload a newer one.
+- With a link, the catalog is checked every hour (or as often as you set): a new version is installed and new books of the chosen genres are added by themselves. If nearly a third of the books or more is suddenly missing from it, the module asks you first. With a file, upload a newer one.
 - A big catalog is fine. You see a bar, the speed and the time left; the download can be paused, and after a broken connection or a restart it goes on from the same place. If the catalog is laid out [in parts](#a-big-catalog), a new version brings only what has changed.
 - Creating the cards survives interruptions: if Audiobookshelf is restarted or busy, or the power goes off, the work goes on from the same place by itself. Meanwhile the module does not update itself, and a new version of the catalog waits for its turn.
 - Authors get portraits and descriptions if the catalog has them. Whatever you have written, chosen or deleted for an author yourself is left alone.
@@ -42,6 +42,18 @@ Open the downloaded file on the phone and allow the installation. Later the app 
 - Everybody except guests may download. Files are deleted only by administrators, and never while somebody is listening.
 - The module watches the free space: when it runs low, it removes the files of finished books first. The card, ratings and position stay.
 - Covers show whether the files are on the server and how far a download is. Several books can be selected and handled together.
+
+### Choosing books
+
+The button “Choose” above the shelf puts conditions together the way you need:
+
+- length, narrator, genre and subgenre, readers’ rating;
+- is there a recording, is there a text, is the book on the server already;
+- not started, in progress and finished by you.
+
+Several narrators or genres widen the choice, different kinds of conditions narrow it. Every condition shows how many books it leaves. What is chosen stands above the shelf and is taken off with one press. The usual filter of Audiobookshelf works together with it. The phone app has the same.
+
+![Choosing books](docs/pick-en.jpg)
 
 ### Read and listen
 
@@ -204,6 +216,7 @@ The official phone app asks Audiobookshelf directly, so it does not get the new 
 | Library, cards, listening, download when you press Play | yes | yes | yes |
 | New, recommended and similar books | yes | yes | not shown |
 | Want to listen | yes | yes, with a message in the morning | an ordinary playlist to play and change |
+| Choosing books by several conditions | yes | yes | no |
 | Stop lists | yes | your own; the common one in the browser | hides books; edit in the browser |
 | Ratings | yes | yes | shown in the description |
 | One card for a book | yes | yes; Android Auto shows every recording | every recording has a card |

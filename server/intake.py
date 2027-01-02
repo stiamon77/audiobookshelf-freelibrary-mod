@@ -641,7 +641,10 @@ class Intake:
             if self.st.get('path'):
                 self.did(2)
             if self.pending and kind == 'url' and (self.st.get('source')['auto_new'] if apply is None else apply):
-                self.apply_update()
+                if self.doubtful():
+                    log.warning('the new version of the catalog waits for a person: %d recordings of %d are not in it', len(self.pending['gone']), len(self.cat.editions))
+                else:
+                    self.apply_update()
             self.job = dict(kind='update', stage='wait', done=0, total=0) if self.st.get('todo') else dict(kind='link', finished=int(time.time()))
             self.jobs.put(None)
         except BaseException:

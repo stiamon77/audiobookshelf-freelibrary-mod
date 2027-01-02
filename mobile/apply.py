@@ -94,6 +94,13 @@ reader.write_text(reader.read_text(encoding='utf-8').rstrip() + '\n\n<style>\n#v
 # ---------- shelves ----------
 MARKS = '<free-library-card-marks v-if="libraryItemId && !recentEpisode && !isLocal" :items="collapsedSeries ? libraryItemIdsInSeries : [libraryItemId]" :library-id="libraryId" :series="!!collapsedSeries"'
 change('components/bookshelf/LazyBookshelf.vue',
+       # choosing books by several conditions at once
+       ('      <div v-else class="py-4 capitalize">No {{ entityName }}</div>\n      <ui-btn v-if="hasFilter" @click="clearFilter">', '      <div v-else-if="flPicked" class="px-4 pb-4">\n        <p class="py-2 font-semibold">{{ $strings.FreeLibraryPickNothing }}</p>\n        <p class="text-base text-fg/80 pb-6">{{ hasFilter ? $strings.FreeLibraryPickNothingFilter : $strings.FreeLibraryPickNothingHelp }}</p>\n        <ui-btn color="success" @click="flPickReset">{{ $strings.FreeLibraryPickResetAll }}</ui-btn>\n      </div>\n      <div v-else class="py-4 capitalize">No {{ entityName }}</div>\n      <ui-btn v-if="hasFilter && !flPicked" @click="clearFilter">'),
+       ("  computed: {\n", "  computed: {\n    flPicked() {\n      return this.page === 'books' && !!this.$freeLibrary.pickParam(this.currentLibraryId)\n    },\n"),
+       ("  methods: {\n", "  methods: {\n    flPickReset() {\n      if (this.hasFilter) this.clearFilter()\n      this.$freeLibrary.setPick(this.currentLibraryId, null)\n    },\n"),
+       ("        if (this.collapseSeries) {\n          searchParams.set('collapseseries', 1)\n        }\n", "        if (this.collapseSeries) {\n          searchParams.set('collapseseries', 1)\n        }\n        if (this.flPicked) searchParams.set('pick', this.$freeLibrary.pickParam(this.currentLibraryId))\n"),
+       ("      this.$eventBus.$on('user-settings', this.settingsUpdated)\n", "      this.$eventBus.$on('user-settings', this.settingsUpdated)\n      this.$eventBus.$on('free-library-pick', this.settingsUpdated)\n"),
+       ("      this.$eventBus.$off('user-settings', this.settingsUpdated)\n", "      this.$eventBus.$off('user-settings', this.settingsUpdated)\n      this.$eventBus.$off('free-library-pick', this.settingsUpdated)\n"),
        ('await this.$nativeHttp.get(`/api/libraries/${this.currentLibraryId}/${entityPath}${fullQueryString}`)', 'await this.$freeLibrary.get(`/api/libraries/${this.currentLibraryId}/${entityPath}${fullQueryString}`)'))
 change('pages/bookshelf/index.vue', ('await this.$nativeHttp.get(`/api/libraries/${this.currentLibraryId}/personalized', 'await this.$freeLibrary.get(`/api/libraries/${this.currentLibraryId}/personalized'))
 change('pages/bookshelf/authors.vue', ('await this.$nativeHttp\n', 'await this.$freeLibrary\n'))
@@ -119,7 +126,15 @@ change('pages/bookshelf/series/_id.vue',
        ('          if (!(await this.$db.getLocalLibraryItem(', '          if (cards[payload.results[i].id]?.audio === false) continue\n          if (!(await this.$db.getLocalLibraryItem('),
        ("        alert(this.$getString('MessageSeriesAlreadyDownloaded'))\n", "        this.$toast.info(this.$freeLibrary.isOurs(this.series.libraryId) ? this.$strings.FreeLibraryNothingToSave : this.$getString('MessageSeriesAlreadyDownloaded'))\n        return\n"),
 )
+change('pages/bookshelf.vue',
+       ('    <div id="bookshelf-wrapper" class="main-content overflow-y-auto overflow-x-hidden relative" :class="hideToolbar ? \'no-toolbar\' : \'\'">', '    <free-library-pick-chips v-if="$route.name === \'bookshelf-library\'" />\n    <div id="bookshelf-wrapper" class="main-content overflow-y-auto overflow-x-hidden relative" :class="hideToolbar ? \'no-toolbar\' : flPicked ? \'fl-picked\' : \'\'">'),
+       ("  computed: {\n", "  computed: {\n    flPicked() {\n      return this.$route.name === 'bookshelf-library' && !!this.$freeLibrary.pickParam(this.$store.state.libraries.currentLibraryId)\n    },\n"),
+       ('.main-content.no-toolbar {', '.main-content.fl-picked {\n  height: calc(100% - 128px);\n  max-height: calc(100% - 128px);\n  min-height: calc(100% - 128px);\n}\n.main-content.no-toolbar {'))
 change('components/home/BookshelfToolbar.vue',
+       ('          <div class="relative flex items-center px-2">\n            <span class="material-symbols text-2xl" @click="showFilterModal = true">', '          <button v-if="flPick" type="button" class="flex items-center h-9 px-2" :aria-label="flPickCount ? $getString(\'FreeLibraryPickChosen\', [flPickCount]) : $strings.FreeLibraryPick" @click="showPick = true">\n            <span class="material-symbols text-2xl" aria-hidden="true">tune</span>\n            <span v-if="flPickCount" class="bg-warning text-black text-xs font-bold rounded-full flex items-center justify-center ml-1" style="min-width: 20px; height: 20px; padding: 0 4px" aria-hidden="true">{{ flPickCount }}</span>\n          </button>\n          <div class="relative flex items-center px-2">\n            <span class="material-symbols text-2xl" @click="showFilterModal = true">'),
+       ('    <modals-dialog v-model="showMoreMenuDialog"', '    <free-library-pick-panel v-if="flPick || showPick" v-model="showPick" />\n    <modals-dialog v-model="showMoreMenuDialog"'),
+       ("      showSortModal: false,\n", "      showPick: false,\n      showSortModal: false,\n"),
+       ("  computed: {\n", "  computed: {\n    flPick() {\n      const { state } = this.$freeLibrary\n      return this.page === 'library' && !!state.library?.pick && state.library.library_id === this.$store.state.libraries.currentLibraryId\n    },\n    flPickCount() {\n      return this.$freeLibrary.pickChips(this.$store.state.libraries.currentLibraryId).length\n    },\n"),
        ("v-if=\"page == 'library' || seriesBookPage\"", "v-if=\"page == 'library' || (seriesBookPage && !$freeLibrary.state.nested)\""),
        ("v-if=\"(page == 'library' && isBookLibrary) || seriesBookPage\"", "v-if=\"(page == 'library' && isBookLibrary) || (seriesBookPage && !$freeLibrary.state.nested)\""))
 
