@@ -57,7 +57,7 @@ export default {
           ...tile,
           icon: fl.can_cancel ? 'close' : 'cloud_download',
           title: wait ? $strings.FreeLibraryCardQueued : $getString('FreeLibraryLoadingShort', [percent]),
-          details: this.flStarts ? $strings.FreeLibraryStartsItself : wait ? `${length} · ${$freeLibrary.size(fl.size)}` : $getString('FreeLibraryLoadingOf', [$freeLibrary.size(done), $freeLibrary.size(total)]),
+          details: fl.paused && wait ? $strings.FreeLibraryPaused : this.flStarts ? $strings.FreeLibraryStartsItself : wait ? `${length} · ${$freeLibrary.size(fl.size)}` : $getString('FreeLibraryLoadingOf', [$freeLibrary.size(done), $freeLibrary.size(total)]),
           label: fl.can_cancel ? `${$strings.FreeLibraryCancelShort}. ${$getString('FreeLibraryLoadingShort', [percent])}` : null,
           loading: percent,
           disabled: this.flBusy || !fl.can_cancel
@@ -105,11 +105,12 @@ export default {
       const tile = { icon: 'menu_book', title: $strings.FreeLibraryRead, details: length || (this.ebookFormat || '').toUpperCase(), progress, loading: -1, busy: false, disabled: false }
       if (this.flTextState === 'here') return { ...tile, ...(progress > 0 && { details: progress > 0.995 ? $strings.FreeLibraryReadDone : $getString('FreeLibraryReadPart', [Math.max(1, Math.round(100 * progress))]) }) }
       if (this.flTextState === 'away') return { ...tile, icon: 'cloud_download', details: [$strings.FreeLibraryToLoad, size].filter(Boolean).join(' · '), disabled: this.flBusy || !text.can_load }
-      return { ...tile, icon: 'close', title: this.flTextState === 'queued' ? $strings.FreeLibraryCardQueued : $getString('FreeLibraryLoadingShort', [text.percent]), details: this.flReading ? $strings.FreeLibraryOpensItself : '', label: $strings.FreeLibraryCancelShort, loading: text.percent, disabled: this.flBusy }
+      return { ...tile, icon: 'close', title: this.flTextState === 'queued' ? $strings.FreeLibraryCardQueued : $getString('FreeLibraryLoadingShort', [text.percent]), details: this.fl.paused ? $strings.FreeLibraryPaused : this.flReading ? $strings.FreeLibraryOpensItself : '', label: $strings.FreeLibraryCancelShort, loading: text.percent, disabled: this.flBusy }
     },
     flNote() {
       if (this.fl?.text?.error && this.flTextState === 'away') return this.fl.text.error === 'low_space' ? this.$strings.FreeLibraryNoRoomNote : this.$strings.FreeLibraryTextFailed
       if (!this.fl || this.hasLocal) return ''
+      if (this.fl.paused && this.fl.state === 'queued') return this.$strings.FreeLibraryPausedNote
       if (this.flStarts) return this.$strings.FreeLibraryStartsToast
       if (this.fl.state === 'loading') return this.$strings.FreeLibraryLoadingNote
       if (this.fl.state === 'queued') return this.$getString('FreeLibraryQueuedNote', [this.fl.place])

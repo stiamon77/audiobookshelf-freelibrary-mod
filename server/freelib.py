@@ -35,9 +35,11 @@ from personal import TABLES, WORKER, Personal  # noqa: E402
 from recs import NEWS_TABLE, Recs  # noqa: E402
 from home import HOME, Home  # noqa: E402
 from intake import Intake  # noqa: E402
+from jobs import Jobs  # noqa: E402
+from people import PEOPLE_TABLE, People  # noqa: E402
 from wishes import WISH_TABLES, Wishes  # noqa: E402
-from stub import STUB, voices, write_stub  # noqa: E402
-from texts import TEXT_TABLES, Texts  # noqa: E402
+from stub import KIND, STUB, is_ours, voices, write_stub  # noqa: E402
+from texts import AGAIN_IN, TEXT_TABLES, Texts  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 VERSION = open(os.path.join(HERE, 'VERSION')).read().strip() if os.path.exists(os.path.join(HERE, 'VERSION')) else 'dev'
@@ -164,9 +166,13 @@ DEFAULTS = {
     'key_id': None, 'work_key': None, 'made_keys': None, 'stop_tags': {},
     'want': None,  # the catalog that is being loaded: {url, kind, apply, paused}
     'bad_base': None,  # the version that came and could not be used
+    'base_was': None,  # the catalog that was deleted: if the same one comes back, ratings and stop lists fit it
     'last_base': None,  # how the last one came: {seconds, got, reused, at}
     'unfinished': [],  # books whose files are being changed right now or could not be, see settle()
     'adult_marked': False,  # books for adults got their mark, which versions before 0.18 did not write
+    'todo': [], 'plan': None,  # long jobs that are not finished yet, see jobs.py
+    'paused': False,  # nothing is downloaded until somebody says so
+    'lang': None,  # of Audiobookshelf, as it was last seen
     'stub_voice': None, 'module_auto': True, 'done': [], 'uploaded': 0,
 }
 
@@ -184,13 +190,18 @@ class State:
             create table if not exists settings (key text primary key, value text);
             create table if not exists items (id integer primary key, abs_id text, state text not null default 'stub', auto integer not null default 1,
               asked integer, evicted integer not null default 0, gone integer not null default 0, error text, error_at integer, got_at integer, meta text,
-              uploaded integer not null default 0, stop text not null default '[]', asked_by text, night integer not null default 0);
+              uploaded integer not null default 0, stop text not null default '[]', asked_by text, night integer not null default 0,
+              tries integer not null default 0, again_at integer);  -- what did not come is asked for again at this time
             create table if not exists files (item integer, n integer, name text, title text, sec real, size integer, primary key (item, n));
-        ''' + TABLES + OWN_TABLES + TEXT_TABLES + COVER_TABLES + NEWS_TABLE + WISH_TABLES + 'create table if not exists links (hash text primary key, uploaded integer not null default 0);')
+        ''' + TABLES + OWN_TABLES + TEXT_TABLES + COVER_TABLES + NEWS_TABLE + WISH_TABLES + PEOPLE_TABLE + 'create table if not exists links (hash text primary key, uploaded integer not null default 0);')
         have = {r['name'] for r in self.q('pragma table_info(items)')}
-        for name, kind in {'meta': 'text', 'uploaded': 'integer not null default 0', 'stop': "text not null default '[]'", 'asked_by': 'text', 'night': 'integer not null default 0'}.items():  # made by an earlier version
+        for name, kind in {'meta': 'text', 'uploaded': 'integer not null default 0', 'stop': "text not null default '[]'", 'asked_by': 'text', 'night': 'integer not null default 0', 'tries': 'integer not null default 0', 'again_at': 'integer'}.items():  # made by an earlier version
             if name not in have:
                 self.q(f'alter table items add column {name} {kind}')
+        have = {r['name'] for r in self.q('pragma table_info(texts)')}
+        for name, kind in {'tries': 'integer not null default 0', 'again_at': 'integer'}.items():
+            if name not in have:
+                self.q(f'alter table texts add column {name} {kind}')
         if 'src' not in {r['name'] for r in self.q('pragma table_info(covers)')}:
             self.q('alter table covers add column src text')
 
@@ -214,7 +225,7 @@ class State:
 
 
 # ---------- the module ----------
-class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home):
+class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home, Jobs, People):
     Fail, UA = Fail, UA
 
     @property
@@ -232,6 +243,7 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home):
         self.turn = threading.Lock()  # of those who want to begin a job
         self.jobs, self.busy = queue.Queue(), threading.Lock()  # busy: one change of the library folder at a time
         self.low_space, self.library_missing, self.stopping = None, False, False
+        self.paused = self.st.get('paused')
         self.wake, self.due = threading.Event(), threading.Event()
         self.texts_due, self.blocked, self.applying = set(), set(), False
         self.p2p, self.p2p_error, self.counted, self.next_byte = None, None, {}, 0
@@ -265,9 +277,12 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home):
 
     def tr(self, lang=None):
         try:
-            lang = lang or self.abs.status().get('language') or 'en'
+            if not lang:
+                lang = self.abs.status().get('language') or 'en'
+                if lang != self.st.get('lang'):
+                    self.st.set('lang', lang)
         except OSError:
-            lang = lang or 'en'
+            lang = self.st.get('lang') or 'en'  # it is being restarted
         return self.locales.get(lang.lower()) or self.locales.get(lang.split('-')[0].lower()) or self.locales['en']
 
     def start(self):
@@ -277,7 +292,9 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home):
         self.home_settle()
         self.addons_start()
         self.base_resume()
-        for f in (self.job_loop, self.download_loop, self.tick_loop, self.share_loop, self.personal_loop, self.texts_loop):
+        self.job_resume()
+        self.people_start()
+        for f in (self.job_loop, self.download_loop, self.tick_loop, self.share_loop, self.personal_loop, self.texts_loop, self.people_loop):
             threading.Thread(target=f, daemon=True, name=f.__name__).start()
 
     def api(self, method, path, body=None, main=False, **k):
@@ -351,16 +368,16 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home):
         return f"{lang if lang in voices() else 'en'}-{'wait' if dl['all'] or dl['listen'] else 'ask'}"
 
     def refresh_stubs(self, voice):
-        """Another language or another way of downloading, or stand-ins of a version that had no words"""
+        """Another language or another way of downloading, or stand-ins an older version of the module has made"""
         rows = self.st.q("select id from items where state='stub' and gone=0")
         for n, r in enumerate(rows):
             self.step('voices', n, len(rows))
             with self.busy:
-                if r['id'] not in self.loading and os.path.isdir(self.dir(r['id'])) and self.st.q('select state from items where id=?', r['id']) == [{'state': 'stub'}]:
+                if r['id'] not in self.loading and os.path.isdir(self.dir(r['id'])) and not is_ours(os.path.join(self.dir(r['id']), STUB), voice) and self.st.q('select state from items where id=?', r['id']) == [{'state': 'stub'}]:
                     self.put_stub(r['id'], voice)
         with self.busy:
             self.scan(len(self.st.q('select id from items')))
-        self.st.set('stub_voice', voice)
+        self.st.set('stub_voice', f'{voice} {KIND}')
 
     def put_stub(self, i, voice=None):
         if self.only_text(i):
@@ -597,6 +614,43 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home):
         self.st.set('path', path)
         self.home_settle()
 
+    def remove_base(self):
+        """The button "Delete the catalog": another one can be connected then. The library was made of it, so it goes first."""
+        self.step('erase')
+        if self.base:
+            self.base_forget()
+        if self.st.get('library_id'):
+            self.remove_library()
+        was = self.cat
+        with self.busy, self.covers_lock:
+            self.cat = self.pending = None
+            self.home_withdraw()
+            if self.covers_db:
+                self.covers_db.close()
+                self.covers_db = None
+            self.home_clear('get', 'up', 'made', 'ready', 'files')
+            for n in ('base', 'incoming', 'covers'):
+                shutil.rmtree(self.file(n), ignore_errors=True)
+            for n in ('catalog.sqlite', 'catalog.sqlite-wal', 'catalog.sqlite-shm'):
+                if os.path.exists(self.file(n)):
+                    os.remove(self.file(n))
+        if was:
+            self.st.set('base_was', was.meta['source_id'])
+        self.st.q('delete from news')
+        for k in ('source', 'sel', 'plan', 'bad_base', 'last_base'):
+            self.st.set(k, DEFAULTS[k])
+        self.st.set('done', [n for n in self.st.get('done') if n not in (2, 4, 5)])
+
+    def other_base(self):
+        """The numbers of the next catalog mean other books and people. What was said about the former ones goes, except about books of one's own: theirs are below zero."""
+        for r in self.st.q('select id from items'):
+            self.unshare(r['id'])
+        for t in ('items', 'files', 'news', 'texts'):
+            self.st.q(f'delete from {t}')
+        for t, c in (('ratings', 'id'), ('stops', 'id'), ('mains', 'book'), ('wish_items', 'item')):
+            self.st.q(f'delete from {t} where {c}>0')
+        self.st.set('sel', None)
+
     def take(self, cat, new, etag=None):
         """A checked catalog, new: its file. Use it at once or keep it until confirmed."""
         self.step('check')
@@ -607,13 +661,10 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home):
             if any(diff[k] for k in ('fresh', 'changed', 'gone')):
                 self.pending = dict(cat=cat, etag=etag, version=cat.meta['version'], **diff)
                 return
-        if self.cat and cat.meta['source_id'] != self.cat.meta['source_id']:  # start over: ids mean other books now
-            for r in self.st.q('select id from items'):
-                self.unshare(r['id'])
-            self.st.q('delete from items')
-            self.st.q('delete from files')
-            self.st.q('delete from news')
-            self.st.set('sel', None)
+        was = self.cat.meta['source_id'] if self.cat else self.st.get('base_was')
+        if was and was != cat.meta['source_id']:
+            self.other_base()
+        self.st.set('base_was', None)
         self.adopt(cat, new, etag)
         if self.st.get('library_id'):
             with self.busy:
@@ -647,44 +698,62 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home):
         self.base_start(src['url'], apply, by_hand=apply is None)
 
     def apply_update(self):
+        """The new version is taken into use at once. What follows from it for the library is written down first: it may take long."""
         p = self.pending
         if not p:
             raise Fail('nothing_to_update')
-        have = {r['id']: r for r in self.st.q('select * from items')}
-        before = {i for i in self.cat.editions if self.obtainable(i, here=())}
-        owned = {self.cat.editions[i]['book']['id'] for i in have if i in self.cat.editions}
-        old = self.cat.editions
+        have, old = {r['id'] for r in self.st.q('select id from items')}, self.cat.editions
+        self.st.set('plan', dict(version=p['version'], etag=p['etag'], **{k: p[k] for k in ('changed', 'fresh', 'gone', 'take')},
+                                 before=[i for i in old if self.obtainable(i, here=())], owned=sorted({old[i]['book']['id'] for i in have if i in old}),
+                                 was={i: [old[i]['text']['id'], old[i]['kind']] for i in p['gone'] if i in have and old[i].get('text')}))
+        self.job_add('finish_update')
         self.adopt(p['cat'], self.file('incoming/ready/catalog.sqlite'), p['etag'])
+
+    def finish_update(self):
+        """The library after a new version of the catalog. Every step may be done twice: this begins anew when it was broken off."""
+        p = self.st.get('plan')
+        if not p or not self.cat or self.cat.meta['version'] != p['version'] or self.pending and self.pending['etag'] == p['etag']:
+            return  # broken off before the version was taken into use: it still waits, see tick_loop()
+        ready = self.file('incoming/ready')
+        if os.path.isdir(ready) and not self.pending:
+            self.covers_take()
+        have = {r['id']: r for r in self.st.q('select * from items')}
+        before, gone, fresh = set(p['before']), set(p['gone']), set(p['fresh'])
         dl = self.st.get('download')
-        self.st.q("delete from texts where state='failed'")  # the links may be right now
+        now = int(time.time())  # the links may be right now
+        self.st.q("delete from texts where state='failed' and again_at is null")
+        self.st.q("update texts set again_at=? where state='failed'", now)
+        self.st.q('update items set again_at=? where again_at is not null', now)
         with self.busy:
             tr = self.tr()
-            for i in p['changed']:
+            for n, i in enumerate(p['changed']):
                 if i in have:
+                    self.step('texts', n, len(p['changed']))
                     self.write_meta(i, tr)
-            heard = self.progress() if any(i in have for i in p['gone']) else {}
-            drop = [i for i in p['gone'] if i in have and have[i]['state'] != 'audio' and not self.st.q("select 1 from texts where item=? and state='here'", i) and not heard.get(have[i]['abs_id'])]
-            for i in p['gone']:  # downloaded or started books stay, only marked
+            heard = self.progress() if any(i in have for i in gone) else {}
+            drop = [i for i in gone if i in have and have[i]['state'] != 'audio' and not self.st.q("select 1 from texts where item=? and state='here'", i) and not heard.get(have[i]['abs_id'])]
+            for i in gone:  # downloaded or started books stay, only marked
                 self.st.q('update items set gone=1 where id=?', i)
-            for i in p['fresh']:
+            for i in fresh:
                 self.st.q('update items set gone=0 where id=?', i)
             take = p['take']
             if self.st.get('sel'):  # a link has appeared: the book comes into the library; there is none: nobody is shown what cannot be had
                 have = {r['id']: r for r in self.st.q('select * from items')}
                 here = self.here()
-                take = [i for i in self.wanted(self.st.get('sel')) if i in p['fresh'] or i not in have and i not in before]  # what was deleted in Audiobookshelf stays deleted
+                take = [i for i in self.wanted(self.st.get('sel')) if i in fresh or i not in have and i not in before]  # what was deleted in Audiobookshelf stays deleted
                 away = [i for i in have if i in self.cat.editions and not self.obtainable(i, here=here)]
                 if away:
                     heard = heard or self.progress()
                     drop += [i for i in away if not heard.get(have[i]['abs_id'])]
-            for i, n in self.heirs(old, set(p['gone']), set(take) - set(have)).items():
+            for i, n in self.heirs({int(k): v for k, v in p['was'].items()}, set(take) - set(have)).items():
                 self.pass_on(i, n, tr, self.stub_voice())
                 drop = [x for x in drop if x != i]
-            self.note_news(owned, {*p['fresh'], *take})
+            self.note_news(set(p['owned']), {*fresh, *take})
             changed = self.covers_place()
             self.sync(take, drop, auto=dl['all'] and dl['fresh'], scan=bool(p['changed']) or changed)
+        self.st.set('plan', None)
         self.text_wake.set()
-        log.info('catalog %s: new %d (added %d), changed %d, gone %d', p['version'], len(p['fresh']), len(p['take']), len(p['changed']), len(p['gone']))
+        log.info('catalog %s: new %d (added %d), changed %d, gone %d', p['version'], len(fresh), len(p['take']), len(p['changed']), len(gone))
 
     # ---------- steps 3-5: library ----------
     def set_library(self, x):
@@ -760,7 +829,8 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home):
             self.find_library()
             have = {r['id'] for r in self.st.q('select id from items where gone=0')}
             have = {i for i in have if i not in want or os.path.isdir(self.dir(i))}  # folders removed by hand are made again
-            self.sync(sorted(want - have), sorted(have - want), auto=True, scan=True)
+            half = {r['id'] for r in self.st.q('select id from items where abs_id is null')} & want  # broken off in the middle: looked through again
+            self.sync(sorted(want - have | half), sorted(have - want), auto=True, scan=True)
         self.did(5)
 
     def library_first(self):
@@ -792,10 +862,17 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home):
                 self.st.q('update items set abs_id=null')
         return False
 
+    def card_whole(self, i, row):
+        """Is the folder of a book complete? It is not when the making of it was broken off."""
+        d = self.dir(i)
+        if row['abs_id']:
+            return os.path.isdir(d)
+        return os.path.isfile(os.path.join(d, 'metadata.json')) and any(os.path.isfile(os.path.join(d, n)) for n in (STUB, 'book.epub'))
+
     def sync(self, add, remove, auto, scan=False):
         tr, path, voice = self.tr(), self.st.get('path'), self.stub_voice()
         if not self.st.q('select id from items limit 1'):
-            self.st.set('stub_voice', voice)
+            self.st.set('stub_voice', f'{voice} {KIND}')
         if not self.st.get('library').get('name'):
             self.st.merge('library', name=tr['library_name'])
         rows, stop = {r['id']: r for r in self.st.q('select * from items')}, self.stop_map()
@@ -804,19 +881,21 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home):
             self.unshare(i)
             if rows[i]['abs_id']:
                 try:
-                    self.api('DELETE', f"/api/items/{rows[i]['abs_id']}?hard=1")
+                    self.patient('DELETE', f"/api/items/{rows[i]['abs_id']}?hard=1")
                 except urllib.error.HTTPError as x:
                     if x.code != 404:
                         raise
             shutil.rmtree(self.dir(i), ignore_errors=True)
             self.st.q('delete from files where item=?', i)
             self.st.q('delete from items where id=?', i)
-        self.cards_room([i for i in add if i not in rows or i in remove or not os.path.isdir(self.dir(i))])
+        self.cards_room([i for i in add if i not in rows or i in remove or not self.card_whole(i, rows[i])])
         for n, i in enumerate(add):
             self.step('stubs', n, len(add))
-            if i in rows and i not in remove and os.path.isdir(self.dir(i)):
+            if i in rows and i not in remove and self.card_whole(i, rows[i]):
                 self.st.q('update items set gone=0 where id=?', i)
                 continue
+            if self.stopping:
+                raise InterruptedError
             os.makedirs(self.dir(i), exist_ok=True)
             self.st.q('insert or replace into items (id,state,auto,stop) values (?,?,?,?)', i, 'text' if self.only_text(i) else 'stub', int(bool(auto)), stop.get(i, '[]'))
             self.write_meta(i, tr)
@@ -836,72 +915,18 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home):
         self.wake.set()
         self.due.set()
 
-    def scan(self, total):
-        lib = self.st.get('library_id')
-        self.step('scan', 0, total)
-        self.api('POST', f'/api/libraries/{lib}/scan')
-        time.sleep(1)
-        until, seen = time.time() + 6 * 3600, 0
-        while time.time() < until:
-            running = [t for t in self.api('GET', '/api/tasks')['tasks'] if not t.get('isFinished') and (t.get('data') or {}).get('libraryId') == lib]
-            if not running:
-                break
-            now = self.api('GET', f'/api/libraries/{lib}/items?limit=1&minified=1').get('total', 0)
-            if now > seen:  # about 15 books a second: hundreds of thousands take longer than any fixed time
-                until, seen = time.time() + 6 * 3600, now
-            self.step('scan', now, total)
-            time.sleep(2)
-        found = {}
-        for x in self.api('GET', f'/api/libraries/{lib}/items?limit=0&minified=1', timeout=600)['results']:
-            m = re.fullmatch(r'\d\d/(\d+)', x['relPath'].replace('\\', '/'))
-            if m:
-                found[int(m[1])] = x['id']
-        with self.st.lock:
-            for r in self.st.q('select id,abs_id from items'):
-                if found.get(r['id']) and found[r['id']] != r['abs_id']:
-                    self.st.q('update items set abs_id=? where id=?', found[r['id']], r['id'])
-        lost = [r['id'] for r in self.st.q('select id from items where abs_id is null and gone=0')]
-        if lost:
-            log.warning('not in the library after the scan: %s', lost[:20])
-            raise Fail('scan_incomplete', n=len(lost))
-
     # ---------- jobs ----------
     def step(self, stage, done=0, total=0):
         if self.job and threading.current_thread().name in ('job_loop', 'base'):
             self.job.update(stage=stage, done=done, total=total)
-
-    def put(self, kind, f, *a):
-        if not self.supported():
-            raise Fail('unsupported')
-        with self.turn:
-            if self.working():
-                raise Fail('busy')
-            self.job = dict(kind=kind, stage='wait', done=0, total=0)
-        self.jobs.put((kind, f, a))
-
-    def working(self):
-        return bool(self.job and not self.job.get('error') and not self.job.get('finished'))
-
-    def job_loop(self):
-        while True:
-            kind, f, a = self.jobs.get()
-            try:
-                f(*a)
-                self.job = dict(kind=kind, finished=int(time.time()))
-            except Fail as x:
-                log.warning('%s: %s', kind, x)
-                self.job = dict(kind=kind, error=x.code, params=x.params)
-            except Exception:
-                log.exception('%s failed', kind)
-                self.job = dict(kind=kind, error='internal', params={})
 
     # ---------- downloads ----------
     def waiting(self):
         """Books to download, in order: first those somebody pressed Play on, then those of the lists of wishes, sent for at night."""
         dl = self.st.get('download')
         return [r['id'] for r in self.st.q(
-            "select id,asked from items where state='stub' and gone=0 and abs_id is not null and (asked is not null or (? and auto=1 and evicted=0 and "
-            "(error is null or error='low_space' or error_at<?))) order by asked is null, night, asked, error is not null, id", int(dl['all']), int(time.time()) - 6 * 3600)
+            "select id,asked from items where state='stub' and gone=0 and abs_id is not null and (asked is not null or again_at<=? or (? and auto=1 and evicted=0 and "
+            "(error is null or error='low_space' or error_at<?))) order by asked is null, night, asked, error is not null, id", int(time.time()), int(dl['all']), int(time.time()) - 6 * 3600)
                 if r['asked'] or (self.cat.editions.get(r['id']) or {}).get('magnets')]  # without a link there is nowhere to take it from
 
     def download_loop(self):
@@ -911,15 +936,15 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home):
             if self.stopping:
                 return
             try:
-                if self.cat and self.supported() and time.time() >= self.hold:
+                if self.cat and self.supported() and time.time() >= self.hold and not self.paused:
                     self.fill()
             except Exception:
                 log.exception('download loop')
                 time.sleep(30)
 
     def quit(self):
-        """Should this download stop: the module does, or somebody pressed Cancel"""
-        return self.stopping or bool(self.mine.now['cancel'])
+        """Should this download stop: the module does, all of them are paused, or somebody pressed Cancel"""
+        return self.stopping or self.paused or bool(self.mine.now['cancel'])
 
     def torrents_of(self, i):
         return {h.upper() for m in self.cat.editions[i]['magnets'] for h in re.findall(r'btih:(\w+)', m['link'])}
@@ -1024,7 +1049,7 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home):
         keep = False  # what has come so far, for the next attempt
         try:
             how = self.obtain(i, e)
-            self.st.q("update items set state='audio',asked=null,evicted=0,error=null,got_at=? where id=?", int(time.time()), i)
+            self.st.q("update items set state='audio',asked=null,evicted=0,error=null,tries=0,again_at=null,got_at=? where id=?", int(time.time()), i)
             log.info('%s %s: %s', i, e['book']['title'], how)
         except Fail as x:
             if x.code == 'low_space':
@@ -1032,17 +1057,17 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home):
                 self.hold = time.time() + 30
                 # the one who asked is told why; the turn of a book that comes by itself is not lost
                 self.st.q("update items set error='low_space',error_at=? where id=? and asked is not null", int(time.time()), i)
-                self.st.q('update items set asked=null where id=?', i)
+                self.failed(i, 'low_space', once=False)
                 return
             log.warning('%s %s: %s', i, e['book']['title'], x)
             keep = x.code == 'nobody_shares'
-            self.st.q('update items set asked=null,error=?,error_at=? where id=?', x.code, int(time.time()), i)
+            self.failed(i, x.code)
         except InterruptedError:
-            keep = self.stopping and not self.current['cancel']
+            keep = (self.stopping or self.paused) and not self.current['cancel']
         except (urllib.error.URLError, ConnectionError, TimeoutError, http.client.HTTPException) as x:
             if isinstance(x, urllib.error.HTTPError):
                 log.exception('%s', i)
-                self.st.q("update items set asked=null,error='internal',error_at=? where id=?", int(time.time()), i)
+                self.failed(i, 'internal')
                 return
             # Audiobookshelf is being restarted. The book stays in the queue; if its files are in the folder already, settle() finishes the work
             log.info('%s: Audiobookshelf is not answering (%s)', i, x)
@@ -1053,7 +1078,7 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home):
                 keep = True
         except Exception:
             log.exception('%s', i)
-            self.st.q("update items set asked=null,error='internal',error_at=? where id=?", int(time.time()), i)
+            self.failed(i, 'internal')
         finally:
             if self.st.get('path') and not keep:
                 shutil.rmtree(os.path.join(self.st.get('path'), MARK, str(i)), ignore_errors=True)
@@ -1061,6 +1086,24 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home):
             if i in self.unfinished():
                 self.settle_at = 0
             self.wake.set()
+
+    def failed(self, i, code, once=True):
+        """It did not come. What a person asked for is tried again by itself: soon, then less and less often, for two weeks.
+        A book of the night waits for the next night; where there is no link, waiting does not help."""
+        now = int(time.time())
+        r = next(iter(self.st.q('select asked,again_at,tries,night from items where id=?', i)), None)
+        if not r:
+            return
+        again = None
+        if (r['asked'] or r['again_at']) and not r['night'] and code not in ('no_source', 'no_libtorrent', 'folder_not_writable') and r['tries'] < len(AGAIN_IN) + 10:
+            again = now + AGAIN_IN[min(r['tries'], len(AGAIN_IN) - 1)]
+        self.st.q('update items set asked=null,again_at=?,tries=tries+1' + (',error=?,error_at=?' if once else '') + ' where id=?', again, *((code, now) if once else ()), i)
+
+    def pause(self, on):
+        """All the downloads at once. What has come so far stays; sharing goes on."""
+        self.paused = self.st.set('paused', bool(on))
+        self.wake.set()
+        self.text_wake.set()
 
     def ready(self, i):
         """Is there a place for the audio? Asked before anything is downloaded: the disk may be not mounted, the folder deleted by hand,
@@ -1177,7 +1220,8 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home):
                             except OSError as x:  # the others are shared all the same
                                 log.warning('%s: not shared: %s', r['id'], x)
                                 self.settle_at = min(self.settle_at, time.time() + 300)
-                    self.better()
+                    if not self.paused:
+                        self.better()
                     self.count_uploads()
                     self.p2p.ask()
             except Exception:
@@ -1259,10 +1303,10 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home):
         shared = [dict(about(i), total=items[i]['uploaded'], **{k: r[k] for k in ('state', 'up', 'peers')}) for i, r in rows.items() if i in items]
         shared += [dict(about(i), total=items[i]['uploaded'], state='preparing', up=0, peers=0) for i in items if i not in rows] if self.p2p else []
         shared.sort(key=lambda r: (-r['up'], -r['peers'], -r['total'], r['title']))
-        failed = [dict(about(r['id']), state='failed', error=r['error']) for r in self.st.q("select id,error from items where state='stub' and error is not null and error<>'low_space' order by error_at desc limit 200")]
+        failed = [dict(about(r['id']), state='failed', error=r['error'], again=r['again_at']) for r in self.st.q("select id,error,again_at from items where state='stub' and error is not null and error<>'low_space' order by error_at desc limit 200")]
         now, texts, text_failed = self.texts_moving()
         loading, failed = loading + now, failed + text_failed
-        return dict(settings=settings, has_password=bool(x['proxy_password']), interfaces=self.interfaces(), vpn=vpn, error=self.p2p_error, total=total,
+        return dict(paused=self.paused, settings=settings, has_password=bool(x['proxy_password']), interfaces=self.interfaces(), vpn=vpn, error=self.p2p_error, total=total,
                     uploaded=self.st.get('uploaded'), down=sum(c['speed'] for c in loading), loading=loading,
                     queued=([x for x in texts if x['item']] + [dict(about(i), state='queued', size=size(i)) for i in waiting] + [x for x in texts if not x['item']])[:200],
                     queued_count=len(waiting) + len(texts), queued_size=sum(size(i) for i in waiting) + sum(x['size'] for x in texts),
@@ -1398,7 +1442,7 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home):
         for i in ids:
             e = self.cat.editions[i]
             cover = next((c for c in map(self.cover_find, (e['cover'], e['book']['cover'])) if c), None)
-            need += 20e3 + (cover[2] if cover else 0) + (0 if self.only_text(i) else 160 * (e['seconds'] or 60))  # see stub.py
+            need += 20e3 + (cover[2] if cover else 0) + (0 if self.only_text(i) else 75e3 + 15 * (e['seconds'] or 60))  # see stub.py
         if need > 50e6 and self.free() < need + 1e9:
             raise Fail('cards_no_space', n=len(ids), need=round(need / 1e9, 1), free=round(self.free() / 1e9, 1))
 
@@ -1489,7 +1533,7 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home):
     def clear_parts(self, only=None, everything=False):
         """Interrupted downloads that nobody will go on with: cancelled, done another way, or two weeks old. everything: the disk is full."""
         mark = os.path.join(self.st.get('path') or '/nowhere', MARK)
-        rows = {r['id']: r for r in self.st.q("select id,asked,error from items where state='stub' and gone=0")}
+        rows = {r['id']: r for r in self.st.q("select id,asked,error,again_at from items where state='stub' and gone=0")}
         busy, auto = {*self.loading, *self.unfinished()}, self.st.get('download')['all']
         for name in os.listdir(mark) if os.path.isdir(mark) else []:
             if not name.isdigit() or int(name) in self.loading or only is not None and int(name) != only:
@@ -1497,7 +1541,7 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home):
             folder, r = os.path.join(mark, name), rows.get(int(name))
             signs = glob.glob(os.path.join(glob.escape(folder), 't*', '*.torrent'))
             fresh = signs and max(map(os.path.getmtime, signs)) > time.time() - 14 * 86400
-            if everything or only is not None or int(name) in busy or not r or not fresh or not (r['asked'] or auto or r['error'] == 'nobody_shares'):
+            if everything or only is not None or int(name) in busy or not r or not fresh or not (r['asked'] or r['again_at'] or auto or r['error'] == 'nobody_shares'):
                 shutil.rmtree(folder, ignore_errors=True)
 
     def begin(self, i):
@@ -1517,9 +1561,8 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home):
         when files were deleted by hand, and after the versions before 0.11.5, which could leave the stand-in among the tracks."""
         if not self.cat or not os.path.isdir(os.path.join(self.st.get('path') or '/nowhere', MARK)):
             return
-        lib = self.st.get('library_id')
         self.take_texts()
-        media = {x['id']: x['media'] for x in self.api('GET', f'/api/libraries/{lib}/items?limit=0&minified=1', timeout=600)['results']}
+        media = {x['id']: x['media'] for x in self.every_item(ask=self.api)}
         known = {i: x.get('numAudioFiles') for i, x in media.items()}
         lost = failed = False
         for r in self.st.q('select id,abs_id from items where abs_id is not null order by id'):
@@ -1695,7 +1738,7 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home):
                         if r['abs_id'] in ids and r['abs_id'] not in self.refused:
                             failed = self.st.q('select error_at from items where id=? and error is not null and error_at>?', r['id'], int(time.time()) - 300)
                             if not failed:
-                                self.st.q('update items set asked=?,asked_by=?,night=0,error=null where id=?', int(time.time()), ids[r['abs_id']], r['id'])
+                                self.st.q('update items set asked=?,asked_by=?,night=0,error=null,tries=0,again_at=null where id=?', int(time.time()), ids[r['abs_id']], r['id'])
                                 self.wake.set()
                 if time.time() - last_space > 60:
                     last_space = time.time()
@@ -1706,11 +1749,15 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home):
                     self.wish_night()
                     if dl['space'] and self.free() < self.floor():
                         self.make_room(self.floor())
-                    if self.cat and not self.st.get('adult_marked'):
+                    if self.job_due():
+                        pass  # the library is being made: everything else waits for it
+                    elif self.cat and not self.st.get('adult_marked'):
                         self.put('texts', self.mark_adult)
-                    if (voice := self.stub_voice()) != self.st.get('stub_voice'):
+                    elif f'{(voice := self.stub_voice())} {KIND}' != self.st.get('stub_voice'):
                         self.put('voices', self.refresh_stubs, voice)
                     src = self.st.get('source')
+                    if self.pending and src['kind'] == 'url' and src['auto_new'] and not self.job_due() and not self.base:
+                        self.put('update', self.apply_update)  # a restart came between
                     if src['kind'] == 'url' and src['auto_new'] and src['url'] and not self.base and (src['checked'] or 0) < time.time() - src['every'] * 3600:
                         self.check_source(True)
             except Fail as x:
@@ -1843,6 +1890,10 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home):
             self.sent_all([re.sub(r'[^\w.-]+', '_', str(n), flags=re.ASCII).lstrip('._-')[-120:] for n in x['files']])
         elif name == 'base':
             {'pause': self.base_pause, 'go': self.base_go_on, 'forget': self.base_forget}[x['do']]()
+        elif name == 'pause':
+            self.pause(x['on'])
+        elif name == 'job':
+            {'go': self.job_now, 'stop': self.job_drop}[x['do']]()
         elif name == 'apply':
             self.put('update', self.apply_update)
         elif name == 'library':
@@ -1887,11 +1938,14 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home):
             s.set('nested_series', bool(x['nested_series']))
         elif name == 'remove-library':
             self.put('erase', self.remove_library)
+        elif name == 'remove-base':
+            self.put('erase', self.remove_base)
         elif name == 'leave':
             self.put('leave', self.leave, bool(x.get('everything')))
         elif name == 'retry':
-            s.q('update items set error=null where error is not null')
-            s.q("delete from texts where state='failed'")
+            s.q("update items set asked=?,tries=0,again_at=null,error=null where error is not null", int(time.time()))
+            s.q("delete from texts where state='failed' and again_at is null")
+            s.q("update texts set state='asked',asked=?,tries=0,again_at=null,error=null where state='failed'", int(time.time()))
             self.text_wake.set()
             self.wake.set()
         elif name == 'addon':
@@ -1972,7 +2026,16 @@ def handler(mod):
         def do_GET(self):
             url = urllib.parse.urlsplit(self.path)
             if url.path == '/health':  # for the updater: version and whether a restart would disturb anybody
-                return self.reply(200, {'version': VERSION, 'busy': bool(mod.base_busy() and mod.base['stage'] in ('unzip', 'open', 'take') or mod.loading or mod.texts_now or mod.job and 'stage' in mod.job or mod.playing())})
+                return self.reply(200, {'version': VERSION, 'busy': bool(mod.base_busy() and mod.base['stage'] in ('unzip', 'open', 'take') or mod.loading or mod.texts_now or mod.working() or mod.playing())})
+            if url.path.startswith('/picture/'):  # only for Audiobookshelf itself and only while it is asked for
+                x = mod.people_picture(url.path)
+                if not x:
+                    return self.reply(404, {'error': 'not_found'})
+                self.send_response(200)
+                self.send_header('Content-Type', x[0])
+                self.send_header('Content-Length', str(len(x[1])))
+                self.end_headers()
+                return self.wfile.write(x[1])
             q = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
             me = self.visitor(admin=not url.path.startswith('/my/'))
             if not me:

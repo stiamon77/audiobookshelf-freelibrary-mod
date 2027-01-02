@@ -180,7 +180,7 @@ class Own:
         lib = self.st.get('library_id')
         rows = {r['abs_id']: r for r in self.st.q('select * from own where abs_id is not null')}
         start = time.time()
-        found = {i['id']: i['updatedAt'] for i in self.api('GET', f'/api/libraries/{lib}/items?limit=0&minified=1', timeout=600)['results']
+        found = {i['id']: i['updatedAt'] for i in self.every_item(ask=self.api)
                  if not OURS.fullmatch(i['relPath'].replace('\\', '/'))}
         now, changed = self.own_details([i for i, at in found.items() if whole or i not in rows or rows[i]['changed'] != at]), False
         for i in now:

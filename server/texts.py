@@ -23,12 +23,14 @@ from stub import STUB
 
 MAX_TEXT = 500 << 20
 AGAIN = 6 * 3600  # a text that could not be fetched by itself is tried again
+AGAIN_IN = [float(x) for x in os.environ.get('FL_AGAIN_IN', '900,3600,10800,21600,43200,86400').split(',')]  # seconds until a download that failed is tried again
 SOON = 3600  # the same when nobody was found who has it: people come and go
 FIND = int(os.environ.get('FL_TEXT_FIND') or 180)  # seconds to look for those who have it
 log = logging.getLogger('freelib')
 
 TEXT_TABLES = '''
-    create table if not exists texts (item integer primary key, state text not null, asked integer, asked_by text, error text, error_at integer, name text, size integer);
+    create table if not exists texts (item integer primary key, state text not null, asked integer, asked_by text, error text, error_at integer, name text, size integer,
+      tries integer not null default 0, again_at integer);
     create trigger if not exists texts_gone after delete on items begin delete from texts where item=old.id; end;
 '''
 
@@ -131,7 +133,7 @@ class Texts:
         rows = {r['item']: r for r in self.st.q('select * from texts')}
         newer = [i for i in self.text_newer if rows.get(i, {}).get('state') == 'here' and self.text_of(i)]
         asked = sorted((r['asked'], i) for i, r in rows.items() if r['state'] == 'asked' and self.text_of(i))
-        out = [i for _, i in asked] + newer
+        out = [i for _, i in asked] + [i for i, r in rows.items() if r['state'] == 'failed' and (r['again_at'] or 1e12) <= time.time() and self.text_of(i)] + newer
         if self.st.get('download')['texts'] and self.free() > self.floor():
             now = time.time()
             again = lambda r: r['state'] == 'failed' and (r['error_at'] or 0) < now - (SOON if r['error'] in ('nobody_shares', 'nobody_answers') else AGAIN)  # noqa: E731
@@ -165,7 +167,7 @@ class Texts:
             self.text_wake.wait(30)
             self.text_wake.clear()
             try:
-                while not self.stopping and self.cat and self.st.get('key') and self.st.get('library_id') and self.st.get('path') and self.supported() and time.time() > self.text_pause:
+                while not self.stopping and not self.paused and self.cat and self.st.get('key') and self.st.get('library_id') and self.st.get('path') and self.supported() and time.time() > self.text_pause:
                     i = self.next_text() if len(self.texts_now) < self.st.get('p2p')['at_once'] else None
                     if i is None:
                         if not self.texts_now:
@@ -239,9 +241,9 @@ class Texts:
             log.warning('%s: text: %s', i, x)
             if i in self.text_newer:  # the one that is here stays
                 return True
-            self.st.q("insert or replace into texts (item,state,error,error_at) select id,'failed',?,? from items where id=?", x.code, int(time.time()), i)
+            self.text_failed(i, x.code)
         except InterruptedError:
-            if not self.stopping:
+            if not (self.stopping or self.paused):
                 self.st.q("delete from texts where item=? and state='asked'", i)
         except (urllib.error.URLError, ConnectionError, TimeoutError, http.client.HTTPException) as x:
             log.info('%s: text: Audiobookshelf is not answering (%s)', i, x)
@@ -250,11 +252,18 @@ class Texts:
         except Exception:
             log.exception('%s: text', i)
             if i not in self.text_newer:
-                self.st.q("insert or replace into texts (item,state,error,error_at) select id,'failed','internal',? from items where id=?", int(time.time()), i)
+                self.text_failed(i, 'internal')
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
             self.text_newer.discard(i)
         return True
+
+    def text_failed(self, i, code):
+        """As with the sound, see failed(): what somebody asked for is tried again by itself."""
+        r, now = self.text_row(i) or {}, int(time.time())
+        n = r.get('tries') or 0
+        again = now + AGAIN_IN[min(n, len(AGAIN_IN) - 1)] if (r.get('state') == 'asked' or r.get('again_at')) and code not in ('no_source', 'text_wrong') and n < len(AGAIN_IN) + 10 else None
+        self.st.q("insert or replace into texts (item,state,error,error_at,tries,again_at,asked_by) select id,'failed',?,?,?,?,? from items where id=?", code, now, n + 1, again, r.get('asked_by'), i)
 
     def fetch_text(self, i, tmp):
         """(file, format, where from, how to share it): from another folder here, by the links, then from an add-on"""
@@ -353,32 +362,34 @@ class Texts:
         self.drop_text(i)
         raise self.Fail('text_refused')
 
-    def heirs(self, old, gone, take):
+    def heirs(self, was, take):
         """A book that had only its text has got a recording, or the recording has left the catalog and the text stays. For the listener
-        it is one book: the card, the place in the text, the ratings and the playlists must stay. {item of before: item of now}"""
+        it is one book: the card, the place in the text, the ratings and the playlists must stay.
+        was: {item that is gone: [number of its text, its kind]}. {item of before: item of now}"""
         ways, out = {}, {}
         for n in sorted(take):
             if t := self.cat.editions[n].get('text'):
                 ways.setdefault(t['id'], []).append(n)
         for r in self.st.q("select id from items where state in ('stub','text') and abs_id is not null"):
             i = r['id']
-            t = i in gone and i in old and i not in self.loading and old[i].get('text')
-            n = next((n for n in ways.get(t['id'], []) if n not in out.values() and self.cat.editions[n]['kind'] != old[i]['kind']), None) if t else None
-            if n and os.path.isdir(self.dir(i)):
+            text, kind = was.get(i, (None, None)) if i not in self.loading else (None, None)
+            n = next((n for n in ways.get(text, []) if n not in out.values() and self.cat.editions[n]['kind'] != kind), None)
+            if n and (os.path.isdir(self.dir(i)) or os.path.isdir(self.dir(n))):
                 out[i] = n
         return out
 
     def pass_on(self, i, n, tr, voice):
         """The folder gets the name of the new item, and Audiobookshelf knows it again by its number on the disk. Call it with `busy` held, then scan."""
         d = self.dir(n)
-        os.makedirs(os.path.dirname(d), exist_ok=True)
-        shutil.rmtree(d, ignore_errors=True)
-        if self.p2p:
-            self.count_uploads()
-            self.p2p.rename(i, n, self.rel(i), self.rel(n), lambda: os.rename(self.dir(i), d))
-            self.counted.pop(i, None)
-        else:
-            os.rename(self.dir(i), d)
+        if os.path.isdir(self.dir(i)):  # else it has its new name already, and this was broken off right after that
+            os.makedirs(os.path.dirname(d), exist_ok=True)
+            shutil.rmtree(d, ignore_errors=True)
+            if self.p2p:
+                self.count_uploads()
+                self.p2p.rename(i, n, self.rel(i), self.rel(n), lambda: os.rename(self.dir(i), d))
+                self.counted.pop(i, None)
+            else:
+                os.rename(self.dir(i), d)
         with self.st.lock:
             self.st.q("update items set id=?,state=?,gone=0,asked=null,asked_by=null,night=0,evicted=0,error=null,error_at=null where id=?", n, 'text' if self.only_text(n) else 'stub', i)
             for table in ('texts', 'covers', 'wish_items', 'mains'):
@@ -493,10 +504,10 @@ class Texts:
         busy = self.text_busy()
         row = lambda i, state, **x: dict(id=i, kind='text', item=asked.get(i), title=self.cat.editions[i]['book']['title'], who='', state=state, **x)  # noqa: E731
         waiting = [i for i in self.texts_waiting() if i not in self.loading and self.cat.editions[i]['text']['id'] not in taken] if self.cat else []
-        failed = [r for r in self.st.q("select item,error from texts where state='failed' order by error_at desc limit 200") if self.cat and r['item'] in self.cat.editions and self.text_of(r['item'])]
-        failed = {r['item']: r['error'] for r in reversed(failed)}
+        failed = [r for r in self.st.q("select item,error,again_at from texts where state='failed' order by error_at desc limit 200") if self.cat and r['item'] in self.cat.editions and self.text_of(r['item'])]
+        failed = {r['item']: (r['error'], r['again_at']) for r in reversed(failed)}
         once = [i for i in self.text_once(reversed(failed)) if self.cat.editions[i]['text']['id'] not in taken] if failed else []
-        return ([row(x['id'], 'loading', **self.now(x)) for x in now], [row(i, 'queued', size=self.cat.editions[i]['text']['size'] or 0, same=bool(self.text_hashes(i) & busy)) for i in waiting], [row(i, 'failed', error=failed[i]) for i in once])
+        return ([row(x['id'], 'loading', **self.now(x)) for x in now], [row(i, 'queued', size=self.cat.editions[i]['text']['size'] or 0, same=bool(self.text_hashes(i) & busy)) for i in waiting], [row(i, 'failed', error=failed[i][0], again=failed[i][1]) for i in once])
 
     def texts_count(self):
         """For the settings page"""

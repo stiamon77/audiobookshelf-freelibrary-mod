@@ -134,5 +134,7 @@
   "FreeLibraryWishNow": "Загрузить сейчас",
   "FreeLibraryWishReady": "готова",
   "FreeLibraryWishFailed": "не загрузилась",
-  "FreeLibraryWishNoRoom": "нет места"
+  "FreeLibraryWishNoRoom": "нет места",
+  "FreeLibraryPaused": "Загрузки на паузе",
+  "FreeLibraryPausedNote": "Загрузки на сервер стоят на паузе. Книга ждёт в очереди."
 }

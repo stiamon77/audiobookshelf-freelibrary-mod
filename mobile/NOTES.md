@@ -1,4 +1,4 @@
-**Fixed:** a playlist “Want to listen” with books that have only a text no longer says that all of them are downloaded.
+**New:** when the administrator has paused the downloads to the server, the page of the book says so.
 
 ## About the app
 
@@ -8,7 +8,7 @@ Install: download the `.apk` on the phone and open it. Android asks once for the
 
 ---
 
-**Исправлено:** плейлист «Хочу послушать», в котором только книги с текстом, больше не пишет, что все книги загружены.
+**Новое:** если администратор поставил загрузки на сервер на паузу, на странице книги это написано.
 
 ## О приложении
 

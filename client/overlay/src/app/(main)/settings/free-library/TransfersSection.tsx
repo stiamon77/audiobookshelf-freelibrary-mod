@@ -257,7 +257,15 @@ export default function TransfersSection({ run, busy, formatSize, formatTime, er
         </section>
       )}
       {children}
-      <TransfersMonitor data={data} formatSize={formatSize} errorText={errorText} onCancel={stop} />
+      <TransfersMonitor
+        data={data}
+        formatSize={formatSize}
+        formatTime={formatTime}
+        errorText={errorText}
+        busy={busy}
+        onPause={(on) => run(() => send('pause', { on })).then(refresh)}
+        onCancel={stop}
+      />
     </>
   )
 }

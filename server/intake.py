@@ -619,7 +619,7 @@ class Intake:
             json.dump(about, f)
         while True:  # the last step changes the module, so it waits for what is being done now
             with self.turn:
-                if not self.working():
+                if not self.job_due():
                     self.job = dict(kind='link', stage='check', done=0, total=0)
                     break
             self.base_stop(run)
@@ -642,7 +642,8 @@ class Intake:
                 self.did(2)
             if self.pending and kind == 'url' and (self.st.get('source')['auto_new'] if apply is None else apply):
                 self.apply_update()
-            self.job = dict(kind='link', finished=int(time.time()))
+            self.job = dict(kind='update', stage='wait', done=0, total=0) if self.st.get('todo') else dict(kind='link', finished=int(time.time()))
+            self.jobs.put(None)
         except BaseException:
             self.job = None  # the page is told by base_view()
             raise

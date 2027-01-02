@@ -35,6 +35,8 @@ export interface ItemInfo {
   /** the text of the book, in the language of the recording; null: there is none. state 'text' above: there is only this */
   text: BookText | null
   place: number
+  /** the administrator has paused all the downloads; modules before 0.19 cannot */
+  paused?: boolean
   current: { done: number; total: number; speed: number; eta: number | null } | null
   error: string | null
   /** bytes on the disk, or how much there is to download */

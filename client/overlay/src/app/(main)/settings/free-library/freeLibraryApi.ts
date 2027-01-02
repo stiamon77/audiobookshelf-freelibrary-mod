@@ -6,6 +6,10 @@ export interface FreeLibraryJob {
   done?: number
   total?: number
   finished?: number
+  /** it was interrupted and goes on by itself at this time, seconds since 1970 */
+  again?: number
+  /** what interrupted it, a code like error */
+  why?: string
   error?: string
   params?: Record<string, string | number>
 }
@@ -54,6 +58,8 @@ export interface FreeLibraryTransfer {
   source?: string | null
   size?: number
   error?: string
+  /** when it is tried again by itself, seconds since 1970; null: it is not */
+  again?: number | null
   up?: number
   peers?: number
 }
@@ -72,6 +78,8 @@ export interface P2PSettings {
 }
 
 export interface FreeLibraryTransfers {
+  /** all the downloads wait, sharing goes on */
+  paused: boolean
   settings: P2PSettings
   has_password: boolean
   interfaces: string[]

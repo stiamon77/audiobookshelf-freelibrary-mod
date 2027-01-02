@@ -96,13 +96,16 @@ export default function FreeLibraryMainButtons({ libraryItem, canPlay, isPlaying
       return {
         icon: info.can_cancel ? 'close' : 'cloud_download',
         title: total ? t('FreeLibraryLoadingShort', { n: percent }) : t('FreeLibraryCardQueued'),
-        details: starting
-          ? t('FreeLibraryStartsItself')
-          : total
-            ? t('FreeLibraryLoadingOf', { done: size(done), total: size(total) })
-            : info.place
-              ? t('FreeLibraryItemQueued', { n: info.place })
-              : length,
+        details:
+          starting && !info.paused
+            ? t('FreeLibraryStartsItself')
+            : total
+              ? t('FreeLibraryLoadingOf', { done: size(done), total: size(total) })
+              : info.paused
+                ? t('FreeLibraryPaused')
+                : info.place
+                  ? t('FreeLibraryItemQueued', { n: info.place })
+                  : length,
         label: info.can_cancel ? t('FreeLibraryCancelShort') : undefined,
         loading: percent,
         disabled: busy || !info.can_cancel,
@@ -172,7 +175,7 @@ export default function FreeLibraryMainButtons({ libraryItem, canPlay, isPlaying
       ...base,
       icon: 'close',
       title: card.state === 'queued' ? t('FreeLibraryCardQueued') : t('FreeLibraryLoadingShort', { n: text.percent }),
-      details: opening ? t('FreeLibraryOpensItself') : '',
+      details: info.paused ? t('FreeLibraryPaused') : opening ? t('FreeLibraryOpensItself') : '',
       label: t('FreeLibraryCancelShort'),
       loading: text.percent,
       disabled: busy,

@@ -147,7 +147,7 @@ class Wishes:
         for r in rows:
             if not (self.cat.editions.get(r['item']) or {}).get('magnets'):
                 continue
-            self.st.q("update items set asked=?,asked_by=?,night=1,error=null where id=? and state='stub' and asked is null", at + sent, r['user'], r['item'])
+            self.st.q("update items set asked=?,asked_by=?,night=1,error=null,again_at=null where id=? and state='stub' and asked is null", at + sent, r['user'], r['item'])
             self.st.q('update wish_items set night=?,told=0 where user=? and item=?', at, r['user'], r['item'])
             sent += 1
         if sent:

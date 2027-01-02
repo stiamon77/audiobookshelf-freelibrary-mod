@@ -43,6 +43,7 @@ MAX = 400 << 20
 
 class Stop(Exception):
     pass
+SILENT = 6 * 3600  # how long a module that does not answer is taken for a busy one
 
 
 def sh(*a, check=True):
@@ -177,9 +178,20 @@ def point(link, target):
 
 
 def listening():
-    """Somebody has an open player, or the module is in the middle of a task."""
-    r = health(f'http://127.0.0.1:{PORT}/health', 5)
-    return bool(r and json.loads(r).get('busy'))
+    """Somebody has an open player, or the module is in the middle of a task, such as creating the cards.
+
+    A module that runs and says nothing is taken for a busy one, but not for ever: a new version may be what cures it."""
+    r, mark = health(f'http://127.0.0.1:{PORT}/health', 20), f'{STATE}/silent'
+    if r:
+        if os.path.exists(mark):
+            os.remove(mark)
+        return bool(json.loads(r).get('busy'))
+    if not active('abs-free-library'):
+        return False
+    if not os.path.exists(mark):
+        os.makedirs(STATE, exist_ok=True)
+        open(mark, 'w').close()
+    return time.time() - os.path.getmtime(mark) < SILENT
 
 
 def lay(url, m, version, folder):
@@ -205,10 +217,12 @@ def lay(url, m, version, folder):
     return release, client
 
 
-def install(url, m, version, folder):
+def install(url, m, version, folder, wait=False):
     """Put a new module and a client for this server version in place; go back if anything does not start."""
     old, old_client = os.path.realpath(f'{ROOT}/current'), os.path.realpath(f'{ROOT}/clients/{version}')
     release, client = lay(url, m, version, folder)
+    if wait and listening():  # something began while the files were coming
+        raise Stop('busy')
 
     def switch(a, b):
         """a: module folder or None, b: client folder or None"""
@@ -353,14 +367,14 @@ def check():
             elif (newer or orphan and key(m['module']) >= key(installed())) and (asked == 'install' or (orphan or auto) and this != failed and not listening()):
                 print(f"installing {m['module']} for Audiobookshelf {version}")
                 try:
-                    install(url, m, version, folder)
+                    install(url, m, version, folder, wait=asked != 'install' and not orphan)
                     failed = None
                 except Stop as x:
                     if str(x) == 'rolled_back':  # do not restart the server every hour for the same build
                         failed = this
                     raise
     except Stop as x:
-        error = str(x)
+        error = None if str(x) == 'busy' else str(x)  # the next check will do it
     except Exception as x:
         print(type(x).__name__, x)
         error = 'internal'

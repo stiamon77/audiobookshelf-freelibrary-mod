@@ -134,5 +134,7 @@
   "FreeLibraryWishNow": "Download now",
   "FreeLibraryWishReady": "ready",
   "FreeLibraryWishFailed": "not downloaded",
-  "FreeLibraryWishNoRoom": "no room"
+  "FreeLibraryWishNoRoom": "no room",
+  "FreeLibraryPaused": "Downloads are paused",
+  "FreeLibraryPausedNote": "Downloads to the server are paused. The book waits in the queue."
 }

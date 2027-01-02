@@ -76,7 +76,7 @@ class Personal:
         except self.Fail:
             return None  # another library, a podcast, a guest
         tr, x, b = self.tr(lang), self.st.get('extras'), e['book']
-        row = next(iter(self.st.q('select state,error,asked,asked_by from items where id=?', i)), None) or dict(state='own', error=None, asked=None, asked_by=None)
+        row = next(iter(self.st.q('select state,error,asked,asked_by,again_at from items where id=?', i)), None) or dict(state='own', error=None, asked=None, asked_by=None, again_at=None)
         waiting, now = [x for x in self.waiting() if x not in self.loading], self.loading.get(i)
         state = row['state'] if row['state'] in ('audio', 'own', 'text') else 'loading' if now else 'queued' if i in waiting else 'stub'
 
@@ -88,7 +88,7 @@ class Personal:
             + [dict(kind='narrator', id=n, name=self.whole.readers[n]) for n in e['reader_ids'][:5]] \
             + [dict(kind='genre', id=g, name=name) for g, name in self.genres_of(b, tr)]
         return dict(
-            state=state, place=waiting.index(i) + 1 if state == 'queued' else 0,
+            state=state, place=waiting.index(i) + 1 if state == 'queued' else 0, paused=self.paused, again_at=row['again_at'] if state == 'stub' else None,
             current=self.now(now) if state == 'loading' else None, error=row['error'] if state == 'stub' and (row['error'] != 'low_space' or self.low_space) else None,
             size=round((self.st.q('select sum(size) s from files where item=?', i)[0]['s'] if state == 'audio' else 0) or self.whole.size(e)),
             text=self.text_info(me, i, e), wish=i in self.wished(me), wish_at=None if state == 'text' else self.wish_next(),
@@ -666,7 +666,7 @@ class Personal:
         ids = {r['id']: r['abs_id'] for r in rows}
         x, here = self.st.get('extras'), self.st.q("select group_concat(id) i from (select id from items where state='audio' order by id)")[0]['i'] or ''
         texts = self.st.q("select group_concat(item) i from (select item from texts where state='here' order by item)")[0]['i'] or ''
-        return dict(library_id=self.st.get('library_id'), admin=me['type'] in ('root', 'admin'), one_card=self.st.get('one_card') and me['type'] != 'guest', can_cancel=[r['abs_id'] for r in rows if self.may_cancel(me, r['asked_by'])], ratings=bool(x['ratings'] and (x['community'] or x['own'])),
+        return dict(library_id=self.st.get('library_id'), paused=self.paused, admin=me['type'] in ('root', 'admin'), one_card=self.st.get('one_card') and me['type'] != 'guest', can_cancel=[r['abs_id'] for r in rows if self.may_cancel(me, r['asked_by'])], ratings=bool(x['ratings'] and (x['community'] or x['own'])),
                     stops=self.may_list(me)[0] and me['id'] not in self.blocked, stops_common=self.may_list(me)[1], sorts=self.sorts(), can_download=self.may_download(me), can_remove=self.may_remove(me),
                     version=zlib.crc32(f'{here};{texts}'.encode()),  # changes together with the set of downloaded books
                     queue=[ids[i] for i in waiting if i in ids],
@@ -705,7 +705,7 @@ class Personal:
             raise self.Fail('forbidden')
         rows = [i for i, _, state in self.known(me, x['items']) if state == 'stub']
         for i in rows:
-            self.st.q("update items set asked=?,asked_by=?,night=0,error=null where id=? and state='stub' and (asked is null or night=1)", int(time.time()), me['id'], i)
+            self.st.q("update items set asked=?,asked_by=?,night=0,error=null,tries=0,again_at=null where id=? and state='stub' and (asked is null or night=1)", int(time.time()), me['id'], i)
             self.refused.pop(self.st.q('select abs_id from items where id=?', i)[0]['abs_id'], None)
         self.wake.set()
         return dict(done=len(rows), playing=0)
@@ -722,7 +722,7 @@ class Personal:
             if state != 'stub' or not self.may_cancel(me, r['asked_by']):
                 continue
             self.refused[abs_id] = time.time()
-            self.st.q("update items set asked=null,asked_by=null,auto=0,error=null where id=? and state='stub'", i)
+            self.st.q("update items set asked=null,asked_by=null,auto=0,error=null,again_at=null where id=? and state='stub'", i)
             if c := self.loading.get(i):
                 c['cancel'] = True
                 going.append(i)

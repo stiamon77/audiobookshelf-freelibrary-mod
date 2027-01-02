@@ -476,6 +476,26 @@ export default function FreeLibraryClient() {
       }
     })
 
+  const askRemoveBase = () =>
+    setConfirm({
+      isOpen: true,
+      message: (
+        <>
+          <p>
+            {t('FreeLibraryRemoveBaseConfirm', { name: state.catalog?.name ?? '' })}{' '}
+            {state.library_id && t('FreeLibraryRemoveBaseLibrary', { name: state.library.name, n: state.counts.n, audio: state.counts.audio })}
+          </p>
+          <p className="text-foreground-muted mt-2 text-base">{t('FreeLibraryRemoveBaseKeeps')}</p>
+        </>
+      ),
+      yesButtonText: t('FreeLibraryRemoveBase'),
+      yesButtonClassName: 'bg-error text-error-foreground',
+      onConfirm: () => {
+        setConfirm(null)
+        void run(() => send('remove-base'))
+      }
+    })
+
   const askLeave = () =>
     setConfirm({
       isOpen: true,
@@ -773,6 +793,17 @@ export default function FreeLibraryClient() {
             </div>
           </div>
         )}
+        {state.catalog && (
+          <div className="flex flex-col items-start gap-1">
+            <Btn size="small" disabled={busy || running} onClick={askRemoveBase} className="text-error! gap-2 px-4">
+              <span className="material-symbols text-xl" aria-hidden="true">
+                delete
+              </span>
+              {t('FreeLibraryRemoveBase')}
+            </Btn>
+            <p className="text-foreground-muted text-sm">{t('FreeLibraryRemoveBaseHelp')}</p>
+          </div>
+        )}
         <Next
           label={picked.length ? t('FreeLibraryApply') : settled ? t('ButtonSave') : sourceApplied ? undefined : t('FreeLibraryApply')}
           problems={sourceProblems}
@@ -943,6 +974,7 @@ export default function FreeLibraryClient() {
     running ||
     (base && open !== 2) ||
     job?.error ||
+    job?.again ||
     state.module.available ||
     !state.supported ||
     state.low_space ||
@@ -959,6 +991,22 @@ export default function FreeLibraryClient() {
         <div className="flex flex-col gap-1.5">
           <p role="status">{t(`FreeLibraryStage_${job.stage}` as TranslationKey, { done: job.done ?? 0, total: job.total ?? 0 })}</p>
           <ProgressBar value={jobPercent} label={t('FreeLibraryProgress')} />
+        </div>
+      )}
+      {job?.again && (
+        <div className="flex flex-col gap-2">
+          <Note icon="schedule" tone="text-warning">
+            {t('FreeLibraryInterrupted', { why: job.why ? errorText(job.why, job.params) : '', time: formatTime(job.again) })}
+          </Note>
+          {!!job.total && <ProgressBar value={jobPercent} label={t('FreeLibraryProgress')} />}
+          <div className="flex flex-wrap gap-2">
+            <Btn size="small" color="bg-success" onClick={() => run(() => send('job', { do: 'go' }))} disabled={busy}>
+              {t('FreeLibraryGoOnNow')}
+            </Btn>
+            <Btn size="small" onClick={() => run(() => send('job', { do: 'stop' }))} disabled={busy}>
+              {t('FreeLibraryStopJob')}
+            </Btn>
+          </div>
         </div>
       )}
       {job?.error && (

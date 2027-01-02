@@ -23,12 +23,15 @@ const ICONS: Record<FreeLibraryTransfer['state'], [icon: string, tone: string]> 
 interface TransfersMonitorProps {
   data: FreeLibraryTransfers
   formatSize: (megabytes: number) => string
+  formatTime: (seconds: number) => string
   errorText: (code: string) => string
+  onPause: (paused: boolean) => void
+  busy: boolean
   onCancel: (item: string, text: boolean) => void
 }
 
 /** What is downloaded, what waits and what is shared, in one list. */
-export default function TransfersMonitor({ data, formatSize, errorText, onCancel }: TransfersMonitorProps) {
+export default function TransfersMonitor({ data, formatSize, formatTime, errorText, onPause, busy, onCancel }: TransfersMonitorProps) {
   const t = useTypeSafeTranslations()
   const titleId = useId()
   const [tab, setTab] = useState<Tab>('all')
@@ -78,7 +81,7 @@ export default function TransfersMonitor({ data, formatSize, errorText, onCancel
       ]
     }
     if (row.state === 'queued') return [row.size ? bytes(row.size) : null, row.same ? t('FreeLibraryQueuedSame') : null]
-    if (row.state === 'failed') return [errorText(row.error ?? 'internal')]
+    if (row.state === 'failed') return [errorText(row.error ?? 'internal'), row.again ? t('FreeLibraryAgainAt', { time: formatTime(row.again) }) : null]
     return [
       t('FreeLibraryPeersCount', { n: row.peers ?? 0 }),
       t('FreeLibraryUpSpeed', { speed: speed(row.up ?? 0) }),
@@ -88,9 +91,25 @@ export default function TransfersMonitor({ data, formatSize, errorText, onCancel
 
   return (
     <section aria-labelledby={titleId} className="border-border flex flex-col gap-4 border-t pt-4">
-      <h2 id={titleId} className="text-lg font-semibold">
-        {t('FreeLibraryTransfers')}
-      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 id={titleId} className="text-lg font-semibold">
+          {t('FreeLibraryTransfers')}
+        </h2>
+        <Btn size="small" color={data.paused ? 'bg-success' : undefined} loading={busy} onClick={() => onPause(!data.paused)}>
+          <span className="material-symbols me-1.5 text-xl" aria-hidden="true">
+            {data.paused ? 'play_arrow' : 'pause'}
+          </span>
+          {t(data.paused ? 'FreeLibraryResumeLoads' : 'FreeLibraryPauseLoads')}
+        </Btn>
+      </div>
+      {data.paused && (
+        <p role="status" className="border-warning/50 flex items-start gap-2 rounded-md border p-3">
+          <span className="material-symbols text-warning text-xl" aria-hidden="true">
+            pause_circle
+          </span>
+          {t('FreeLibraryPausedHelp')}
+        </p>
+      )}
       {data.error && <p className="text-error">{errorText(data.error === 'no_libtorrent' ? 'no_libtorrent' : 'internal')}</p>}
       <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {facts.map(([name, value]) => (

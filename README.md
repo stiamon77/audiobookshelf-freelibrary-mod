@@ -30,6 +30,8 @@ Open the downloaded file on the phone and allow the installation. Later the app 
 - Choose by recording language, genre, subgenre, author or single book. You see how many books it makes and how much space they take.
 - With a link, the catalog is checked every hour (or as often as you set): a new version is installed and new books of the chosen genres are added by themselves. With a file, upload a newer one.
 - A big catalog is fine. You see a bar, the speed and the time left; the download can be paused, and after a broken connection or a restart it goes on from the same place. If the catalog is laid out [in parts](#a-big-catalog), a new version brings only what has changed.
+- Creating the cards survives interruptions: if Audiobookshelf is restarted or busy, or the power goes off, the work goes on from the same place by itself. Meanwhile the module does not update itself, and a new version of the catalog waits for its turn.
+- Authors get portraits and descriptions if the catalog has them. Whatever you have written, chosen or deleted for an author yourself is left alone.
 - Your own corrections in the cards are not overwritten by catalog updates.
 - Books of your own fit in too: upload them through the usual form or copy them into the folder, and they appear by themselves. Ratings, stop lists and the choice of a recording work for them too, and a book the catalog already has gets your recording as one more voice. They are never shared with other servers, and the module does not delete their files.
 
@@ -108,6 +110,8 @@ Books marked 18+ in the catalog are seen only by those whom an administrator all
 - When the keeper of the catalog puts in order a book you already have, only what differs is downloaded, and the book is shared under the new link.
 - On the disk files get plain names such as `001.mp3`, but they are still shared under the original torrent, without its extra files.
 - Press Play on a book that is not on the server yet: it is downloaded and starts by itself. An interrupted download goes on from where it was.
+- A book that could not be downloaded is tried again by itself: in 15 minutes, in an hour, then less and less often, for about two weeks.
+- One button in the monitor pauses all downloads. What has come stays, the queue waits, sharing goes on.
 - The monitor shows the recordings and texts that are downloading, queued, shared or failed, with speed and peers. You can limit the speed and the number of books at once.
 - Connections are always encrypted, trackers are asked over https only, and the program does not name itself. DHT is on only inside a VPN or when you switch it on; many public torrents cannot be found without it. The exception is a permanent link to a catalog: at every check the server asks the DHT which version is the newest, and never about books.
 - Choose a VPN interface, and sharing uses nothing else. If the VPN goes down, sharing stops. A SOCKS5 proxy is supported too.
@@ -209,7 +213,7 @@ The official phone app asks Audiobookshelf directly, so it does not get the new 
 
 ## How it works
 
-- `server/` is a small service on 127.0.0.1:13379. It runs as the `audiobookshelf` user, talks to the server through its API and never opens `absdatabase.sqlite`. Its own data is in `/var/lib/abs-free-library`.
+- `server/` is a small service on 127.0.0.1:13379. It runs as the `audiobookshelf` user, talks to the server through its API and never opens `absdatabase.sqlite`. The server takes the portraits of authors from it: for this one address the page of the module makes an exception in the protection of Audiobookshelf against requests to its own machine. Its own data is in `/var/lib/abs-free-library`.
 - `client/` holds the pages. Audiobookshelf has no plugins, so they are built into a copy of the official web client of exactly the same release. The stock client stays in place.
 - `mobile/` holds the changes that turn the official app into Free Library for Audiobookshelf, and its check on a virtual phone.
 - `system/` holds the systemd units and the updater.
@@ -244,6 +248,8 @@ Fill the tables and load the file on the second step of the setup. Books, people
 
 **Covers.** The path is in `cover_path` of the book or the edition. A cover chosen by hand is not changed.
 
+**Authors.** The portrait and the description come from `people.bio` and `people.portrait` of those who stand in `book_people` with `role_id` = 1. The portrait is a path like those of the covers, `covers/15/p1015.jpg` for example, and lies together with them; `entity_images` with `entity_type` = `person` works too. In descriptions paragraphs, `[b]`, `[i]`, `[h3]` and `[*]` are understood, other forum marks are dropped.
+
 **The link to the catalog** may be an ordinary one or a permanent one: `magnet:?xs=urn:btpk:<public key>&s=<name>` ([BEP 46](https://www.bittorrent.org/beps/bep_0046.html)). A signed record in the DHT holds the hash of a torrent with one `.tar` file or a folder of parts. `manifest.sig` inside is signed with the same Ed25519 key.
 
 ### A big catalog
@@ -268,7 +274,7 @@ covers_00001_797c2ba93a27.tar
 
 **Space and memory.** The folder for books needs as much as the catalog weighs. The system disk holds only the unpacked SQLite without pictures, about 1–5 KB a book. The service takes about 250 MB of memory for 50 thousand books and about 1 GB for 200 thousand.
 
-**Cards.** A book that is not downloaded needs a stand-in, about 0.55 MB for an hour of sound: ten thousand books of ten hours are 55 GB. Audiobookshelf takes in about 15 books a second. With a big catalog choose genres and authors, not everything at once.
+**Cards.** A book that is not downloaded needs a stand-in, about 0.05 MB for an hour of sound: ten thousand books of ten hours are 5 GB. Stand-ins of versions before 0.19 were eleven times bigger, the module writes them anew by itself. Audiobookshelf takes in about 15 books a second. With a big catalog choose genres and authors, not everything at once.
 
 [`ci/make_catalog.py`](ci/make_catalog.py) makes the smallest working example.
 

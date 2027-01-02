@@ -67,8 +67,8 @@ create table people (
   birthday text,
   deathday text,
   country_id integer,
-  bio text,
-  portrait text,
+  bio text, -- shown for authors
+  portrait text, -- covers/… inside the archive, for authors
   rating_common real,
   updated_at text
 );
@@ -212,7 +212,7 @@ create table images (
   sha256 text
 );
 
--- Whose picture it is
+-- Whose picture it is: entity_type book, edition or person (an author)
 create table entity_images (
   id integer primary key,
   image_id integer,
