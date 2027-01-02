@@ -30,6 +30,7 @@ class Jobs:
             if self.working():
                 raise self.Fail('busy')
             if f.__name__ in LASTING:
+                self.st.set('dropped', False)
                 self.job_add(f.__name__)
             elif kind in ('erase', 'leave'):  # there is nothing to go on with after that
                 self.st.set('todo', [])
@@ -61,10 +62,15 @@ class Jobs:
             if self.job and self.job.get('again'):
                 self.st.set('todo', [])
                 self.st.set('plan', None)
+                self.st.set('dropped', True)
                 self.job = None
 
     def job_resume(self):
-        """After a start. Audiobookshelf is often started at the same time."""
+        """After a start. Audiobookshelf is often started at the same time. What an older version of the module has given up, the new one tries again."""
+        if self.st.get('ran') != self.VERSION:
+            self.st.set('ran', self.VERSION)
+            if not self.st.get('todo') and not self.st.get('dropped') and self.lost():
+                self.st.set('todo', ['build'])
         if todo := self.st.get('todo'):
             log.info('goes on: %s', ', '.join(todo))
             self.job = dict(kind=LASTING[todo[0]], again=time.time() + WAITS[0] / 2, why=None, params={})

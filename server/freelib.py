@@ -171,7 +171,7 @@ DEFAULTS = {
     'last_base': None,  # how the last one came: {seconds, got, reused, at}
     'unfinished': [],  # books whose files are being changed right now or could not be, see settle()
     'adult_marked': False,  # books for adults got their mark, which versions before 0.18 did not write
-    'todo': [], 'plan': None,  # long jobs that are not finished yet, see jobs.py
+    'todo': [], 'plan': None, 'dropped': False, 'ran': None,  # long jobs that are not finished yet, see jobs.py
     'paused': False,  # nothing is downloaded until somebody says so
     'lang': None,  # of Audiobookshelf, as it was last seen
     'stub_voice': None, 'module_auto': True, 'done': [], 'uploaded': 0,
@@ -227,7 +227,7 @@ class State:
 
 # ---------- the module ----------
 class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home, Jobs, People, Pick):
-    Fail, UA = Fail, UA
+    Fail, UA, VERSION = Fail, UA, VERSION
 
     @property
     def current(self):
@@ -364,28 +364,40 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home, J
         try:
             lang = (self.abs.status().get('language') or 'en').split('-')[0].lower()
         except OSError:
-            lang = 'en'
+            lang = (self.st.get('lang') or 'en').split('-')[0].lower()
         dl = self.st.get('download')
         return f"{lang if lang in voices() else 'en'}-{'wait' if dl['all'] or dl['listen'] else 'ask'}"
 
     def refresh_stubs(self, voice):
         """Another language or another way of downloading, or stand-ins an older version of the module has made"""
-        rows = self.st.q("select id from items where state='stub' and gone=0")
+        rows, new = self.st.q("select id,abs_id from items where state='stub' and gone=0"), []
         for n, r in enumerate(rows):
             self.step('voices', n, len(rows))
             with self.busy:
-                if r['id'] not in self.loading and os.path.isdir(self.dir(r['id'])) and not is_ours(os.path.join(self.dir(r['id']), STUB), voice) and self.st.q('select state from items where id=?', r['id']) == [{'state': 'stub'}]:
+                if r['id'] not in self.loading and os.path.isdir(self.dir(r['id'])) and not is_ours(os.path.join(self.dir(r['id']), STUB), voice, self.stub_length(r['id'])) and self.st.q('select state from items where id=?', r['id']) == [{'state': 'stub'}]:
                     self.put_stub(r['id'], voice)
-        with self.busy:
-            self.scan(len(self.st.q('select id from items')))
+                    new.append(r['abs_id'])
+        if len(new) > 300 or None in new:
+            with self.busy:
+                self.scan(len(self.st.q('select id from items')))
+        else:  # a few: no need to go through the whole library
+            for x in new:
+                try:
+                    self.patient('POST', f'/api/items/{x}/scan', timeout=600)
+                except urllib.error.HTTPError as e:
+                    if e.code != 404:
+                        raise
         self.st.set('stub_voice', f'{voice} {KIND}')
+
+    def stub_length(self, i):
+        known = self.st.q('select sum(sec) s from files where item=?', i)[0]['s']
+        return known or (self.cat.editions.get(i) or {}).get('seconds') or 60
 
     def put_stub(self, i, voice=None):
         if self.only_text(i):
             return self.put_note(i)
-        known = self.st.q('select sum(sec) s from files where item=?', i)[0]['s']
         path = os.path.join(self.dir(i), STUB)
-        write_stub(path + '.tmp', known or self.cat.editions[i]['seconds'] or 60, voice or self.stub_voice())
+        write_stub(path + '.tmp', self.stub_length(i), voice or self.stub_voice())
         os.replace(path + '.tmp', path)
 
     # ---------- step 1: key ----------
@@ -849,12 +861,13 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home, J
         return os.path.isfile(os.path.join(d, 'metadata.json')) and any(os.path.isfile(os.path.join(d, n)) for n in (STUB, 'book.epub'))
 
     def sync(self, add, remove, auto, scan=False):
+        self.patient('GET', '/status')  # its language is needed for every card: not before it answers
         tr, path, voice = self.tr(), self.st.get('path'), self.stub_voice()
         if not self.st.q('select id from items limit 1'):
             self.st.set('stub_voice', f'{voice} {KIND}')
         if not self.st.get('library').get('name'):
             self.st.merge('library', name=tr['library_name'])
-        rows, stop = {r['id']: r for r in self.st.q('select * from items')}, self.stop_map()
+        rows, stop, left = {r['id']: r for r in self.st.q('select * from items')}, self.stop_map(), []
         for n, i in enumerate(remove):
             self.step('remove', n, len(remove))
             self.unshare(i)
@@ -877,9 +890,21 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home, J
                 raise InterruptedError
             os.makedirs(self.dir(i), exist_ok=True)
             self.st.q('insert or replace into items (id,state,auto,stop) values (?,?,?,?)', i, 'text' if self.only_text(i) else 'stub', int(bool(auto)), stop.get(i, '[]'))
-            self.write_meta(i, tr)
-            self.cover_place(i)
-            self.put_stub(i, voice)
+            try:
+                self.write_meta(i, tr)
+                self.cover_place(i)
+                self.put_stub(i, voice)
+            except OSError:  # the disk: the next one would end the same way
+                raise
+            except Exception:  # something odd about this one book. The others need not wait for it
+                log.exception('%s cannot be made, left out', i)
+                left.append(i)
+                shutil.rmtree(self.dir(i), ignore_errors=True)
+                self.st.q('delete from items where id=?', i)
+                if len(left) > 50:  # it is not about a book
+                    raise
+        if left:
+            log.warning('%d books are left out: %s', len(left), left)
         if not self.st.get('library_id'):
             self.step('library')
             self.st.set('library_id', self.api('POST', '/api/libraries', {**self.library_body(), 'mediaType': 'book', 'folders': [{'fullPath': path}]})['id'])

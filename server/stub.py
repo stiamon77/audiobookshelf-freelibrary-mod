@@ -8,16 +8,24 @@ import bisect
 import os
 import re
 import struct
+import sys
 import threading
+from array import array
 
 STUB = 'stub.m4b'
-KIND = '2'  # of the file; stand-ins of another kind are written anew
+KIND = '3'  # of the file; stand-ins of another kind are written anew
+KIND_SHORT = '2'  # nothing has changed for those that are not longer than FAR
 RATE = 12000
 BLOCK = 4 * RATE  # samples in a frame of silence
 VOICE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'voice')
 # when the words are said, in seconds: at the start, a little later, then every hour for those who come back to the middle
 TIMES = (0, 30)
 EVERY = 3600
+# collections of hundreds of hours exist too. There the words come more rarely, and the sound is not kept in memory for the next book
+LONG = 90
+RARELY = 10 * EVERY
+FAR = (1 << 31) // RATE  # seconds: what ffmpeg, and so the browsers, understands of the numbers in the frames. After that they begin anew
+LONGEST = (1 << 36) // RATE - 2 * RARELY  # seconds: FLAC counts samples in 36 bits
 
 
 def _table(bits, poly):
@@ -57,7 +65,7 @@ def _number(n):
 
 def _frame(at, kind, rest, body):
     """at: number of its first sample. kind, rest: the parts of the header before and after that number"""
-    head = b'\xff\xf9' + kind + _number(at) + rest
+    head = b'\xff\xf9' + kind + _number(at % (1 << 31)) + rest
     head += bytes([crc8(head)])
     return head + body + struct.pack('>H', crc16(head + body))
 
@@ -111,10 +119,10 @@ def words(name):
 class Track:
     """The sound of the longest book so far. That of a shorter one is its beginning, so it is made once."""
 
-    def __init__(self, voice):
-        self.words = words(voice) if voice else []
+    def __init__(self, words=()):
+        self.words = words
         self.length = sum(x[0] for x in self.words)
-        self.data, self.sizes, self.blocks, self.ends, self.offsets, self.said = bytearray(), [], [], [0], [0], []
+        self.data, self.sizes, self.blocks, self.ends, self.offsets, self.said = bytearray(), array('I'), array('I'), array('Q', [0]), array('Q', [0]), []
         self.times = 0
         self.lock = threading.Lock()
 
@@ -127,7 +135,8 @@ class Track:
 
     def reach(self, n):
         while self.ends[-1] < n:
-            start = (TIMES[self.times] if self.times < len(TIMES) else EVERY * (self.times - len(TIMES) + 1)) * RATE
+            hour = self.times - len(TIMES) + 1
+            start = (TIMES[self.times] if hour < 1 else EVERY * min(hour, LONG) + RARELY * max(0, hour - LONG)) * RATE
             while (at := self.ends[-1]) < start:
                 size = min(BLOCK, start - at)
                 self.add(size, _silence(at, size))
@@ -136,8 +145,8 @@ class Track:
                 self.add(size, _frame(self.ends[-1], kind, rest, body))
             self.times += 1
 
-    def cut(self, n):
-        """(sizes of the frames, samples in them, the frames) for n samples"""
+    def cut(self, n, last=False):
+        """(sizes of the frames, samples in them, the frames, those after them) for n samples. last: nobody asks for more, no need of a copy"""
         with self.lock:
             self.reach(n)
             k = bisect.bisect_right(self.ends, n) - 1
@@ -147,14 +156,18 @@ class Track:
             if k and 0 < n - self.ends[k] < 16:  # no frame is shorter
                 k -= 1
             sizes, blocks, at, tail = self.sizes[:k], self.blocks[:k], self.ends[k], []
-            data = bytes(memoryview(self.data)[:self.offsets[k]])
+            if last:
+                data = self.data
+                del data[self.offsets[k]:]
+            else:
+                data = bytes(memoryview(self.data)[:self.offsets[k]])
         while at < n:
             size = n - at if n - at <= BLOCK + 16 else BLOCK
             tail.append(_silence(at, size))
             sizes.append(len(tail[-1]))
             blocks.append(size)
             at += size
-        return sizes, blocks, data + b''.join(tail)
+        return sizes, blocks, data, b''.join(tail)
 
 
 TRACKS, TRACKS_LOCK = {}, threading.Lock()
@@ -169,25 +182,26 @@ def _full(kind, *parts):
     return _box(kind, b'\0\0\0\0', *parts)
 
 
-def is_ours(path, voice=None):
+def is_ours(path, voice=None, seconds=0):
     """Is this stand-in of today's kind, with these words"""
     try:
         with open(path, 'rb') as f:
-            return f.read(128).find(_mark(voice)) > 0
+            return f.read(128).find(_mark(voice, seconds)) > 0
     except OSError:
         return False
 
 
-def _mark(voice):
-    return _box(b'free', f'{KIND} {voice or ""}'.encode())
+def _mark(voice, seconds):
+    return _box(b'free', f'{KIND if seconds > FAR else KIND_SHORT} {voice or ""}'.encode())
 
 
 def write_stub(path, seconds, voice=None):
     """voice: what to say, the name of a recording like ru-wait; without it the file is silent"""
-    length = max(16, round(max(1, seconds) * RATE))
+    length = max(16, round(min(max(1, seconds), LONGEST) * RATE))
     with TRACKS_LOCK:
-        track = TRACKS.get(voice) or TRACKS.setdefault(voice, Track(voice))
-    sizes, blocks, sound = track.cut(length)
+        track = TRACKS.get(voice) or TRACKS.setdefault(voice, Track(words(voice) if voice else []))
+    long = length > LONG * EVERY * RATE
+    sizes, blocks, sound, rest_of_it = (Track(track.words) if long else track).cut(length, long)
     matrix = struct.pack('>9I', 0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000)
     info = struct.pack('>HH', min(blocks), max(blocks)) + b'\0' * 6 + (RATE << 44 | 15 << 36 | length).to_bytes(8, 'big') + b'\0' * 16
     flac = _box(b'fLaC', b'\0' * 6, struct.pack('>H', 1), b'\0' * 8, struct.pack('>HHHHI', 1, 16, 0, 0, RATE << 16),
@@ -199,6 +213,11 @@ def write_stub(path, seconds, voice=None):
         else:
             runs.append([1, n])
 
+    def times(kind, before, duration, after, flags=b'\0'):
+        """A box with a length in it: 32 bits hold a hundred hours, for more there is a second version of it, with 64"""
+        wide = duration >> 32 > 0
+        return _box(kind, bytes([wide]), b'\0\0', flags, struct.pack('>QQ' if wide else '>II', 0, 0), before, struct.pack('>Q' if wide else '>I', duration), after)
+
     # a chunk is a few frames, so that a player that starts in the middle need not read from the beginning
     per, n = 8, len(sizes)
     full, rest = divmod(n, per)
@@ -207,28 +226,32 @@ def write_stub(path, seconds, voice=None):
         offsets.append(total)
         total += sum(sizes[i:i + per])
 
+    table = array('I', sizes)
+    if sys.byteorder == 'little':
+        table.byteswap()
+
     def moov(offset):
         groups = [(1, per)] * bool(full) + [(full + 1, rest)] * bool(rest)
         stbl = _box(b'stbl',
                     _full(b'stsd', struct.pack('>I', 1), flac),
                     _full(b'stts', struct.pack('>I', len(runs)), *(struct.pack('>II', *x) for x in runs)),
                     _full(b'stsc', struct.pack('>I', len(groups)), *(struct.pack('>III', first, count, 1) for first, count in groups)),
-                    _full(b'stsz', struct.pack(f'>II{n}I', 0, n, *sizes)),
+                    _full(b'stsz', struct.pack('>II', 0, n), table.tobytes()),
                     _full(b'stco', struct.pack('>I', len(offsets)), *(struct.pack('>I', offset + x) for x in offsets)))
         dinf = _box(b'dinf', _full(b'dref', struct.pack('>I', 1), _box(b'url ', b'\0\0\0\1')))
         minf = _box(b'minf', _full(b'smhd', b'\0' * 4), dinf, stbl)
         mdia = _box(b'mdia',
-                    _full(b'mdhd', struct.pack('>IIIIHH', 0, 0, RATE, length, 0x55C4, 0)),
+                    times(b'mdhd', struct.pack('>I', RATE), length, struct.pack('>HH', 0x55C4, 0)),
                     _full(b'hdlr', b'\0' * 4, b'soun', b'\0' * 12, b'Audio\0'), minf)
         ms = length * 1000 // RATE
-        tkhd = _box(b'tkhd', b'\0\0\0\7', struct.pack('>IIIII', 0, 0, 1, 0, ms), b'\0' * 8,
-                    struct.pack('>HHHH', 0, 0, 0x100, 0), matrix, struct.pack('>II', 0, 0))
-        mvhd = _full(b'mvhd', struct.pack('>IIII', 0, 0, 1000, ms), struct.pack('>IH', 0x10000, 0x100), b'\0' * 10,
-                     matrix, b'\0' * 24, struct.pack('>I', 2))
+        tkhd = times(b'tkhd', struct.pack('>II', 1, 0), ms, b'\0' * 8 + struct.pack('>HHHH', 0, 0, 0x100, 0) + matrix + struct.pack('>II', 0, 0), b'\7')
+        mvhd = times(b'mvhd', struct.pack('>I', 1000), ms, struct.pack('>IH', 0x10000, 0x100) + b'\0' * 10 + matrix + b'\0' * 24 + struct.pack('>I', 2))
         return _box(b'moov', mvhd, _box(b'trak', tkhd, mdia))
 
     ftyp = _box(b'ftyp', b'M4B \0\0\2\0M4B isomiso2')
-    ftyp += _mark(voice)
+    ftyp += _mark(voice, seconds)
     offset = len(ftyp) + len(moov(0)) + 8
     with open(path, 'wb') as f:
-        f.write(ftyp + moov(offset) + struct.pack('>I4s', len(sound) + 8, b'mdat') + sound)
+        f.write(ftyp + moov(offset) + struct.pack('>I4s', len(sound) + len(rest_of_it) + 8, b'mdat'))
+        f.write(sound)
+        f.write(rest_of_it)
