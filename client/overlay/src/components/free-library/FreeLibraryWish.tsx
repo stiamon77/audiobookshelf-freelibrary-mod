@@ -91,7 +91,7 @@ export function FreeLibraryWishPanel({ playlistId, libraryId, items }: FreeLibra
   const { list, load } = useWishList(playlistId, libraryId, items.map(({ libraryItemId }) => libraryItemId).join())
   const { load: download } = useBookCommands(libraryId)
   const [busy, setBusy] = useState(false)
-  if (!list) return null
+  if (!list || Object.values(list.items).every(({ state }) => state === 'text' || state === 'own')) return null // nothing here comes at night
 
   const waiting = Object.entries(list.items).filter(([, { state }]) => state === 'stub')
   const going = Object.values(list.items).filter(({ state }) => state === 'loading' || state === 'queued').length

@@ -25,7 +25,8 @@ export default {
   computed: {
     list() {
       const list = this.$freeLibrary.state.wishes
-      return list?.playlist === this.playlistId ? list : null
+      const night = list?.playlist === this.playlistId && Object.values(list.items).some(({ state }) => state !== 'text' && state !== 'own')
+      return night ? list : null // a text does not come at night
     },
     going() {
       return Object.values(this.list?.items || {}).some(({ state }) => state === 'loading' || state === 'queued')

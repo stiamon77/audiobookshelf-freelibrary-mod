@@ -36,7 +36,7 @@ from recs import NEWS_TABLE, Recs  # noqa: E402
 from home import HOME, Home  # noqa: E402
 from intake import Intake  # noqa: E402
 from wishes import WISH_TABLES, Wishes  # noqa: E402
-from stub import voices, write_stub  # noqa: E402
+from stub import STUB, voices, write_stub  # noqa: E402
 from texts import TEXT_TABLES, Texts  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -55,7 +55,6 @@ def notes():
 
 
 NOTES = notes()
-STUB = 'stub.m4b'
 FIND_OWN = 60  # seconds to look for people with a link of our own, when there are others to try
 MARK = '.free-library'
 UA = {'User-Agent': f'abs-free-library/{VERSION}'}
@@ -654,6 +653,7 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home):
         have = {r['id']: r for r in self.st.q('select * from items')}
         before = {i for i in self.cat.editions if self.obtainable(i, here=())}
         owned = {self.cat.editions[i]['book']['id'] for i in have if i in self.cat.editions}
+        old = self.cat.editions
         self.adopt(p['cat'], self.file('incoming/ready/catalog.sqlite'), p['etag'])
         dl = self.st.get('download')
         self.st.q("delete from texts where state='failed'")  # the links may be right now
@@ -677,6 +677,9 @@ class Module(Personal, Own, Texts, Covers, Addons, Recs, Wishes, Intake, Home):
                 if away:
                     heard = heard or self.progress()
                     drop += [i for i in away if not heard.get(have[i]['abs_id'])]
+            for i, n in self.heirs(old, set(p['gone']), set(take) - set(have)).items():
+                self.pass_on(i, n, tr, self.stub_voice())
+                drop = [x for x in drop if x != i]
             self.note_news(owned, {*p['fresh'], *take})
             changed = self.covers_place()
             self.sync(take, drop, auto=dl['all'] and dl['fresh'], scan=bool(p['changed']) or changed)

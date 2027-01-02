@@ -19,6 +19,7 @@ from html import escape
 
 from catalog import TEXTS as FORMATS
 from fb2 import fb2_to_epub
+from stub import STUB
 
 MAX_TEXT = 500 << 20
 AGAIN = 6 * 3600  # a text that could not be fetched by itself is tried again
@@ -351,6 +352,46 @@ class Texts:
                 break
         self.drop_text(i)
         raise self.Fail('text_refused')
+
+    def heirs(self, old, gone, take):
+        """A book that had only its text has got a recording, or the recording has left the catalog and the text stays. For the listener
+        it is one book: the card, the place in the text, the ratings and the playlists must stay. {item of before: item of now}"""
+        ways, out = {}, {}
+        for n in sorted(take):
+            if t := self.cat.editions[n].get('text'):
+                ways.setdefault(t['id'], []).append(n)
+        for r in self.st.q("select id from items where state in ('stub','text') and abs_id is not null"):
+            i = r['id']
+            t = i in gone and i in old and i not in self.loading and old[i].get('text')
+            n = next((n for n in ways.get(t['id'], []) if n not in out.values() and self.cat.editions[n]['kind'] != old[i]['kind']), None) if t else None
+            if n and os.path.isdir(self.dir(i)):
+                out[i] = n
+        return out
+
+    def pass_on(self, i, n, tr, voice):
+        """The folder gets the name of the new item, and Audiobookshelf knows it again by its number on the disk. Call it with `busy` held, then scan."""
+        d = self.dir(n)
+        os.makedirs(os.path.dirname(d), exist_ok=True)
+        shutil.rmtree(d, ignore_errors=True)
+        if self.p2p:
+            self.count_uploads()
+            self.p2p.rename(i, n, self.rel(i), self.rel(n), lambda: os.rename(self.dir(i), d))
+            self.counted.pop(i, None)
+        else:
+            os.rename(self.dir(i), d)
+        with self.st.lock:
+            self.st.q("update items set id=?,state=?,gone=0,asked=null,asked_by=null,night=0,evicted=0,error=null,error_at=null where id=?", n, 'text' if self.only_text(n) else 'stub', i)
+            for table in ('texts', 'covers', 'wish_items', 'mains'):
+                self.st.q(f'update or replace {table} set item=? where item=?', n, i)
+        here = (self.text_row(n) or {}).get('state') == 'here'
+        if not (here and self.only_text(n)):
+            self.put_stub(n, voice)
+        self.write_meta(n, tr)
+        self.cover_place(n)
+        for name in ([STUB] if self.only_text(n) else []) + ([] if here or self.only_text(n) else ['book.epub']):  # the stand-in of the other kind. Last: a file made after it could get its number on the disk, and Audiobookshelf would take one for the other
+            if os.path.exists(os.path.join(d, name)):
+                os.remove(os.path.join(d, name))
+        log.info('%s: goes on as %s (%s)', i, n, self.cat.editions[n]['kind'])
 
     def drop_text(self, i):
         """Without the text. Call it with `busy` held, then scan."""

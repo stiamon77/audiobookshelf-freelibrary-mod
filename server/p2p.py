@@ -224,6 +224,21 @@ class P2P:
             for h in [h for h, books in self.index.items() if str(book) in books]:
                 self._forget(h, book)
 
+    def rename(self, book, new, old_folder, folder, move):
+        """The folder of a book gets another name: it stays shared as it was."""
+        with self.lock:
+            mine = [h for h, books in self.index.items() if str(book) in books]
+            for h in mine:
+                self._close(h)
+            try:
+                move()
+                for h in mine:
+                    self.index[h][str(new)] = {k: folder + v[len(old_folder):] for k, v in self.index[h].pop(str(book)).items()}
+                self._save()
+            finally:  # not renamed: shared from where it is
+                for h in mine:
+                    self._open(h)
+
     def offer(self, torrent, path):
         """Share something that is not of a book: the catalog. path: its file, or the folder with its parts."""
         ti = lt.torrent_info(lt.bdecode(torrent))

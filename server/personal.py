@@ -91,7 +91,7 @@ class Personal:
             state=state, place=waiting.index(i) + 1 if state == 'queued' else 0,
             current=self.now(now) if state == 'loading' else None, error=row['error'] if state == 'stub' and (row['error'] != 'low_space' or self.low_space) else None,
             size=round((self.st.q('select sum(size) s from files where item=?', i)[0]['s'] if state == 'audio' else 0) or self.whole.size(e)),
-            text=self.text_info(me, i, e), wish=i in self.wished(me), wish_at=self.wish_next(),
+            text=self.text_info(me, i, e), wish=i in self.wished(me), wish_at=None if state == 'text' else self.wish_next(),
             can_cancel=state in ('loading', 'queued') and self.may_cancel(me, row['asked_by']), can_download=state not in ('own', 'text') and self.may_download(me), can_remove=state not in ('own', 'text') and self.may_remove(me),
             community=dict(rating=round(rated[0], 1), votes=rated[1]) if (rated := x['ratings'] and x['community'] and self.whole.rating(e)) else None,
             book=mark('book', b['id']) if x['ratings'] and x['own'] else None, voice=mark('voice', i) if x['ratings'] and x['own'] and state != 'text' else None,

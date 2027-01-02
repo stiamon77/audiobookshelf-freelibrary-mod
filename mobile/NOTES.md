@@ -1,4 +1,4 @@
-**Fixed:** a small book that came at once did not start by itself after “Listen”. A tap on a notification closes an open window and works only once. If a big book is still on its way in the morning, the phone asks again an hour later.
+**Fixed:** a playlist “Want to listen” with books that have only a text no longer says that all of them are downloaded.
 
 ## About the app
 
@@ -8,7 +8,7 @@ Install: download the `.apk` on the phone and open it. Android asks once for the
 
 ---
 
-**Исправлено:** маленькая книга, загрузившаяся сразу, не запускалась сама после «Слушать». Нажатие на уведомление закрывает открытое окно и срабатывает один раз. Если утром большая книга ещё загружается, телефон спросит снова через час.
+**Исправлено:** плейлист «Хочу послушать», в котором только книги с текстом, больше не пишет, что все книги загружены.
 
 ## О приложении
 

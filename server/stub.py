@@ -7,6 +7,7 @@ import os
 import re
 import struct
 
+STUB = 'stub.m4b'
 RATE = 12000
 SILENCE = bytes.fromhex('01182007')  # one AAC-LC mono frame of silence, 1024 samples
 VOICE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'voice')

@@ -86,5 +86,6 @@ export function useItemInfo(itemId: string) {
 /** While only the stand-in is on the server, its size would mislead: the real one, or null when the files are here. */
 export function useAwaySize(itemId: string) {
   const { info } = useItemInfo(itemId)
+  if (info?.state === 'text') return info.text && info.text.state !== 'here' ? info.text.size : null
   return info && ['stub', 'queued', 'loading'].includes(info.state) ? info.size : null
 }

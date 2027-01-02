@@ -47,7 +47,7 @@ Open the downloaded file on the phone and allow the installation. Later the app 
 - On a cover headphones mean that the book can be listened to, a book that it can be read. Colored: on the server already; white: to be downloaded.
 - The text is downloaded when somebody presses **Read** and opens by itself. The settings can download all texts beforehand: one takes about a megabyte.
 - All recordings of a book share the text, and reading goes on from the same place.
-- A book that has only a text stands on the shelf as a card of its own.
+- A book that has only a text stands on the shelf as a card of its own, with one button, **Read**. When the catalog gets a recording of it later, the card stays the same: the text, the place in it, the ratings and the playlists are kept. A catalog may consist of texts only.
 - EPUB, PDF, MOBI, AZW3, CBZ and CBR work, and the module turns FB2 into EPUB.
 
 ### Several recordings of a book

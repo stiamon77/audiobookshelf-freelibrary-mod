@@ -141,6 +141,7 @@ def fb2_to_epub(source, target):
         contents = [[title or '1', 0, []]]
     cover = child(about, 'coverpage', 'image') if about is not None else None
     cover = pictures.get((cover.get(XLINK) or '').lstrip('#')) if cover is not None else None
+    cover = cover if cover and len(cover[2]) > 1000 else None  # a dot instead of a picture would take the place of the drawn cover
     items = ''.join(f'<item id="c{n}" href="c{n}.xhtml" media-type="application/xhtml+xml"/>' for n in range(len(pages)))
     items += ''.join(f'<item id="{f[0].replace(".", "-")}" href="{f[0]}" media-type="{f[1]}"{" properties=" + chr(34) + "cover-image" + chr(34) if f is cover else ""}/>' for f in pictures.values())
     with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as z:

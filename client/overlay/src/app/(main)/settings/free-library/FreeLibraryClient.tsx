@@ -968,7 +968,7 @@ export default function FreeLibraryClient() {
       )}
       {state.library_id && (
         <p>
-          {t('FreeLibraryDownloaded', { audio: state.counts.audio, n: state.counts.n })}{' '}
+          {state.counts.n > 0 && `${t('FreeLibraryDownloaded', { audio: state.counts.audio, n: state.counts.n })} `}
           {state.texts.total > 0 && t('FreeLibraryTextsDownloaded', { here: state.texts.here, n: state.texts.total })}
           {state.disk && (
             <span className="text-foreground-muted"> {t('FreeLibraryDisk', { free: number(state.disk.free, 1), total: number(state.disk.total) })}</span>
